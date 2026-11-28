@@ -54,8 +54,11 @@ All three are removed when you leave combat.
 - **Choosing the beam count:** each LMB click adds a beam, up to 5. The fifth click moves straight to Phase 2.
 - **When the 3 s ends:** Phase 2 starts with the beams clicked so far. With 0 clicks, the full cooldown starts and the MP is not refunded.
 
+**Preparation (1 s) [playtest, 2026-11-28]:** after the fifth click or when the 3 s ends, the beams take 1 s to get ready before the first one can fire.
+
 **Phase 2, Blast**
-- **Firing:** LMB fires a beam.
+- **Firing:** LMB fires a beam. The beam comes out of the player along the aim line.
+- **While a beam is active** (wind-up, sustain and fade): you move 70% slower and the camera is locked.
 - **Damage:** 150% Pow in total, split evenly between the beams. 1 beam deals 150%; 5 beams deal 30% each.
 - **Each beam:**
   - a 0.5 s wind-up, then 1 s sustained and 0.5 s fading;
@@ -79,14 +82,14 @@ All three are removed when you leave combat.
 | 4 | 1.75× | 80 |
 | 5 | 2.00× | 90 |
 
-- **Firing the Strike:** reaching level 5 fires it at once. RMB fires it early at the current level, for when your MP can't reach 5. When the 3 s ends, it fires at the level reached.
+- **Readying the Strike [playtest, 2026-11-28]:** reaching level 5, pressing RMB (to stop early at the current level) or the 3 s running out starts a 1 s preparation. After it, LMB fires the Strike.
 - **Not enough MP for level 1:** Phase 1 runs out and the full cooldown starts.
 
 **Phase 2, Strike**
 - **Timing:** a 1.5 s wind-up, then 3 s sustained and 1.5 s fading. The cooldown starts after the fade.
 - **Damage:** 250% Pow × the multiplier per enemy, dealt across the 3 s. That's 250% at level 1 and 500% at level 5.
-- **Size:** 40 m long and 2.5 m wide; pierces.
-- **Lock:** your camera is locked to the beam, and you can't move.
+- **Size:** 40 m long and 2.5 m wide; pierces. It comes out of the player along the aim line.
+- **Lock [playtest, 2026-11-28]:** while the beam is active, the camera is locked and you move 70% slower (this replaces "can't move").
 
 ## BOOL: Barrier [Spell | Defense]
 - **Cast:** LMB toggles it on and off.
@@ -94,6 +97,7 @@ All three are removed when you leave combat.
 - **Health:** 200% of your max HP.
 - **Size and movement:** a 3 m radius that follows you.
 - **What it blocks:** enemy bodies and enemy projectiles. Your spells pass out through it.
+- **Targeted [playtest, 2026-11-28]:** the Barrier is a visible target. While it's up, hostiles attack the Barrier instead of you: melee enemies strike it, and arrows hit it and stop.
 - **Turns off** when it breaks or when your MP is below 5.
 - **Recasting** brings it back with the HP it had left. While it's down, it regains 10% of its HP per second.
 

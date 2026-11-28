@@ -18,6 +18,9 @@ const CIN := {"interval": 0.5, "hit": 0.20, "aoe": 1.5, "burn": 0.03, "burn_s": 
 	"mp": 50.0, "cd": 10.0, "charge_s": 5.0, "move": 0.5,
 	"tap": [0.60, 3.0, 0.05], "full": [1.80, 6.0, 0.15]} # [Pow, blast m, Burn Pow/s]
 const VARIABLE := {"step": 0.05, "cap": 0.50, "fill_s": 5.0}
+const PREP_S := 1.0 # INT's and DOUBLE's preparation before the first beam / the Strike [playtest, 2026-11-28]
+const BEAM_SLOW := 0.3 # while a beam is active: 70% slower, the camera locked [playtest, 2026-11-28]
+const BEAM_DROP := 0.3 # the beam leaves the player this far below the eye, parallel to the aim line
 const INT := {"mp": 60.0, "cd": 10.0, "init_s": 3.0, "max": 5, "total": 1.50, "windup": 0.5, "sustain": 1.0, "fade": 0.5,
 	"gap": 0.5, "length": 30.0, "width": 1.0, "timeout": 8.0}
 const DOUBLE := {"cd": 15.0, "init_s": 3.0, "base_mp": 50.0, "step_mp": 10.0, "mult": [1.0, 1.25, 1.5, 1.75, 2.0],
@@ -89,7 +92,7 @@ func reset() -> void:
 	reserve_pct = 0.0; reserve_at = -INF
 	cin_next = -INF; cin_charge_start = -INF
 	int_state = {}; dbl = {}
-	barrier_on = false; barrier_hp = -1.0
+	barrier_on = false; barrier_hp = -1.0; barrier_hits = 0; _barrier_flash = -INF
 	amp_pending.clear(); amp_letter = ""; amp_until = -INF
 	fields.clear(); curse_amt.clear()
 	drain_target = ""; drain_mode = ""; _drain_acc = 0.0; drained = 0.0
@@ -97,7 +100,7 @@ func reset() -> void:
 	for k in _gfx:
 		if is_instance_valid(_gfx[k]): _gfx[k].visible = false
 	if world != null and world.session != null:
-		for id in ["entry_point", "amplify", "cin_charge", "consume", "double_lock"]: world.session.stats.remove_sources([id])
+		for id in ["entry_point", "amplify", "cin_charge", "consume", "beam_slow"]: world.session.stats.remove_sources([id])
 
 static func is_e_page(pg: Resource) -> bool:
 	return pg != null and String(pg.id) in [ID_MAIN, ID_COUT, ID_CIN, ID_VAR, ID_INT, ID_DOUBLE, ID_BOOL, ID_CHAR, ID_STRING, ID_CONST]
@@ -161,9 +164,14 @@ func enemy_name(id: String) -> String:
 func pages_locked() -> bool:
 	return not int_state.is_empty() and int_state.phase == "init"
 
-## DOUBLE's Strike: no moving, the camera on the beam.
+## An INT or DOUBLE beam is active (wind-up, sustain or fade): the camera is locked and
+## the player moves 70% slower [playtest, 2026-11-28; it replaces DOUBLE's "can't move"].
+func beam_active() -> bool:
+	return (not int_state.is_empty() and not (int_state.beam as Dictionary).is_empty()) or (not dbl.is_empty() and dbl.phase == "strike")
+
+## The camera is held still (main drops the look input).
 func move_locked() -> bool:
-	return not dbl.is_empty() and dbl.phase == "strike"
+	return beam_active()
 
 ## Another spell was cast: INT's kept beams end and its cooldown starts.
 func on_cast(pg_id: StringName, now: float) -> void:
@@ -264,7 +272,8 @@ func burn_release(slot: String, now: float) -> Dictionary:
 	_emit(ID_CIN, &"cast", {"charge": f})
 	_trace("cin >> charge; // %.0f%%" % (f * 100.0))
 	return world.projectiles.launch("special", o, dir, {"damage": _pow(now) * lerpf(tap[0], full[0], f), "aoe": lerpf(tap[1], full[1], f),
-		"effect": "Burn", "effect_s": float(CIN.burn_s), "pow": burn_pow(_pow(now), lerpf(tap[2], full[2], f)), "target_point": at.point})
+		"effect": "Burn", "effect_s": float(CIN.burn_s), "pow": burn_pow(_pow(now), lerpf(tap[2], full[2], f)), "target_point": at.point,
+		"size": lerpf(1.0, 2.0, f)}) # the fireball grows with the charge; its blast is drawn at its own aoe
 
 # ---- INT: Initialized Blast -------------------------------------------------------------------
 func _int_input(pg: Resource, slot: String, inp: Dictionary, now: float) -> String:
@@ -282,10 +291,16 @@ func _int_input(pg: Resource, slot: String, inp: Dictionary, now: float) -> Stri
 		if inp.lmb_edge:
 			int_state.beams += 1
 			_emit(ID_INT, &"beam_added", {"beams": int_state.beams})
-			if int_state.beams >= int(INT.max): _int_blast(now)
+			if int_state.beams >= int(INT.max): _int_prep(now)
 	elif int_state.phase == "blast" and inp.lmb and int_state.beam.is_empty() and int_state.left > 0 and now + 1e-6 >= float(int_state.ready_at):
 		_fire_beam(now)
 	return ""
+
+## The fifth click or the end of the 3 s: the beams take PREP_S to get ready [playtest, 2026-11-28].
+func _int_prep(now: float) -> void:
+	int_state.phase = "prep"
+	int_state.prep_until = now + PREP_S
+	_emit(ID_INT, &"phase", {"phase": "prep", "beams": int_state.beams})
 
 func _int_blast(now: float) -> void:
 	int_state.phase = "blast"
@@ -299,8 +314,12 @@ func _int_blast(now: float) -> void:
 func beam_damage(now: float) -> float:
 	return _pow(now) * float(INT.total) / float(maxi(1, int(int_state.get("beams", 1))))
 
+## Where a beam leaves: the player, on a line parallel to the aim (a little below the eye) [playtest].
+func beam_origin() -> Vector3:
+	return eye() + Vector3(0, -BEAM_DROP, 0)
+
 func _fire_beam(now: float) -> void:
-	var o := eye()
+	var o := beam_origin()
 	var d := aim()
 	var length := float(INT.length)
 	var w: Dictionary = world.world_ray(o, o + d * length)
@@ -316,7 +335,10 @@ func _tick_int(now: float) -> void:
 		if now - float(int_state.start) >= float(INT.init_s):
 			if int(int_state.beams) == 0: # nothing initialized: the full cooldown, no refund
 				_end_int(now)
-			else: _int_blast(now)
+			else: _int_prep(now)
+		return
+	if int_state.phase == "prep":
+		if now + 1e-6 >= float(int_state.prep_until): _int_blast(now)
 		return
 	var b: Dictionary = int_state.beam
 	if not b.is_empty():
@@ -376,8 +398,17 @@ func _double_input(pg: Resource, slot: String, inp: Dictionary, now: float) -> S
 		return _double_level(now)
 	if dbl.phase == "init":
 		if inp.lmb_edge: return _double_level(now)
-		if inp.rmb_edge and int(dbl.level) >= 1: _double_fire(now)
+		if inp.rmb_edge and int(dbl.level) >= 1: _double_prep(now) # stop early at this level
+	elif dbl.phase == "ready" and inp.lmb_edge:
+		_double_fire(now)
 	return ""
+
+## Level 5, RMB or the end of the 3 s: the Strike readies over PREP_S, then waits for LMB [playtest].
+func _double_prep(now: float) -> void:
+	dbl.phase = "prep"
+	dbl.prep_until = now + PREP_S
+	dbl.mult = float(DOUBLE.mult[int(dbl.level) - 1])
+	_emit(ID_DOUBLE, &"phase", {"phase": "prep", "level": dbl.level})
 
 ## A click: the next level for its MP (50 for level 1, then +10 each).
 func _double_level(now: float) -> String:
@@ -387,12 +418,12 @@ func _double_level(now: float) -> String:
 	dbl.level = next
 	dbl.spent = float(dbl.spent) + cost
 	_emit(ID_DOUBLE, &"level", {"level": next, "spent": dbl.spent})
-	if next >= 5: _double_fire(now)
+	if next >= 5: _double_prep(now)
 	return ""
 
 func _double_fire(now: float) -> void:
 	var lvl := int(dbl.level)
-	var o := eye()
+	var o := beam_origin()
 	var d := aim()
 	dbl.phase = "strike"
 	dbl.fire_at = now
@@ -408,9 +439,15 @@ func _tick_double(now: float) -> void:
 	if dbl.is_empty(): return
 	if dbl.phase == "init":
 		if now - float(dbl.start) >= float(DOUBLE.init_s):
-			if int(dbl.level) >= 1: _double_fire(now)
+			if int(dbl.level) >= 1: _double_prep(now)
 			else: _end_double(now) # too little MP for level 1: the full cooldown
 		return
+	if dbl.phase == "prep":
+		if now + 1e-6 >= float(dbl.prep_until):
+			dbl.phase = "ready"
+			_emit(ID_DOUBLE, &"phase", {"phase": "ready"})
+		return
+	if dbl.phase == "ready": return # LMB fires it
 	var t := now - float(dbl.fire_at)
 	var w := float(DOUBLE.windup)
 	var s := float(DOUBLE.sustain)
@@ -433,6 +470,13 @@ func strike_dir() -> Vector3:
 	return dbl.dir if move_locked() else Vector3.ZERO
 
 # ---- BOOL: Barrier ----------------------------------------------------------------------------
+## The Barrier's radius while it is up (0 when down): enemies strike and shoot at its surface.
+func barrier_radius() -> float:
+	return float(BOOL.radius) if barrier_on else 0.0
+
+var barrier_hits := 0          # tests and presentation: hits the Barrier took
+var _barrier_flash := -INF
+
 func barrier_max(now: float) -> float:
 	return float(stats().value("max_hp", now)) * float(BOOL.hp)
 
@@ -483,6 +527,9 @@ func barrier_absorb(amount: float) -> float:
 	if not barrier_on: return amount
 	var took := minf(barrier_hp, amount)
 	barrier_hp -= took
+	barrier_hits += 1
+	_barrier_flash = world.session.run.time
+	_emit(ID_BOOL, &"barrier_hit", {"amount": took, "hp": barrier_hp})
 	if barrier_hp <= 0.001:
 		barrier_hp = 0.0
 		barrier_on = false
@@ -635,6 +682,7 @@ func passive_id() -> StringName:
 
 func tick(delta: float, now: float) -> void:
 	_tick_main(now)
+	if beam_active(): stats().add_modifier("beam_slow", "mov_spd", BEAM_SLOW, 0.0, now + 0.1) # 70% slower while it fires
 	_tick_reserve(now)
 	_tick_int(now)
 	_tick_double(now)
@@ -719,20 +767,24 @@ func enemy_cd_mult(id: String, now: float) -> float:
 
 # ---- the UI's view [S-06] ---------------------------------------------------------------------
 func ui_state(now: float) -> Dictionary:
-	var it := {"phase": "", "t_left": 0.0, "beams": 0, "beams_left": 0, "beam_ready_in": 0.0}
+	var it := {"phase": "", "t_left": 0.0, "beams": 0, "beams_left": 0, "beam_ready_in": 0.0, "prep_left": 0.0}
 	if not int_state.is_empty():
 		it.phase = int_state.phase
 		it.beams = int_state.beams
 		it.beams_left = int_state.left
 		it.t_left = maxf(0.0, float(INT.init_s) - (now - float(int_state.start))) if int_state.phase == "init" else maxf(0.0, float(INT.timeout) - (now - float(int_state.blast_start)))
 		it.beam_ready_in = maxf(0.0, float(int_state.ready_at) - now) if int_state.beam.is_empty() else -1.0
-	var db := {"phase": "", "t_left": 0.0, "level": 0, "mult": 0.0, "mp_next": float(DOUBLE.base_mp)}
+		if int_state.phase == "prep": it.prep_left = maxf(0.0, float(int_state.prep_until) - now)
+	var db := {"phase": "", "t_left": 0.0, "level": 0, "mult": 0.0, "mp_next": float(DOUBLE.base_mp), "prep_left": 0.0}
 	if not dbl.is_empty():
 		db.phase = dbl.phase
 		db.level = dbl.level
 		db.mult = float(DOUBLE.mult[int(dbl.level) - 1]) if int(dbl.level) >= 1 else 0.0
 		db.mp_next = 0.0 if int(dbl.level) >= 5 else (float(DOUBLE.base_mp) if int(dbl.level) == 0 else float(DOUBLE.step_mp))
-		db.t_left = maxf(0.0, float(DOUBLE.init_s) - (now - float(dbl.start))) if dbl.phase == "init" else maxf(0.0, float(DOUBLE.windup) + float(DOUBLE.sustain) + float(DOUBLE.fade) - (now - float(dbl.fire_at)))
+		match String(dbl.phase):
+			"init": db.t_left = maxf(0.0, float(DOUBLE.init_s) - (now - float(dbl.start)))
+			"prep": db.prep_left = maxf(0.0, float(dbl.prep_until) - now)
+			"strike": db.t_left = maxf(0.0, float(DOUBLE.windup) + float(DOUBLE.sustain) + float(DOUBLE.fade) - (now - float(dbl.fire_at)))
 	return {"in_combat": in_combat(now),
 		"extra_hp": extra_hp, "extra_hp_max": extra_hp_max, "extra_mp": extra_mp, "extra_mp_max": extra_mp_max,
 		"reserve": {"hp": reserve_pct * float(world.player.health.max_hp), "mp": reserve_pct * pc().max_mp(now), "pct": reserve_pct, "fills_in": maxf(0.0, reserve_at - now) if reserve_pct > 0.0 else 0.0},
@@ -740,7 +792,7 @@ func ui_state(now: float) -> Dictionary:
 		"barrier": {"on": barrier_on, "hp": barrier_max(now) if barrier_hp < 0.0 else barrier_hp, "max": barrier_max(now)},
 		"amplify": {"letter": amp_letter if now < amp_until else "", "left": maxf(0.0, amp_until - now)},
 		"drain": {"mode": drain_mode, "target_id": drain_target},
-		"locked_pages": pages_locked()}
+		"locked_pages": pages_locked(), "beam_active": beam_active()}
 
 # ---- presentation: the beams, the Barrier, the Curse field, CHAR's rune beam ------------------
 # Plain unshaded meshes, nearest-lit, in the retro look; one node per kind, made on first need.
@@ -792,11 +844,12 @@ func present(now: float) -> void:
 	var b: Dictionary = int_state.get("beam", {}) if not int_state.is_empty() else {}
 	# The visible core leaves the wand 1.5 m out and is narrower than the hit box (1 m / 2.5 m),
 	# so the camera is never inside it: the view stays readable while it fires.
-	var from: Vector3 = pc().hand_origin()
+	# Drawn from the beam's own origin (the player, under the eye) along its own aim line, so it
+	# always leaves the player where the hit box is [playtest, 2026-11-28: no longer the swaying wand].
 	if b.is_empty(): _hide("beam")
-	else: _beam("beam", from + (b.dir as Vector3) * 1.5, b.dir, maxf(0.1, float(b.length) - 1.5), 0.3, _phase_alpha(now - float(b.start), INT.windup, INT.sustain, INT.fade), BEAM_COLOR)
+	else: _beam("beam", (b.origin as Vector3) + (b.dir as Vector3) * 1.2, b.dir, maxf(0.1, float(b.length) - 1.2), 0.3, _phase_alpha(now - float(b.start), INT.windup, INT.sustain, INT.fade), BEAM_COLOR)
 	if dbl.is_empty() or dbl.phase != "strike": _hide("strike")
-	else: _beam("strike", from + (dbl.dir as Vector3) * 1.5, dbl.dir, float(DOUBLE.length) - 1.5, 0.7, _phase_alpha(now - float(dbl.fire_at), DOUBLE.windup, DOUBLE.sustain, DOUBLE.fade), STRIKE_COLOR)
+	else: _beam("strike", (dbl.origin as Vector3) + (dbl.dir as Vector3) * 1.2, dbl.dir, float(DOUBLE.length) - 1.2, 0.7, _phase_alpha(now - float(dbl.fire_at), DOUBLE.windup, DOUBLE.sustain, DOUBLE.fade), STRIKE_COLOR)
 	# The Barrier: a see-through bubble round the player, dimmer as it wears down.
 	if not barrier_on: _hide("barrier")
 	else:
@@ -805,7 +858,8 @@ func present(now: float) -> void:
 		var n := _node("barrier", sph, BARRIER_COLOR)
 		n.visible = true
 		n.global_position = world.player.global_position + Vector3(0, 1.0, 0)
-		(n.material_override as StandardMaterial3D).albedo_color = Color(BARRIER_COLOR, 0.04 + 0.08 * clampf(barrier_hp / maxf(1.0, barrier_max(now)), 0.0, 1.0))
+		var flash: float = 0.08 * clampf(1.0 - (now - _barrier_flash) / 0.2, 0.0, 1.0) # a hit pulses it (light: it surrounds the camera)
+		(n.material_override as StandardMaterial3D).albedo_color = Color(BARRIER_COLOR, 0.10 + 0.10 * clampf(barrier_hp / maxf(1.0, barrier_max(now)), 0.0, 1.0) + flash)
 	# STRING's fields: a flat gold disc where each was cast.
 	for i in 3:
 		var key := "field_%d" % i

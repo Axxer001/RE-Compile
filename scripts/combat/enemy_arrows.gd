@@ -71,7 +71,8 @@ func tick(delta: float, now: float, ctx: Dictionary) -> void:
 		var from: Vector3 = a.pos
 		var to: Vector3 = from + (a.dir as Vector3) * step
 		# The player first (an arrow touching the capsule lands), then the world.
-		if not ctx.player_health.dead and _seg_axis(from, to, ax[0], ax[1]) <= HIT_R + float(p.RADIUS if "RADIUS" in p else 0.3):
+		# The Barrier [playtest, 2026-11-28]: with it up the arrow stops at its surface (shield_r); the hit goes to its HP.
+		if not ctx.player_health.dead and _seg_axis(from, to, ax[0], ax[1]) <= HIT_R + float(p.RADIUS if "RADIUS" in p else 0.3) + float(ctx.get("shield_r", 0.0)):
 			var r: String = ctx.player_health.apply(DamagePacket.new(int(a.serial), String(a.shooter), "infected", float(a.damage), "bullet"), now)
 			log.append({"id": a.id, "shooter": a.shooter, "homing": a.homing, "result": r, "amount": a.damage, "time": now})
 			if vfx != null and vfx.has_method("arrow_hit"): vfx.arrow_hit(to, now)

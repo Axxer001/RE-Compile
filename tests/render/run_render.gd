@@ -159,26 +159,35 @@ func run(c: Node3D) -> void:
 	await frame()
 	var calm := shot("fp-spell-calm.png")
 	var now_r: float = c.session.run.time
-	# Mid-sustain (1.0 s after the shot: 0.5 s wind-up + half the 1 s hold), aimed 30° left of the
-	# view so the 30 m beam crosses the frame from the wand, seen from the side.
-	var side_dir: Vector3 = pcs.aim_dir().rotated(Vector3.UP, deg_to_rad(30.0))
-	es.int_state = {"phase": "blast", "slot": "spell_3", "page": pcs.loadout.spell_3, "start": now_r, "beams": 3, "left": 2, "ready_at": now_r,
-		"blast_start": now_r, "beam": {"start": now_r - 1.0, "origin": c.player.camera.global_position, "dir": side_dir, "length": 30.0, "hit": {}, "damage": 0.0, "packet": 1}}
+	# The beams' origin [playtest, 2026-11-28]: fired for real (ESpells' own origin and aim), shown
+	# mid-sustain. Each leaves the player just under the eye and runs out along the crosshair.
+	es.int_state = {"phase": "blast", "slot": "spell_3", "page": pcs.loadout.spell_3, "start": now_r, "beams": 3, "left": 3, "ready_at": now_r, "blast_start": now_r, "beam": {}}
+	es._fire_beam(now_r)
+	es.int_state.beam.start = now_r - 1.0 # 0.5 s wind-up + half the 1 s hold
 	c.publish(0.0)
 	await frame()
 	var int_shot := shot("fp-int-beam.png")
+	var int_o: Vector3 = es.int_state.beam.origin
 	es.int_state = {}
-	es.dbl = {"phase": "strike", "slot": "spell_4", "page": pcs.loadout.spell_3, "start": now_r, "level": 5, "fire_at": now_r - 2.0, "origin": c.player.camera.global_position,
-		"dir": pcs.aim_dir(), "ticks_done": 6, "mult": 2.0, "damage": 0.0}
+	es.dbl = {"phase": "ready", "slot": "spell_4", "page": pcs.loadout.spell_3, "start": now_r, "level": 5, "spent": 90.0}
+	es._double_fire(now_r)
+	es.dbl.fire_at = now_r - 2.0
 	c.publish(0.0)
 	await frame()
 	var dbl_shot := shot("fp-double-strike.png")
+	var eye_b: Vector3 = c.player.camera.global_position
+	check(int_o.distance_to(eye_b + Vector3(0, -es.BEAM_DROP, 0)) < 0.01 and (es.dbl.origin as Vector3).distance_to(eye_b + Vector3(0, -es.BEAM_DROP, 0)) < 0.01, "INT's beam and DOUBLE's Strike leave the player under the eye, along the aim (captured)")
 	es.dbl = {}
 	es.barrier_hp = es.barrier_max(now_r)
 	es.barrier_on = true
 	c.publish(0.0)
 	await frame()
 	var bar_shot := shot("fp-bool-barrier.png")
+	es.barrier_absorb(35.0) # an arrow lands on it: it flashes
+	c.publish(0.0)
+	await frame()
+	var bar_hit := shot("fp-bool-barrier-hit.png")
+	check(distinct(bar_shot, bar_hit) and luma(bar_hit) > luma(bar_shot), "the Barrier flashes when it is hit (%.3f -> %.3f)" % [luma(bar_shot), luma(bar_hit)])
 	es.barrier_on = false
 	es.fields.append({"pos": c.player.global_position + Vector3(0, 0, -8), "until": now_r + 6.0, "cursed": {}})
 	c.publish(0.0)
@@ -190,6 +199,22 @@ func run(c: Node3D) -> void:
 	var pulse_shot := shot("fp-cout-pulse.png")
 	c.projectiles.reset()
 	c.publish(0.0)
+	# CIN's Burn [playtest, 2026-11-28]: a tap's blast (3 m) against a full charge's (6 m), 20 m ahead.
+	var ahead: Vector3 = c.player.global_position + pcs.aim_dir() * 20.0 + Vector3(0, 1.0, 0)
+	c.projectiles._burst(ahead, "special", c.session.run.time, 3.0)
+	for i in 6: await frame()
+	var tap_shot := shot("fp-burn-tap.png")
+	c.vfx.reset()
+	c.projectiles.reset()
+	c.publish(0.0)
+	await frame()
+	c.projectiles._burst(ahead, "special", c.session.run.time, 6.0)
+	for i in 6: await frame()
+	var full_shot := shot("fp-burn-full.png")
+	c.vfx.reset()
+	c.projectiles.reset()
+	c.publish(0.0)
+	check(changed_pixels(calm, full_shot) > changed_pixels(calm, tap_shot), "a full Burn's blast is drawn bigger than a tap's (%d vs %d samples change)" % [changed_pixels(calm, full_shot), changed_pixels(calm, tap_shot)])
 	var total_e: int = (calm.get_width() / 16) * (calm.get_height() / 16)
 	check(distinct(calm, int_shot) and distinct(calm, dbl_shot) and distinct(calm, bar_shot) and distinct(calm, field_shot) and distinct(calm, pulse_shot), "INT's beam, DOUBLE's Strike, the Barrier, Curse of Ra's field and COUT's pulse are drawn")
 	check(changed_pixels(calm, bar_shot) < total_e * 0.98 and changed_pixels(calm, int_shot) < total_e * 0.5, "the Barrier and the beams leave the view readable (%d / %d of %d samples change)" % [changed_pixels(calm, bar_shot), changed_pixels(calm, int_shot), total_e])

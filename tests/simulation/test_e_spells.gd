@@ -98,6 +98,16 @@ static func run(check: Callable, c: Node3D) -> void:
 	es.cin_charge_start = now.call()
 	var tap: Dictionary = es.burn_release("spell_1", now.call())
 	check.call(is_equal_approx(float(tap.damage), 600.0) and is_equal_approx(float(tap.aoe), 3.0) and is_equal_approx(float(tap.pow) * 0.02, 50.0), "a tap: 60% Pow, 3 m, Burn 5%/s")
+	# What Sir sees [playtest, 2026-11-28]: the fireball grows with the charge, and each blast is
+	# drawn (sphere, light) at the shot's own radius, not the fixed 7.5 m.
+	var sizes: Array = [float(tap.node.scale.x) if tap.node else 1.0, float(full.node.scale.x) if full.node else 2.0]
+	var drawn: Array = []
+	for shot_x in [tap, full]:
+		c.projectiles._burst(Vector3(60, 1, 30), "special", now.call(), float(shot_x.aoe))
+		var fl: Node3D = c.projectiles._flashes[-1][0]
+		drawn.append([float(fl.get_meta("aoe", 0.0)), (fl.get_child(1) as OmniLight3D).omni_range])
+	check.call(is_equal_approx(sizes[0], 1.0) and is_equal_approx(sizes[1], 2.0) and is_equal_approx(drawn[0][0], 3.0) and is_equal_approx(drawn[1][0], 6.0) and is_equal_approx(drawn[1][1], 12.0),
+		"a tap's fireball and blast are small (x%.1f, %.1f m), a full charge's twice the size (x%.1f, %.1f m; light %.0f m)" % [sizes[0], drawn[0][0], sizes[1], drawn[1][0], drawn[1][1]])
 	c.effects.apply("sprite_1", "Burn", 5.0, now.call(), "player", ESpells.burn_pow(1000.0, 0.03))
 	c.effects.apply("sprite_1", "Burn", 5.0, now.call(), "player", ESpells.burn_pow(1000.0, 0.15))
 	c.effects.apply("sprite_1", "Burn", 5.0, now.call(), "player", ESpells.burn_pow(1000.0, 0.05))
@@ -141,10 +151,24 @@ static func run(check: Callable, c: Node3D) -> void:
 	for i in 4: click(c, intp, "spell_3")
 	check.call(es.int_state.phase == "init" and int(es.int_state.beams) == 4, "four clicks: four beams, still initializing")
 	click(c, intp, "spell_3")
-	check.call(es.int_state.phase == "blast" and int(es.int_state.beams) == 5 and not es.pages_locked(), "the fifth click goes straight to Blast")
+	var prep_ui: Dictionary = es.ui_state(now.call()).int
+	check.call(es.int_state.phase == "prep" and int(es.int_state.beams) == 5 and is_equal_approx(float(prep_ui.prep_left), 1.0) and prep_ui.phase == "prep", "the fifth click starts the 1 s preparation [playtest] (ui: %s)" % str(prep_ui))
+	es.drive(intp, "spell_3", btn(true, false, true), now.call(), DT)
+	steps(c, 0.9)
+	es.drive(intp, "spell_3", btn(true, false, true), now.call(), DT)
+	var none_in_prep: bool = es.int_state.phase == "prep" and es.int_state.beam.is_empty() and int(es.int_state.left) == 0
+	steps(c, 0.15)
+	check.call(none_in_prep and es.int_state.phase == "blast" and not es.pages_locked(), "no beam fires during the preparation; Blast after 1 s")
 	check.call(is_equal_approx(es.beam_damage(now.call()), 1000.0 * 1.5 / 5.0), "150% Pow split evenly: 5 beams deal 30% each")
 	var hp_a: float = c.enemies.sprite_1.health.hp
+	var yaw0: float = c.player.yaw
 	es.drive(intp, "spell_3", btn(true), now.call(), DT) # beam 1
+	var bm: Dictionary = es.int_state.beam
+	var want_o: Vector3 = c.player.camera.global_position + Vector3(0, -ESpells.BEAM_DROP, 0)
+	check.call((bm.origin as Vector3).distance_to(want_o) < 0.01 and (bm.dir as Vector3).dot(pc.aim_dir()) > 0.9999, "the beam leaves the player along the aim line [playtest] (origin off by %.3f m)" % (bm.origin as Vector3).distance_to(want_o))
+	c.player.queue_look(Vector2(40.0, 0.0)) # a mouse swing mid-beam
+	s.step(DT)
+	check.call(es.beam_active() and is_equal_approx(c.player.yaw, yaw0) and is_equal_approx(s.stats.value("mov_spd", now.call()), s.stats.base_value("mov_spd") * 0.3), "while the beam is active the camera is locked and the player moves 70%% slower (yaw %.3f -> %.3f)" % [yaw0, c.player.yaw])
 	var b1_start: float = float(es.int_state.beam.start)
 	var overlap := false
 	var second_at := -1.0
@@ -175,6 +199,17 @@ static func run(check: Callable, c: Node3D) -> void:
 	click(c, intp, "spell_3")
 	steps(c, 3.1)
 	check.call(es.int_state.is_empty() and pc.remaining("spell_3", now.call()) > 9.0 and absf(pc.mp - 40.0) < 0.01, "no clicks in the 3 s: the full cooldown, the MP not refunded")
+	check.call(not es.beam_active() and is_equal_approx(s.stats.value("mov_spd", now.call() + 0.2), s.stats.base_value("mov_spd")), "no beam: no slow")
+	pc.ready_at.erase("spell_3")
+	pc.mp = 100.0
+	click(c, intp, "spell_3")
+	click(c, intp, "spell_3")
+	click(c, intp, "spell_3")
+	steps(c, 3.05)
+	var at_end: String = String(es.int_state.get("phase", ""))
+	steps(c, 1.0)
+	check.call(at_end == "prep" and es.int_state.phase == "blast" and int(es.int_state.left) == 2, "the 3 s running out with 2 clicks: the 1 s preparation, then 2 beams")
+	es.on_cast(&"cout_revelation", now.call())
 
 	# ---- DOUBLE: Initialized Strike -----------------------------------------------------------
 	fresh(c)
@@ -190,10 +225,26 @@ static func run(check: Callable, c: Node3D) -> void:
 		if es.dbl.phase != "init": break
 		click(c, dbp, "spell_4")
 		spent.append(100.0 - pc.mp)
-	check.call(spent == [50.0, 60.0, 70.0, 80.0, 90.0] and es.dbl.phase == "strike" and is_equal_approx(float(es.dbl.mult), 2.0), "DOUBLE: MP 50/60/70/80/90 for levels 1-5; level 5 fires at once (x2.00) %s" % str(spent))
+	check.call(spent == [50.0, 60.0, 70.0, 80.0, 90.0] and es.dbl.phase == "prep" and is_equal_approx(float(es.dbl.mult), 2.0), "DOUBLE: MP 50/60/70/80/90 for levels 1-5; level 5 starts the 1 s preparation (x2.00) [playtest] %s" % str(spent))
+	steps(c, 1.05)
 	var hp_d: float = c.enemies.sprite_1.health.hp
-	check.call(es.move_locked(), "the Strike locks movement and the camera")
-	steps(c, 6.1)
+	rclick(c, dbp, "spell_4")
+	var ready_wait: bool = es.dbl.phase == "ready" and hp_d == c.enemies.sprite_1.health.hp
+	click(c, dbp, "spell_4")
+	check.call(ready_wait and es.dbl.phase == "strike", "after the preparation it waits (RMB does nothing); LMB fires the Strike")
+	var sd: Vector3 = es.dbl.origin
+	check.call(sd.distance_to(c.player.camera.global_position + Vector3(0, -ESpells.BEAM_DROP, 0)) < 0.01 and (es.dbl.dir as Vector3).dot(pc.aim_dir()) > 0.9999, "the Strike leaves the player along the aim line")
+	var p0: Vector3 = c.player.global_position
+	var mv := {KEY_W: true}
+	var keys_was: Callable = s.input.key_source
+	s.input.key_source = func(k: int) -> bool: return mv.get(k, false)
+	steps(c, 0.5)
+	s.input.key_source = keys_was
+	var moved: float = Vector2(c.player.global_position.x - p0.x, c.player.global_position.z - p0.z).length()
+	check.call(es.move_locked() and moved > 0.3 and moved < s.stats.base_value("mov_spd") * 0.5 * 0.45, "during the Strike the player can move, 70%% slower (%.2f m in 0.5 s), the camera locked" % moved)
+	c.player.global_position = p0
+	steps(c, 0.05)
+	steps(c, 5.6)
 	check.call(absf((hp_d - c.enemies.sprite_1.health.hp) - 5000.0) < 1.0 and es.dbl.is_empty() and pc.remaining("spell_4", now.call()) > 14.0, "500%% Pow at level 5 across the 3 s, then the 15 s cooldown after the fade (%.0f)" % (hp_d - c.enemies.sprite_1.health.hp))
 	pc.ready_at.erase("spell_4")
 	pc.mp = 65.0
@@ -201,7 +252,10 @@ static func run(check: Callable, c: Node3D) -> void:
 	click(c, dbp, "spell_4")
 	var r_more: String = click(c, dbp, "spell_4") # 60 spent; 5 left: no level 3
 	rclick(c, dbp, "spell_4")
-	check.call(r_more == "mp" and es.dbl.phase == "strike" and int(es.dbl.level) == 2 and is_equal_approx(float(es.dbl.mult), 1.25), "RMB fires early at the level the MP reached (2, x1.25)")
+	var early_prep: bool = es.dbl.phase == "prep"
+	steps(c, 1.05)
+	click(c, dbp, "spell_4")
+	check.call(r_more == "mp" and early_prep and es.dbl.phase == "strike" and int(es.dbl.level) == 2 and is_equal_approx(float(es.dbl.mult), 1.25), "RMB readies it early at the level the MP reached; 1 s later LMB fires it (2, x1.25)")
 	es.dbl = {}
 	pc.ready_at.erase("spell_4")
 	pc.mp = 40.0
@@ -263,6 +317,39 @@ static func run(check: Callable, c: Node3D) -> void:
 	var regen: float = es.barrier_hp
 	click(c, bp, "spell_4") # back on
 	check.call(absf(regen - 1700.0) < 1.0 and es.barrier_on and absf(es.barrier_hp - regen) < 0.01, "down, it regains 10%% per second; recast, it returns with the HP it had (%.0f)" % regen)
+	# The target [playtest, 2026-11-28]: a Sprite strikes the Barrier, an arrow stops at it.
+	es.barrier_hp = es.barrier_max(now.call())
+	pc.mp = 100.0
+	var sp: CharacterBody3D = c.enemies.sprite_1
+	c.park_enemies(["sprite_1"])
+	sp.reset_to(c.player.global_position + Vector3(0, 0, -6.0), 0.0)
+	sp.visible = true
+	sp.get_node("Shape").disabled = false
+	sp.inert = false
+	sp.pounce_ready = now.call() + 60.0 # melee only
+	sp.alert_to(c.player.global_position)
+	var hits0: int = es.barrier_hits
+	var hp_full: float = h.hp
+	var closest := INF
+	for i in int(4.0 / DT):
+		pc.mp = 100.0
+		s.step(DT)
+		closest = minf(closest, sp.distance_to_player(c.player))
+	check.call(es.barrier_hits > hits0 and is_equal_approx(h.hp, hp_full) and closest >= ESpells.BOOL.radius - 0.05, "a Sprite comes for the Barrier and strikes it (%d hits); it never reaches the player (closest %.2f m)" % [es.barrier_hits - hits0, closest])
+	sp.inert = true
+	c.park_enemies()
+	var bhp: float = es.barrier_hp
+	var eye_a: Vector3 = c.player.camera.global_position
+	var arrow: Dictionary = c.arrows.fire(eye_a + Vector3(8.0, 0, 0), eye_a, 35.0, false, "ghoul_x", now.call()) # 8 m to the side, in the open
+	var stop_at := Vector3.INF
+	for i in 90:
+		pc.mp = 100.0
+		var was: Vector3 = arrow.pos
+		s.step(DT)
+		if not c.arrows.arrows.has(arrow):
+			stop_at = was
+			break
+	check.call(stop_at != Vector3.INF and Vector2(stop_at.x - eye_a.x, stop_at.z - eye_a.z).length() > ESpells.BOOL.radius - 0.6 and absf((bhp - es.barrier_hp) - 35.0) < 0.01 and is_equal_approx(h.hp, hp_full), "an arrow hits the Barrier and stops at it (%.1f m out); its 35 goes to the Barrier %s" % [Vector2(stop_at.x - eye_a.x, stop_at.z - eye_a.z).length(), str([bhp - es.barrier_hp, c.arrows.log.slice(-1)])])
 	pc.mp = 4.0
 	es.extra_mp = 0.0
 	s.step(DT)

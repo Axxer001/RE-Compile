@@ -115,7 +115,7 @@ func think(delta: float, now: float, ctx: Dictionary) -> void:
 			charge_left -= step
 			var ax := capsule_axis(p)
 			var centre := global_position + Vector3(0, HEIGHT * 0.8, 0)
-			if not dive_hit and alive and _axis_distance(centre, ax[0], ax[1]) <= RADIUS * 1.6 + 0.6 + step:
+			if not dive_hit and alive and _axis_distance(centre, ax[0], ax[1]) - shield_r <= RADIUS * 1.6 + 0.6 + step: # the Barrier's surface when it is up
 				dive_hit = true
 				var r: String = ctx.player_health.apply(DamagePacket.new(_strike_serial, enemy_id, "infected", float(MORTUS.charge_damage), "melee"), now)
 				if r == "applied" or r == "lethal":

@@ -125,6 +125,7 @@ func _ready() -> void:
 			_make_one_shot(fx)
 			var bs: float = float(BINBUN[kind].scale)
 			fx.scale = Vector3.ONE * (blast_scale(kind) if bs < 0.0 else bs)
+			fx.set_meta("base_scale", fx.scale.x) # a shot's own blast size scales from this (CIN's charge)
 			fx.visible = false
 			add_child(fx)
 			_tint(fx, BINBUN[kind].color)
@@ -288,11 +289,13 @@ func binbun_ready(kind: String) -> bool:
 	return not _bb.get(kind, []).is_empty()
 
 # One burst of a kind at `at` (the pooled emitters take turns).
-func _play_burst(kind: String, at: Vector3) -> void:
+## `size`: the blast's scale against its kind's own radius (a shot with its own aoe).
+func _play_burst(kind: String, at: Vector3, size := 1.0) -> void:
 	if binbun_ready(kind) and not (lite_basic and kind == "basic"):
 		var pool_b: Array = _bb[kind]
 		var fx: Node3D = pool_b[_next_bb[kind] % pool_b.size()]
 		_next_bb[kind] += 1
+		if fx.has_meta("base_scale"): fx.scale = Vector3.ONE * float(fx.get_meta("base_scale")) * size
 		fx.global_position = at
 		fx.visible = true
 		if fx.has_method("play"): fx.play()
@@ -303,6 +306,7 @@ func _play_burst(kind: String, at: Vector3) -> void:
 	var p: GPUParticles3D = pool[_next_burst[kind] % pool.size()]
 	_next_burst[kind] += 1
 	p.global_position = at
+	p.scale = Vector3.ONE * size
 	p.visible = true
 	p.restart()
 	counts.bursts += 1
@@ -320,7 +324,10 @@ func _flash(at: Vector3, color: Color, energy: float, rng: float, now: float) ->
 	counts.flashes += 1
 
 # A blast: particles, and a scorch on the ground under it that fades.
-func explosion(at: Vector3, kind: String, now: float, ground_y := NAN) -> void:
+## `aoe` (m): the shot's own blast radius when it has one (CIN's charged Burn: 3-6 m); else its kind's.
+func explosion(at: Vector3, kind: String, now: float, ground_y := NAN, aoe := -1.0) -> void:
+	var kind_r: float = float(ProjectileService.KINDS["special" if kind == "special" else "basic"].aoe)
+	var size: float = aoe / kind_r if aoe > 0.0 else 1.0
 	if not enabled or not is_inside_tree(): return
 	if now != _tick_at:
 		_tick_at = now
@@ -329,14 +336,14 @@ func explosion(at: Vector3, kind: String, now: float, ground_y := NAN) -> void:
 	var special := kind == "special"
 	if special or _tick_bursts < bursts_per_tick: # a special always shows
 		var gy0: float = at.y - 1.0 if is_nan(ground_y) else ground_y
-		_play_burst("special" if special else "basic", Vector3(at.x, maxf(gy0, 0.0), at.z) if special else at) # the nuke rises from the ground
+		_play_burst("special" if special else "basic", Vector3(at.x, maxf(gy0, 0.0), at.z) if special else at, size) # the nuke rises from the ground
 		_tick_bursts += 1
 	else: counts.skipped += 1
 	if not special and _tick_decals >= DECALS_PER_TICK: return
 	for e2 in _decals: # never a scorch on top of a live one
 		if e2[0].visible and Vector2(e2[0].global_position.x - at.x, e2[0].global_position.z - at.z).length() < DECAL_SPACING and not special: return
 	_tick_decals += 1
-	var r: float = float(ProjectileService.KINDS["special" if special else "basic"].aoe) * 0.5 # the burnt core: half the damage radius
+	var r: float = kind_r * size * 0.5 # the burnt core: half the damage radius
 	var e: Array = _decals[_next_decal % _decals.size()]
 	_next_decal += 1
 	var d: Decal = e[0]

@@ -106,6 +106,7 @@ var rng := RandomNumberGenerator.new()
 var speed_mult := 1.0          # Reveal, Curse of Ra (the world sets it each tick)
 var atk_mult := 1.0            # attack speed (the strike cycle runs this much slower); 1 since S-05
 var cd_mult := 1.0             # skill cooldowns x this (Curse of Ra) [S-05]
+var shield_r := 0.0            # the player's Barrier radius while it is up (the world sets it): melee reaches its surface [playtest, 2026-11-28]
 var climbing := false          # going up a ledge face
 var climb_top := 0.0           # world y it climbs to
 var climb_dir := Vector3.ZERO
@@ -400,8 +401,9 @@ func vertical_gap(p: Node3D) -> float:
 	return maxf(0.0, maxf(pf - (sf + HEIGHT), sf - pt))
 
 # In melee reach in 3D: across the ground within `r` and vertically within VREACH.
+## With the Barrier up, reach is measured to its surface: the strike lands on the Barrier.
 func in_reach(p: Node3D, r: float) -> bool:
-	return distance_to_player(p) <= r and vertical_gap(p) <= VREACH
+	return distance_to_player(p) - shield_r <= r and vertical_gap(p) <= VREACH
 
 # The player's capsule axis (bottom and top sphere centres) as it is now.
 static func capsule_axis(p: Node3D) -> Array:

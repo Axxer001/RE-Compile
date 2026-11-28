@@ -433,14 +433,11 @@ func simulate(intent: Dictionary, delta: float) -> void:
 	for n in notices: n[1] -= delta
 	notices = notices.filter(func(n): return n[1] > 0.0)
 
-# DOUBLE's Strike [S-05]: no moving, and the camera stays on the beam (no looking).
+# An INT or DOUBLE beam [playtest, 2026-11-28]: the camera is locked on the beam (no looking)
+# while it is active; the player still moves, 70% slower (ESpells' "beam_slow" modifier).
 func frozen_intent(intent: Dictionary) -> Dictionary:
-	if not espells.move_locked(): return intent
-	player._look_queue = Vector2.ZERO
-	var out := intent.duplicate()
-	out.move = Vector2.ZERO
-	out.erase("jump")
-	return out
+	if espells.move_locked(): player._look_queue = Vector2.ZERO
+	return intent
 
 # What the crosshair is on: {kind: "page"|"", target}.
 # A page pickup within PAGE_PICKUP_R of the player counts without looking at it
@@ -692,7 +689,7 @@ func effects_step(delta: float) -> void:
 	hazards.tick(delta, session.run.time, {"targets": hazard_targets(), "los": clear_line, "noise": noise})
 	projectiles.tick(delta, session.run.time, {"targets": combat_targets(), "ray": world_ray, "los": clear_line, "noise": noise})
 	espells.tick(delta, session.run.time)
-	arrows.tick(delta, session.run.time, {"player": player, "player_health": player.health, "ray": world_ray})
+	arrows.tick(delta, session.run.time, {"player": player, "player_health": player.health, "ray": world_ray, "shield_r": espells.barrier_radius()})
 	if training: training.tick(delta, session.run.time)
 	vfx.tick(session.run.time)
 	_effect_ticks(session.run.time)
@@ -742,6 +739,7 @@ func actors_step(delta: float, now: float) -> void:
 		enemies[id].speed_mult = espells.enemy_speed_mult(id, now) # Reveal, Curse of Ra [S-05]
 		enemies[id].atk_mult = 1.0
 		enemies[id].cd_mult = espells.enemy_cd_mult(id, now) # Curse of Ra: longer skill cooldowns
+		enemies[id].shield_r = espells.barrier_radius() # the Barrier is the target while it is up
 		var rs: float = float(foe.resist)
 		if rs < 1.0: # Kostas Mortus: every stat reduction halved
 			foe.speed_mult = 1.0 - (1.0 - foe.speed_mult) * rs

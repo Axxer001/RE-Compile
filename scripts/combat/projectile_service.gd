@@ -56,6 +56,7 @@ func launch(kind: String, origin: Vector3, dir: Vector3, spec: Dictionary) -> Di
 		"range": float(k.range), "damage": float(spec.get("damage", 0.0)), "effect": String(spec.get("effect", "")),
 		"effect_s": float(spec.get("effect_s", 0.0)), "pow": float(spec.get("pow", 100.0)),
 		"target_point": spec.get("target_point", null), "aoe": float(spec.get("aoe", k.aoe)), "node": _take_visual(kind, origin)}
+	if shot.node != null: shot.node.scale = Vector3.ONE * float(spec.get("size", 1.0)) # CIN's charge grows the fireball
 	if shot.target_point != null:
 		shot.range = minf(shot.range, origin.distance_to(shot.target_point))
 	shots.append(shot)
@@ -196,7 +197,7 @@ func _detonate(s: Dictionary, at: Vector3, now: float, ctx: Dictionary) -> Dicti
 	detonating = ""
 	detonations.append(rec)
 	if ctx.has("noise"): ctx.noise.emit_noise(at, float(k.noise), "blast", "player", now)
-	_burst(at, s.kind, now)
+	_burst(at, s.kind, now, float(s.get("aoe", k.aoe)))
 	_remove(s)
 	return rec
 
@@ -314,7 +315,8 @@ static func _burst_parts(kind: String) -> Array:
 	_burst_res[kind] = [sph, mat]
 	return _burst_res[kind]
 
-func _burst(at: Vector3, kind: String, now: float) -> void:
+## `aoe`: this shot's blast radius; the flash's sphere and light follow it (CIN's charge: 3-6 m).
+func _burst(at: Vector3, kind: String, now: float, aoe := -1.0) -> void:
 	if root == null: return
 	var n: Node3D = null
 	while n == null and not _free_bursts[kind].is_empty():
@@ -337,7 +339,12 @@ func _burst(at: Vector3, kind: String, now: float) -> void:
 		n.add_child(light)
 		n.set_meta("kind", kind)
 		root.add_child(n)
+	var k2: Dictionary = KINDS[kind]
+	var f: float = aoe / float(k2.aoe) if aoe > 0.0 else 1.0
+	(n.get_child(0) as Node3D).scale = Vector3.ONE * f
+	(n.get_child(1) as OmniLight3D).omni_range = float(k2.aoe) * 2.0 * f
+	n.set_meta("aoe", float(k2.aoe) * f) # tests: the drawn blast radius
 	n.visible = true
 	n.global_position = at
 	_flashes.append([n, now + 0.15])
-	if vfx != null: vfx.explosion(at, kind, now)
+	if vfx != null: vfx.explosion(at, kind, now, NAN, aoe)
