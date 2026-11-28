@@ -46,18 +46,36 @@ static func bamboo_gaps(m: Node3D, c: Dictionary) -> int:
 			if not String(mmi.name) in ["Treeline", "Bamboo"]: continue
 			var off: Vector3 = ((mmi as Node3D).get_parent() as Node3D).global_position
 			for f3 in (mmi.get_meta("feet", PackedVector3Array()) as PackedVector3Array): stems.append(Vector2(f3.x + off.x, f3.z + off.z))
+	var cards: Array = [] # near-card segments, [a, b] in xz [Sir, 2026-11-27: real stalks in front, cards behind]
+	for h in holders:
+		if not is_instance_valid(h): continue
+		var rows: Node = (h as Node).get_node_or_null("CardRows")
+		if rows == null: continue
+		var sp: PackedVector3Array = rows.get_meta("segments", PackedVector3Array())
+		for i in range(0, sp.size(), 2): cards.append([Vector2(sp[i].x, sp[i].z), Vector2(sp[i + 1].x, sp[i + 1].z)])
 	var gaps := 0
 	for d: Vector2i in World.EDGES:
 		var out := Vector3(d.x, 0, d.y)
 		var along := Vector3(absf(d.y), 0, absf(d.x))
 		for k in range(-28, 29, 2):
-			for v in [1.5, 4.0]:
+			for v in [1.0, 2.0, World.CARD_EDGE.near]: # the stalks' front band, then the near cards
 				var q: Vector3 = tc + along * float(k) + out * (World.HALF + v)
 				var in_lane := false
 				for pw in m.pathways:
 					if is_instance_valid(pw.node) and float(World.path_project(pw.pts, q).gap) < World.WALL_OFF + 0.4: in_lane = true
 				if in_lane: continue
 				var near := false
+				if v > World.EDGE_FRONT: # behind the stalks: a card within 3 m (round a corner, the next edge's row), or a pathway's own stalks
+					for st in stems:
+						if (st as Vector2).distance_to(Vector2(q.x, q.z)) < 1.5:
+							near = true
+							break
+					for sg in cards:
+						if Geometry2D.get_closest_point_to_segment(Vector2(q.x, q.z), sg[0], sg[1]).distance_to(Vector2(q.x, q.z)) < 3.0:
+							near = true
+							break
+					if not near: gaps += 1
+					continue
 				for st in stems:
 					if (st as Vector2).distance_to(Vector2(q.x, q.z)) < 1.5:
 						near = true
@@ -67,6 +85,84 @@ static func bamboo_gaps(m: Node3D, c: Dictionary) -> int:
 
 ## The steepest ground face (smallest normal.y) of the Floor meshes under `node`: a hanging
 ## wall of ground (a vertical face) reads as a flat slab [Sir, 2026-11-22 bug].
+## Bamboo cards [Sir, 2026-11-27]: [card segments, segments nearer a loaded pathway's centreline
+## than its real stalks' band allows (CULM_IN + 1.5 m) or standing on a loaded field, pathway stalks
+## outside the front band].
+static func card_report(m: Node3D) -> Array:
+	var segs := 0
+	var near := 0
+	for holder in m.find_children("CardRows", "", true, false):
+		var pts: PackedVector3Array = holder.get_meta("segments", PackedVector3Array())
+		for i in range(0, pts.size(), 2):
+			segs += 1
+			for k in 5:
+				var q: Vector3 = pts[i].lerp(pts[i + 1], k / 4.0)
+				var bad: bool = m._in_loaded_field(q)
+				for pw in m.pathways:
+					if float(World.path_project(pw.pts, q).gap) < World.CULM_IN + 1.5: bad = true
+				if bad:
+					near += 1
+					break
+	var wide := 0
+	for pw in m.pathways:
+		for mi in (pw.node as Node).find_children("Bamboo", "MultiMeshInstance3D", true, false):
+			for f: Vector3 in mi.get_meta("feet", PackedVector3Array()):
+				var pr: Dictionary = World.path_project(pw.pts, (mi.get_parent() as Node3D).to_global(f))
+				if float(pr.along) > 0.3 and float(pr.along) < float(pw.length) - 0.3 and float(pr.gap) > World.CULM_OUT + 0.25: wide += 1 # a bend's turned cross-sections reach ~0.1 m further # past an end it measures to the end point
+	return [segs, near, wide]
+
+## M-04 [Sir, 2026-11-27: bamboo floating above hills]: stalk feet and card bottoms with open
+## ground under them. A culm reaches 0.3 m below its foot; a card's bottom edge is its lowest point.
+## [floating stalks, stalks tested, floating card samples, card samples, worst gap m, where].
+static func floating(c: Node3D, holders: Array, ground: MeshInstance3D = null) -> Array:
+	var gf := PackedVector3Array() # a visible ground with no collider (the camp's valley): the higher of it and the colliders
+	if ground:
+		for v in ground.mesh.get_faces(): gf.append(ground.global_transform * v)
+	var gg: Dictionary = World._tri_grid(gf)
+	var under := func(hit: Dictionary, q: Vector3) -> float:
+		var y: float = float(hit.position.y) if not hit.is_empty() else NAN
+		var vy: float = World._surface_y(gf, gg, q) if ground else NAN
+		if is_nan(y) or (not is_nan(vy) and vy > y): y = vy
+		return y
+	var fl := 0
+	var n := 0
+	var cfl := 0
+	var cn := 0
+	var worst := 0.0
+	var where := ""
+	for h in holders:
+		if not is_instance_valid(h): continue
+		for mi in (h as Node).find_children("*", "MultiMeshInstance3D", true, false):
+			if not String(mi.name) in ["Bamboo", "Treeline", "CampBamboo"]: continue
+			var par: Node3D = (mi as Node).get_parent()
+			for f: Vector3 in mi.get_meta("feet", PackedVector3Array()):
+				var g: Vector3 = par.to_global(f)
+				var gy: float = under.call(c.world_ray(g + Vector3(0, 4, 0), g - Vector3(0, 8, 0)), g)
+				if is_nan(gy): continue
+				n += 1
+				var gap: float = g.y - 0.3 - gy
+				if gap > 0.05:
+					fl += 1
+					if gap > worst:
+						worst = gap
+						where = "%s %s" % [mi.name, g]
+		var rows: Node = (h as Node).find_child("CardRows", true, false)
+		if rows == null: continue
+		var sp: PackedVector3Array = rows.get_meta("segments", PackedVector3Array())
+		for i in range(0, sp.size(), 2):
+			for k in 9:
+				var q: Vector3 = sp[i].lerp(sp[i + 1], k / 8.0)
+				var gy2: float = under.call(c.world_ray(q + Vector3(0, 6, 0), q - Vector3(0, 12, 0)), q)
+				if is_nan(gy2): continue
+				cn += 1
+				var gap2: float = q.y - gy2
+				if gap2 > 0.05:
+					cfl += 1
+					if gap2 > worst:
+						worst = gap2
+						where = "card %s" % q
+	return [fl, n, cfl, cn, worst, where]
+
 static func flattest_up(node: Node) -> float:
 	var lowest := 1.0
 	for fm in node.find_children("Floor", "MeshInstance3D", true, false):
@@ -273,9 +369,38 @@ static func _world(check: Callable, c: Node3D) -> void:
 	var p: CharacterBody3D = c.player
 	check.call(c.world_kind == "forest" and m != null and m.camp_loaded and m.find_child("Town", false, false) != null and flat(p.global_position).distance_to(flat(World.SPAWN.at)) < 0.5 and c.rules.phase == "camp", "a run starts at the camp, the town in the valley behind it")
 	check.call(c.alive_count() == 0, "the camp is safe: nothing spawns")
+	var lo: Dictionary = c.pcombat.loadout
+	check.call(String(lo.spell_1.id) == "scorch_and_burn" and String(lo.spell_2.id) == "cout_revelation" and String(lo.spell_3.id) == "int_initialized_blast" and String(lo.spell_4.id) == "bool_barrier" and String(lo.passive.id) == "main_function", "a Map 1 run starts with CIN, COUT, INT, BOOL and MAIN FUNCTION [S-05]")
 	var wall: Dictionary = c.world_ray(World.CAMPFIRE + Vector3(0, 1.5, 0), Vector3(World.TOWN_AT.x, 1.5, World.CAMP_BOX[1].y + 12.0)) # toward the town, level
 	check.call(not wall.is_empty() and String(wall.collider.name) == "camp_wall_town", "an invisible wall keeps the town out of reach (%s)" % (wall.collider.name if not wall.is_empty() else "nothing"))
-	check.call(is_equal_approx(m.visibility_at(p.global_position, c.rules), Rules.VIS.camp), "the camp: 30 m visibility (%.0f m)" % m.visibility_at(p.global_position, c.rules))
+	check.call(is_equal_approx(m.visibility_at(p.global_position, c.rules), World.CAMP_FOG_END), "the camp: 260 m visibility, the town in view [Sir, 2026-11-27] (%.0f m)" % m.visibility_at(p.global_position, c.rules))
+	steps(c, 0.1) # a frame of the map at the camp: the town's lights follow the visibility
+	var lit := func(on: bool) -> bool: # the town's windows and lamps (A-04: Windows/Panes `glow`, Lamps/*)
+		if m.town_panes == null or m.town_lamps.size() != 3: return false
+		var g: float = float(m.town_panes.get_shader_parameter("glow"))
+		for lamp: OmniLight3D in m.town_lamps:
+			if on != (lamp.visible and lamp.light_energy > 0.84): return false
+		return absf(g - (1.0 if on else 0.0)) < 0.01
+	var glow_on: bool = m.find_child("TownScene", true, false) != null and lit.call(true)
+	var camp_line: String = c.zone_line()
+	c.training.enter() # M-05 [Sir, 2026-11-27]: the HUD said "Camp · enter the forest" in the Training Field
+	var field_line: String = c.zone_line()
+	c.training.leave()
+	check.call(camp_line == "Camp · enter the forest" and field_line == c.TRAINING_LINE, "the HUD's zone line names the Training Field there (%s), the camp at the camp (%s)" % [field_line, camp_line])
+	var flc: Array = floating(c, [m.camp], m.find_child("Valley", true, false))
+	check.call(flc[0] == 0 and flc[2] == 0 and flc[1] > 600, "no camp bamboo floats over the valley's ground (M-04): %d of %d stalks, %d of %d card samples; worst %.2f m (%s)" % flc)
+	var cr0: Array = card_report(m)
+	var camp_rows: PackedVector3Array = m.camp.find_child("CardRows", false, false).get_meta("segments", PackedVector3Array()) if m.camp.find_child("CardRows", false, false) else PackedVector3Array()
+	var cb_lo: Vector2 = World.CAMP_BOX[0]
+	var cb_hi: Vector2 = World.CAMP_BOX[1]
+	var outside := func(v: Vector3) -> bool: # not in the camp, nor down the open valley between its flanks, nor in the town
+		var in_lane: bool = v.x > cb_lo.x - 6.0 and v.x < cb_hi.x + 6.0 and v.z > cb_lo.y - 6.0
+		var in_town: bool = v.x > 29.0 and v.x < 119.0 and v.z > 215.0 and v.z < 280.0
+		return not in_lane and not in_town
+	var camp_side: bool = camp_rows.size() > 0 and Array(camp_rows).all(outside)
+	var flanks: bool = Array(camp_rows).any(func(v: Vector3): return v.x < cb_lo.x - 6.0 and v.z > cb_hi.y) and Array(camp_rows).any(func(v: Vector3): return v.x > cb_hi.x + 6.0 and v.z > cb_hi.y)
+	check.call(camp_side and flanks, "the camp's cards wrap it in the forest, north and down both flanks round the town, never in the camp, the valley or the town [M-02] (%d ends, flanks %s)" % [camp_rows.size(), flanks])
+	check.call(cr0[0] > 20 and cr0[1] == 0 and cr0[2] == 0 and m.camp.find_child("CardRows", false, false) != null, "bamboo cards stand behind the real stalks (camp and Pathway #0: %d segments), none nearer a lane than the stalks' band (%d) and no pathway stalk past %.1f m (%d)" % [cr0[0], cr0[1], World.CULM_OUT, cr0[2]])
 	# Into Pathway #0.
 	var pw0: Dictionary = m.pathways[0]
 	var floor_mesh: Mesh = pw0.node.get_node("Floor").mesh
@@ -285,14 +410,29 @@ static func _world(check: Callable, c: Node3D) -> void:
 	put(c, World.path_point(pw0.pts, 1.5))
 	steps(c, 0.1)
 	var half_in: float = m.visibility_at(p.global_position, c.rules)
-	put(c, World.path_point(pw0.pts, 8.0))
+	put(c, World.path_point(pw0.pts, World.CAMP_FOG_BLEND_M))
 	steps(c, 0.1)
-	check.call(c.rules.phase == "pathway" and half_in < Rules.VIS.camp and half_in > Rules.VIS.pathway and is_equal_approx(m.visibility_at(p.global_position, c.rules), Rules.VIS.pathway) and m.camp_loaded, "into Pathway #0: visibility closes from 30 to 20 m over its first 3 m (%.1f m half-way); the camp stays loaded" % half_in)
+	var at_blend: float = m.visibility_at(p.global_position, c.rules)
+	var glow_off: bool = lit.call(false)
+	put(c, World.path_point(pw0.pts, World.CAMP_FOG_BLEND_M + Rules.RAMP_M + 1.0))
+	steps(c, 0.1)
+	check.call(c.rules.phase == "pathway" and half_in < World.CAMP_FOG_END and half_in > Rules.VIS.camp and is_equal_approx(at_blend, Rules.VIS.camp) and is_equal_approx(m.visibility_at(p.global_position, c.rules), Rules.VIS.pathway) and m.camp_loaded, "into Pathway #0: visibility closes from 260 m to 30 m over its first %.0f m (%.0f m at 1.5 m), then to 20 m; the camp stays loaded" % [World.CAMP_FOG_BLEND_M, half_in])
+	check.call(glow_on and glow_off, "the town (A-04) is lit from the camp, windows and lamps, and dark once the fog closes on Pathway #0 (lit %s, out %s)" % [glow_on, glow_off])
 	put(c, World.path_point(pw0.pts, World.UNLOAD_M + 1.0))
 	steps(c, 0.1)
 	await tree.physics_frame
 	var back: Dictionary = c.world_ray(World.path_point(pw0.pts, 3.0) + Vector3(0, 1.2, 0), World.path_point(pw0.pts, 1.0) + Vector3(0, 1.2, 0)) # across the wall at 2 m (straight there)
 	check.call(not m.camp_loaded and m.camp == null and m.find_child("Town", false, false) == null and not back.is_empty() and String(back.collider.name) == "no_return", "%.0f m in (past the 20 m visibility) the camp unloads, a thicket and a wall closing the way back (camp %s, hit %s)" % [World.UNLOAD_M, m.camp_loaded, back.collider.name if not back.is_empty() else "nothing"])
+	var cur: MeshInstance3D = m.pathways[0].node.find_child("SealCurtain", false, false) if not m.pathways.is_empty() else null
+	var cur_at := -1.0
+	var thicket_at := -99.0
+	if cur:
+		cur_at = float(World.path_project(pw0.pts, cur.global_position).along)
+		var th: Node = m.pathways[0].node.find_child("ClosedThicket", false, false)
+		if th:
+			for f: Vector3 in th.get_meta("feet", PackedVector3Array()): thicket_at = maxf(thicket_at, float(World.path_project(pw0.pts, (th.get_parent() as Node3D).to_global(f)).along))
+	var cur_ok: bool = cur != null and (cur.material_override as ShaderMaterial).shader.resource_path.ends_with("fog_curtain.gdshader") and (cur.mesh as QuadMesh).size == Vector2(13.2, 10.0) and float(cur.get_meta("cover_to", 0.0)) == 1.0
+	check.call(cur_ok and cur_at - 2.0 > 1.0 and cur_at - 2.0 < 2.5 and cur_at - thicket_at >= 2.5, "the seal's fog curtain (fog_curtain, 13.2 x 10 m, cover to 1) stands %.1f m in front of its invisible wall, %.1f m before the thicket (past the 2.5 m soft contact) [M-03]" % [cur_at - 2.0, cur_at - thicket_at])
 	var fp: Node3D = c.training.forest_portal if c.training else null
 	var fp_solid := false
 	if fp:
@@ -312,6 +452,8 @@ static func _world(check: Callable, c: Node3D) -> void:
 	var up0: float = minf(flattest_up(m.pathways[0].node), flattest_up(ch.border))
 	check.call(up0 > 0.25, "no ground hangs as a wall at a pathway's or a field's edge: the steepest ground face's normal.y is %.2f (pathway %.2f, border %.2f)" % [up0, flattest_up(m.pathways[0].node), flattest_up(ch.border)] + " tri %s" % str((m.pathways[0].node.get_meta("steepest_tri", []) as Array).map(func(v): var pr: Dictionary = World.path_project(m.pathways[0].pts, v); return "(along %.2f, out %.2f, y %.2f)" % [float(pr.along), float(pr.gap), v.y])))
 	var g1: int = bamboo_gaps(m, ch)
+	var fl: Array = floating(c, [m.pathways[0].node, ch.border])
+	check.call(fl[0] == 0 and fl[2] == 0 and fl[1] > 100 and fl[3] > 100, "no bamboo floats over the ground (M-04): %d of %d stalks, %d of %d card samples; worst %.2f m (%s)" % fl)
 	check.call(g1 == 0, "the bamboo round the first field has no gaps, the entrance joining it (%d gaps)" % g1)
 	check.call(only_own and is_instance_valid(ch.border) and not east.is_empty() and String(east.collider.name).begins_with("field_edge_e") and ramp_vis > Rules.VIS.pathway and ramp_vis < Rules.VIS.peace, "the first chunk is a closed field: its own tile only, walled in bamboo (%s); 1.5 m in, visibility is opening out (%.0f m)" % [east.collider.name if not east.is_empty() else "open", ramp_vis])
 	var seam_gap := 0.0
@@ -525,6 +667,8 @@ static func _world(check: Callable, c: Node3D) -> void:
 				if flat(p0).distance_to(flat(World.path_point(exits[1].pts, float(b)))) < 2.0 * World.WALL_OFF: over += 1
 	var g2: int = bamboo_gaps(m, ch)
 	check.call(g2 == 0, "the bamboo round the closed field has no gaps where its exits join it (%d gaps)" % g2)
+	var cr1: Array = card_report(m)
+	check.call(cr1[0] > 20 and cr1[1] == 0 and cr1[2] == 0 and is_instance_valid(ch.border) and ch.border.find_child("CardRows", false, false) != null, "the closed field's treeline and its exits have their cards (%d segments): none over a lane or the field (%d), stalks in the front band (%d)" % cr1)
 	check.call(edge_ok and over == 0, "each exit's pathway starts on an edge of the field and runs outside it (and clear of the other): %d points too close" % over)
 	steps(c, float(Rules.T.hold_s) * 0.5 + float(Rules.T.fade_up_s) + 0.1)
 	check.call(absf(m.visibility_at(p.global_position, c.rules) - Rules.VIS.peace) < 0.01 and c.rules.hud_line(0) == "Choose a path" and (c.NEXT_WAVE_NOTICE % "2:00") in c.notices_shown, "the next wave's 2:00 shows as a notice when the fight ends; then the closed field's 60 m visibility, on cooldown")
@@ -540,6 +684,11 @@ static func _world(check: Callable, c: Node3D) -> void:
 	put(c, World.path_point(pw.pts, 1.5))
 	c.session.step(DT)
 	await tree.physics_frame
+	var build_frames := 0 # the next field's tiles and border are build jobs, spread over frames [M-07]
+	while m.jobs_pending() and build_frames < 60:
+		c.session.step(DT)
+		build_frames += 1
+	check.call(not m.jobs_pending() and m.next_chunk.has("grass_cursor") and m.next_chunk.tiles.has(Vector2i.ZERO) and m.next_chunk.tiles[Vector2i.ZERO].get_node("floor").get_child_count() >= 2, "destination floor and collision exist before deferred grass, built within 1 s of taking the exit (%d frames)" % build_frames)
 	var closed_other := true
 	if exits.size() == 2:
 		var o: Dictionary = exits[1]
@@ -559,6 +708,7 @@ static func _world(check: Callable, c: Node3D) -> void:
 		put(c, World.path_point(pw.pts, World.UNLOAD_M + 1.0))
 		for k in 10: c.session.step(DT)
 		if c.rules.phase != "pathway": stays = false
+	check.call(not m.next_chunk.has("grass_cursor") and m.next_chunk.grass.size() == int(World.CHUNK / World.GRASS_CELL) ** 2, "destination grass finishes every cell during pathway traversal")
 	check.call(stays and c.rules.phase == "pathway", "in a pathway combat never triggers, even 130 s on")
 	# Death: back to the camp, the found page kept.
 	p.health.apply(DamagePacket.new(99001, "x", "infected", 1.0e7, "blast"), s.run.time)

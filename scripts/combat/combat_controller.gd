@@ -16,10 +16,6 @@ extends RefCounted
 
 const DamagePacket = preload("res://scripts/combat/damage_packet.gd")
 
-# Dodge (Alt): commits at once; 2.0 m of swept motion over 0.28 s; melee/bite
-# immunity only between 0.07 and 0.22 s after commit; fire and blast still land.
-const DODGE := {"id": "dodge", "windup": 0.0, "active": 0.28, "recovery": 0.0, "cost": 20.0,
-	"cooldown": 0.5, "dodge": {"distance": 2.0}, "immunity": {"from": 0.07, "to": 0.22, "kinds": ["melee", "bite"]}}
 
 enum Phase { READY, WINDUP, ACTIVE, RECOVERY }
 const EPSILON := 1e-6 # seconds
@@ -183,13 +179,6 @@ func _transfer_rounds(r: Dictionary) -> void:
 	var w: RefCounted = r.instance
 	var need: int = w.definition.magazine_size - w.magazine
 	w.magazine += r.inventory.take_units(w.definition.ammo_type, need)
-
-func action_time() -> float:
-	match phase:
-		Phase.WINDUP: return elapsed
-		Phase.ACTIVE: return float(action.windup) + elapsed
-		Phase.RECOVERY: return float(action.windup) + float(action.active) + elapsed
-	return 0.0
 
 # Melee reach test: horizontal distance to the target's surface within reach,
 # within the arc around the flattened aim, and roughly at body height.

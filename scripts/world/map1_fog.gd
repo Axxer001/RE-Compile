@@ -28,7 +28,6 @@ const BANK_DENSITY := {"camp": 0.012, "pathway": 0.1, "peace": 0.03, "chunk": 0.
 const SHEETS := 12 # [perf trim: sheet coverage]
 const SHEET_RING := Vector2(5.0, 24.0)
 const WIND_SPEED := Vector2(1.0, 2.2) # m/s
-const SEAL_CLOSE := 6.0          # m the fog closes in while a pathway seals
 const WAND_FOG := 2.5            # the wand light's volumetric energy (light shafts)
 
 var time := 0.0

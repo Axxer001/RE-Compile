@@ -151,7 +151,7 @@ func page_info(i: int) -> Dictionary:
 	if pg == null: return {"title": "Empty page", "empty": true}
 	var t := now()
 	var view: Dictionary = pc.slot_view(t).get(slot, {})
-	var attack: bool = pg.kind == pc.AbilityPage.Kind.ATTACK
+	var attack: bool = pg.special_cooldown_s > 0.0 # a page with an RMB special (CIN's Burn) shows that cooldown [S-06]
 	var left: float = pc.special_remaining(t) if attack else pc.remaining(slot, t)
 	var frac: float = pc.special_fraction(t) if attack else pc.fraction(slot, t)
 	return {"title": pg.title, "mp": pg.mp_cost, "cd": pg.special_cooldown_s if attack else pg.cooldown_s,

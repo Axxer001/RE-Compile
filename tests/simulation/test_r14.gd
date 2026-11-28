@@ -39,22 +39,24 @@ static func run(check: Callable, c: Node3D) -> void:
 	check.call(s.input.context == InputRouter.Context.GAMEPLAY and c.find_child("EffectsPanel", true, false) == null, "pressing T does nothing")
 	check.call(c.effect_rows(s.run.time).is_empty() and pc.rig.status_info().effects.is_empty(), "no effects: page 5 lists none")
 	pc.ready_at.erase("spell_2")
-	pc.use_slot("spell_2", Vector2.ZERO, s.run.time) # Cultivate, 10 s
+	c.espells.amp_letter = "K" # CHAR's Amplify off a Kostas Mortus, 5 s [S-05]
+	c.effects.apply("player", "Amplify", 5.0, s.run.time, "player")
 	c.concuss(s.run.time + 1.5, 0.2)
 	var rows: Array = pc.rig.status_info().effects
-	var cult: Dictionary = rows.filter(func(r): return r.id == "Cultivate")[0] if rows.any(func(r): return r.id == "Cultivate") else {}
+	var cult: Dictionary = rows.filter(func(r): return r.id == "Amplify")[0] if rows.any(func(r): return r.id == "Amplify") else {}
 	var conc: Dictionary = rows.filter(func(r): return r.id == "Concuss")[0] if rows.any(func(r): return r.id == "Concuss") else {}
-	check.call(not cult.is_empty() and cult.kind == "buff" and cult.text == "+10% Magic Pow, +20% Spell Mastery, +15% Atk Spd." and cult.name == "Cultivate", "page 5: a Cultivate row, buff, '%s'" % cult.get("text", "?"))
-	check.call(not conc.is_empty() and conc.kind == "debuff" and conc.text.begins_with("Mov Spd and Atk Spd -80%"), "page 5: a Concussed row, debuff, '%s'" % conc.get("text", "?"))
+	check.call(not cult.is_empty() and cult.kind == "buff" and cult.text == "Rune 'K': +78% Magic Pow, +44% Max MP, +33% Mov Spd, +29% Spell Mastery." and cult.name == "Amplify", "page 5: an Amplify row, buff, '%s'" % cult.get("text", "?"))
+	check.call(not conc.is_empty() and conc.kind == "debuff" and conc.text.begins_with("Mov Spd -80%"), "page 5: a Concussed row, debuff, '%s'" % conc.get("text", "?"))
 	var t0: float = cult.s
 	steps(c, 1.6) # past Concuss's 1.5 s
 	var rows2: Array = pc.rig.status_info().effects
-	var cult2: Dictionary = rows2.filter(func(r): return r.id == "Cultivate")[0]
+	var cult2: Dictionary = rows2.filter(func(r): return r.id == "Amplify")[0]
 	check.call(absf(t0 - cult2.s - 1.6) < 0.05 and not rows2.any(func(r): return r.id == "Concuss"), "page 5's times count down live; Concuss gone when it ends")
 	# Burn on the player: a debuff row with its damage per second.
 	c.effects.apply("player", "Burn", 5.0, s.run.time, "test", 150.0)
 	var burn_rows: Array = c.effect_rows(s.run.time).filter(func(r): return r.id == "Burn")
 	check.call(burn_rows.size() == 1 and burn_rows[0].kind == "debuff" and burn_rows[0].text.begins_with("Takes 3 fire damage every second"), "a Burn row with live numbers: '%s'" % (burn_rows[0].text if burn_rows.size() else "?"))
+	check.call(burn_rows.size() == 1 and burn_rows[0].get("stacks", -1) == 1, "each effect row carries its stack count for page 5's ×N badge: Burn refreshes, so 1 (%s)" % str(burn_rows[0].get("stacks", "none") if burn_rows.size() else "?"))
 	c.effects.clear_target("player")
 	var gp: CanvasLayer = c.grimoire_panel
 	s.handle_action("grimoire")

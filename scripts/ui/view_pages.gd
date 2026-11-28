@@ -13,7 +13,6 @@ extends RefCounted
 
 const W := 860
 const H := 1248
-const PAPER := Color("#eadaaf")
 const PAPER_DEEP := Color("#d9c597")
 const INK := Color("#33291e")
 const FAINT := Color("#715e44")
@@ -99,8 +98,15 @@ class Medallion extends Control:
 	var lit := false
 	var dim := false
 	var radius := 70.0
+	var framed := false   # a roster icon (S-03) brings its own rim: drawn square, pixel-sharp, no disc
 	func _draw() -> void:
 		var c := size / 2
+		if framed and tex:
+			if lit: for k in 6: draw_rect(Rect2(c - Vector2.ONE * (radius + 12 - k * 2), Vector2.ONE * (radius + 12 - k * 2) * 2), Color(0.95, 0.75, 0.35, 0.10))
+			var s := radius * 2.0
+			draw_texture_rect(tex, Rect2(c - Vector2(s, s) / 2, Vector2(s, s)), false, Color(1, 1, 1, 0.45 if dim else 1.0))
+			if ring.is_equal_approx(Color("#923d2c")): draw_rect(Rect2(c - Vector2(s, s) / 2, Vector2(s, s)), ring, false, 3.0) # hovered slot
+			return
 		if lit: for k in 6: draw_circle(c, radius + 16 - k * 2, Color(0.95, 0.75, 0.35, 0.10))
 		draw_circle(c, radius, Color("#1e1610") if tex else Color("#e3d2a5"))
 		draw_arc(c, radius, 0, TAU, 72, ring, 5.0, true)
@@ -241,6 +247,9 @@ static func loadout(host: Node) -> Control:
 	col.add_child(fill)
 	return root
 
+const SLOT_TITLE_W := 290.0     # a loadout slot's title: one line at most this wide
+const SLOT_BUTTON_H := 120.0    # a slot's medallion button (was 140: five roster slots must clear the footer rule)
+
 static func _slot(parent: Control, host: Node, slot: String, i: int) -> void:
 	var pg: Dictionary = host.page_by_id(host.loadout.get(slot, ""))
 	var box := VBoxContainer.new()
@@ -251,7 +260,7 @@ static func _slot(parent: Control, host: Node, slot: String, i: int) -> void:
 	b.name = "slot_" + slot
 	b.flat = true
 	b.focus_mode = Control.FOCUS_NONE
-	b.custom_minimum_size = Vector2(150, 140)
+	b.custom_minimum_size = Vector2(150, SLOT_BUTTON_H)
 	b.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	b.add_theme_stylebox_override("normal", StyleBoxEmpty.new())
@@ -261,10 +270,12 @@ static func _slot(parent: Control, host: Node, slot: String, i: int) -> void:
 	box.add_child(b)
 	var m := Medallion.new()
 	m.tex = icon(pg.get("icon", "")) if not pg.is_empty() else null
+	m.framed = int(pg.get("number", 0)) > 0
+	if m.framed: m.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	m.ring = COLORS[i]
 	m.lit = host.can_equip_selected(slot)
-	m.size = Vector2(150, 140)
-	m.radius = 58.0
+	m.size = Vector2(150, SLOT_BUTTON_H)
+	m.radius = 52.0
 	m.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	b.add_child(m)
 	b.mouse_entered.connect(func() -> void: m.ring = RED; m.queue_redraw())
@@ -279,7 +290,17 @@ static func _slot(parent: Control, host: Node, slot: String, i: int) -> void:
 		x.name = "unequip_" + slot
 		x.tooltip_text = "Unequip"
 		x.pressed.connect(host.on_unequip.bind(slot))
-	label(box, pg.get("title", "Empty page"), serif if not pg.is_empty() else serif_italic, 28, INK if not pg.is_empty() else FAINT, HORIZONTAL_ALIGNMENT_CENTER)
+	# one line, so long roster titles never push the passive into the footer: shrink to fit, then "…"
+	var title: String = pg.get("title", "Empty page")
+	var tf: Font = serif if not pg.is_empty() else serif_italic
+	var px := 28
+	while px > 20 and tf.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x > SLOT_TITLE_W: px -= 1
+	var tl := label(box, title, tf, px, INK if not pg.is_empty() else FAINT, HORIZONTAL_ALIGNMENT_CENTER, false)
+	tl.name = "title_" + slot
+	tl.custom_minimum_size.x = SLOT_TITLE_W
+	tl.clip_text = true
+	tl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	tl.tooltip_text = title
 
 # ---------------------------------------------------------------- right page: contents
 
@@ -389,6 +410,7 @@ static func fill_toc(host: Node, list: VBoxContainer) -> void:
 		tile.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		tile.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		tile.modulate = Color(1, 1, 1, 1.0 if open else 0.55)
+		if int(pg.get("number", 0)) > 0: tile.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 		tile.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		row.add_child(tile)
 		if not open:
@@ -418,27 +440,42 @@ static func fill_toc(host: Node, list: VBoxContainer) -> void:
 
 # ---------------------------------------------------------------- right page: one ability
 
+const ROSTER_SIZE := 50          # pages are numbered by roster number, "Page 31 of 50" [producer, S-02]
+const RIBBON := Color("#4f5f30")   # the section ribbons' green (Sir's mockup)
+
+## One ability page, laid out as Sir's "Repeating Fireball" mockup [S-02]:
+## kind and page number, title, C++ concept and rank, the Element / Type /
+## Cooldown strip, then Skill Description, How It Works, Effect
+## Details, and the C++ Example beside the In-Game Behavior. The rank is shown
+## for display only [Sir, 2026-11-27: the 20 roster skills are all unlocked].
 static func ability(host: Node, idx: int) -> Control:
 	var pg: Dictionary = host.page_at(idx)
 	var open: bool = host.is_unlocked(pg.id)
 	var kind := int(pg.kind_i)
-	var pr := paper("FIELD GRIMOIRE", "p. %d" % idx)
+	var num := int(pg.get("number", 0))
+	var pr := paper("FIELD GRIMOIRE", "p. %d" % (num if num > 0 else idx))
 	var root: Control = pr[0]
 	(root as Paper).accent = KIND_COLOR[kind]
 	var col: VBoxContainer = pr[1]
+	col.add_theme_constant_override("separation", 4)
 	var top := HBoxContainer.new()
 	col.add_child(top)
-	label(top, KIND_WORD[kind] + "  ·  RANK " + String(pg.rank), sans_bold, 24, KIND_COLOR[kind], HORIZONTAL_ALIGNMENT_LEFT)
-	label(top, "Page %d of %d" % [idx, host.pages.size()], sans, 22, FAINT, HORIZONTAL_ALIGNMENT_RIGHT)
+	var concept := String(pg.get("concept", ""))
+	var kind_word: String = String(pg.get("type", "")).to_upper() if num > 0 else KIND_WORD[kind] # a roster page: its roster type (ATTACK, HEALING...)
+	label(top, kind_word + ("  ·  " + concept.to_upper() if concept != "" else ""), sans_bold, 22, KIND_COLOR[kind], HORIZONTAL_ALIGNMENT_LEFT).name = "KindLine"
+	var pn := label(top, ("Page %d of %d" % [num, ROSTER_SIZE]) if num > 0 else ("Page %d of %d" % [idx, host.pages.size()]), serif, 24, FAINT, HORIZONTAL_ALIGNMENT_RIGHT)
+	pn.name = "PageNumber"
 	var head := HBoxContainer.new()
-	head.add_theme_constant_override("separation", 22)
+	head.add_theme_constant_override("separation", 18)
 	col.add_child(head)
 	var med := Medallion.new()
 	med.tex = icon(pg.icon)
 	med.dim = not open
-	med.radius = 58
+	med.framed = num > 0 or bool(pg.get("framed", false))
+	if med.framed: med.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	med.radius = 46
 	med.ring = KIND_COLOR[kind]
-	med.custom_minimum_size = Vector2(136, 136)
+	med.custom_minimum_size = Vector2(108, 108)
 	med.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	head.add_child(med)
 	var meta := VBoxContainer.new()
@@ -446,16 +483,20 @@ static func ability(host: Node, idx: int) -> Control:
 	meta.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	meta.add_theme_constant_override("separation", -4)
 	head.add_child(meta)
-	label(meta, pg.title, serif, 60 if String(pg.title).length() <= 16 else 48)
-	var rank_ok: bool = host.rank_ok(pg.rank)
-	label(meta, "%s  ·  Rank %s%s" % [pg.kind, pg.rank, "" if rank_ok else "   (yours: %s)" % host.rank], serif_italic, 26, FAINT if rank_ok else RED)
+	var tl := label(meta, pg.title, serif_bold, 44 if String(pg.title).length() <= 22 else 36)
+	tl.name = "Title"
+	var sub_text: String = ("C++ concept: %s   |   Rank %s" % [concept, pg.rank]) if concept != "" else ("%s   |   Rank %s" % [pg.kind, pg.rank])
+	var sub := label(meta, sub_text, serif_italic, 25, FAINT)
+	sub.name = "Rank"
 	if open:
-		label(meta, "Equipped on " + host.equipped_on(pg.id) if host.equipped_on(pg.id) != "" else "Click a slot on the left to equip it.", serif_italic, 24, COLORS[2])
-	col.add_child(Rule.new(620))
+		var eq: String = host.equipped_on(pg.id)
+		label(meta, ("Equipped on " + eq) if eq != "" else "Click a slot on the left to equip it.", serif_italic, 22, COLORS[2])
 	if not open:
+		col.add_child(Rule.new(620))
 		_sealed(host, col, pg)
 	else:
-		_body(col, pg)
+		_strip(col, pg)
+		_body(host, col, pg)
 	var foot := HBoxContainer.new()
 	col.add_child(foot)
 	var prev := link(foot, "‹  Previous", 30)
@@ -478,7 +519,72 @@ static func ability(host: Node, idx: int) -> Control:
 	nxt.pressed.connect(host.manual_flip.bind(1))
 	return root
 
-static func _body(col: VBoxContainer, pg: Dictionary) -> void:
+## The boxed strip under the title: Element | Type | Cooldown.
+static func _strip(col: VBoxContainer, pg: Dictionary) -> void:
+	var box := PanelContainer.new()
+	box.name = "InfoStrip"
+	box.add_theme_stylebox_override("panel", _box(Color(1, 1, 1, 0.12), INK, 2, 3, 8))
+	col.add_child(box)
+	var lines := VBoxContainer.new()
+	lines.add_theme_constant_override("separation", 2)
+	box.add_child(lines)
+	var cells: Array = []
+	if String(pg.get("element", "")) != "": cells.append(["Element", String(pg.element)])
+	cells.append(["Type", String(pg.get("type", pg.kind))])
+	var cd := float(pg.get("cooldown", 0.0))
+	var rmb_cd := float(pg.get("special_cooldown", 0.0))
+	var cd_text: String = ("%.1f s" % cd) if cd > 0.0 else "none"
+	if rmb_cd > 0.0: cd_text = ("RMB %.1f s" % rmb_cd) if cd <= 0.0 else "%s, RMB %.1f s" % [cd_text, rmb_cd] # CIN: Scorch has none, Burn 10 s
+	cells.append(["Cooldown", cd_text])
+	# [S-06] the cost sits in the row when the row still fits the page, else on its own wrapped line below
+	var cost := String(pg.get("cost", ""))
+	var own_line := false
+	if cost != "":
+		var with_cost: Array = cells.duplicate()
+		with_cost.insert(with_cost.size() - 1, ["Cost", cost])
+		if _strip_w(with_cost) <= W - 2 * SIDE - 24: cells = with_cost
+		else: own_line = true
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 16)
+	lines.add_child(row)
+	for i in cells.size():
+		if i > 0: label(row, "|", serif, STRIP_PX, FAINT, HORIZONTAL_ALIGNMENT_CENTER, false)
+		row.add_child(_strip_cell(cells[i][0], cells[i][1], false))
+	if own_line:
+		var c := _strip_cell("Cost", cost, true)
+		c.name = "StripCost"
+		lines.add_child(c)
+
+const STRIP_PX := 24
+
+## One "Label: value" cell of the strip (wrapping only for the cost's own line).
+static func _strip_cell(k: String, v: String, wrap: bool) -> RichTextLabel:
+	var rt := RichTextLabel.new()
+	rt.bbcode_enabled = true
+	rt.fit_content = true
+	rt.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART if wrap else TextServer.AUTOWRAP_OFF
+	rt.scroll_active = false
+	rt.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if wrap: rt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	rt.add_theme_font_override("normal_font", serif)
+	rt.add_theme_font_override("bold_font", serif_bold)
+	rt.add_theme_font_size_override("normal_font_size", STRIP_PX)
+	rt.add_theme_font_size_override("bold_font_size", STRIP_PX)
+	rt.add_theme_color_override("default_color", INK)
+	rt.text = ("[center]%s[/center]" if wrap else "%s") % ("[b]%s:[/b] %s" % [k, v.replace("[", "[lb]")])
+	return rt
+
+## The strip row's width for `cells`, separators included.
+static func _strip_w(cells: Array) -> float:
+	var w := 0.0
+	for i in cells.size():
+		if i > 0: w += serif.get_string_size("|", HORIZONTAL_ALIGNMENT_LEFT, -1, STRIP_PX).x + 32.0
+		w += serif_bold.get_string_size(String(cells[i][0]) + ": ", HORIZONTAL_ALIGNMENT_LEFT, -1, STRIP_PX).x
+		w += serif.get_string_size(String(cells[i][1]), HORIZONTAL_ALIGNMENT_LEFT, -1, STRIP_PX).x
+	return w
+
+static func _body(host: Node, col: VBoxContainer, pg: Dictionary) -> void:
 	var scroll := ScrollContainer.new()
 	scroll.name = "PageBody"
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -486,57 +592,151 @@ static func _body(col: VBoxContainer, pg: Dictionary) -> void:
 	col.add_child(scroll)
 	var b := VBoxContainer.new()
 	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	b.add_theme_constant_override("separation", 10)
+	b.add_theme_constant_override("separation", 6)
 	scroll.add_child(b)
-	label(b, pg.description, serif, 29, INK)
-	# the live numbers as a ledger
+	_ribbon(b, "Skill Description")
+	label(b, pg.description, serif, 26, INK).name = "Description"
+	var how: Array = pg.get("how", [])
+	if not how.is_empty():
+		_ribbon(b, "How It Works")
+		for i in how.size(): _step(b, i + 1, String(how[i]))
+	_ribbon(b, "Effect Details")
 	var ledger := PanelContainer.new()
 	ledger.name = "PageStats"
-	ledger.add_theme_stylebox_override("panel", _box(Color(1, 1, 1, 0.14), PAPER_DEEP, 2, 5, 16))
+	ledger.add_theme_stylebox_override("panel", _box(Color(1, 1, 1, 0.14), INK, 2, 2, 10))
 	b.add_child(ledger)
 	var grid := GridContainer.new()
 	grid.columns = 2
 	grid.add_theme_constant_override("h_separation", 22)
-	grid.add_theme_constant_override("v_separation", 6)
+	grid.add_theme_constant_override("v_separation", 4)
 	ledger.add_child(grid)
 	for row in pg.stats:
-		var k := label(grid, String(row[0]), sans_bold, 21, FAINT, HORIZONTAL_ALIGNMENT_LEFT, false)
-		k.custom_minimum_size.x = 236
+		var k := label(grid, String(row[0]), serif_bold, 23, INK, HORIZONTAL_ALIGNMENT_LEFT, false)
+		k.custom_minimum_size.x = 280
 		k.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		k.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-		label(grid, String(row[1]), serif, 26, INK)
+		label(grid, String(row[1]), serif, 23, INK)
 	if String(pg.special) != "":
-		_heading(b, "Special")
-		label(b, pg.special, serif, 27, INK)
-	_heading(b, "Incantation")
-	var code := PanelContainer.new()
-	code.add_theme_stylebox_override("panel", _box(Color("#efe4c4"), PAPER_DEEP, 2, 5, 16))
-	b.add_child(code)
-	var lines := ""
-	var src: Array = pg.code
-	for i in src.size(): lines += ("%02d  %s" % [i + 1, src[i]]) + ("\n" if i < src.size() - 1 else "")
-	var cl := label(code, lines, mono, 20, Color("#2c2418"))
-	cl.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
-	_heading(b, "Lesson")
+		_ribbon(b, "Special")
+		label(b, pg.special, serif, 25, INK)
+	# the C++ example beside the in-game behavior (alone when there's no behavior yet)
+	# side by side as in the mockup; stacked at full width when a code line wouldn't fit half the page
+	var behavior: Array = pg.get("behavior", [])
+	if not (pg.code as Array).is_empty() or not behavior.is_empty(): # neither: no box [S-06]
+		var code_px := 18 if not behavior.is_empty() else 20
+		var side := not behavior.is_empty() and _widest(pg.code, code_px) <= CODE_HALF_W
+		var pair: BoxContainer
+		if side: pair = HBoxContainer.new()
+		else: pair = VBoxContainer.new()
+		pair.name = "CodePair"
+		pair.add_theme_constant_override("separation", 14)
+		b.add_child(pair)
+		var ex := _boxed(pair, "C++ Example")
+		ex.get_parent().name = "CppExample"
+		var cl := label(ex, "\n".join(PackedStringArray(pg.code)), mono, code_px, Color("#2c2418"))
+		cl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART # breaks at spaces, never mid-word
+		if not behavior.is_empty():
+			var bx := _boxed(pair, "In-Game Behavior")
+			bx.get_parent().name = "Behavior"
+			for line in behavior: _rich(bx, "–  " + String(line), 22)
+	if String(pg.lesson) != "":
+		_ribbon(b, "Lesson")
+		var rt := RichTextLabel.new()
+		rt.bbcode_enabled = true
+		rt.fit_content = true
+		rt.scroll_active = false
+		rt.mouse_filter = Control.MOUSE_FILTER_PASS
+		rt.add_theme_font_override("normal_font", serif)
+		rt.add_theme_font_override("bold_font", serif_bold)
+		rt.add_theme_font_override("mono_font", mono)
+		rt.add_theme_font_size_override("normal_font_size", 25)
+		rt.add_theme_font_size_override("bold_font_size", 25)
+		rt.add_theme_font_size_override("mono_font_size", 21)
+		rt.add_theme_color_override("default_color", INK)
+		rt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		rt.text = _lesson_bbcode(String(pg.lesson))
+		b.add_child(rt)
+	if String(pg.tip) != "":
+		var tip := PanelContainer.new()
+		tip.add_theme_stylebox_override("panel", _box(Color(0.6, 0.45, 0.26, 0.10), GOLD, 2, 5, 12))
+		b.add_child(tip)
+		label(tip, "Tip  ·  " + String(pg.tip), serif_italic, 24, FAINT)
+
+## A green section ribbon with its title, as in the mockup ("Skill Description").
+static func _ribbon(parent: Control, text: String) -> void:
+	gap(parent, 6)
+	var row := HBoxContainer.new()
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(row)
+	var p := PanelContainer.new()
+	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var st := _box(RIBBON, GOLD, 1, 3, 4)
+	st.content_margin_left = 16
+	st.content_margin_right = 22
+	p.add_theme_stylebox_override("panel", st)
+	row.add_child(p)
+	label(p, text, serif_bold, 26, Color("#f4ead0"), HORIZONTAL_ALIGNMENT_LEFT, false)
+	var line := ColorRect.new()
+	line.color = GOLD
+	line.custom_minimum_size = Vector2(0, 2)
+	line.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	line.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(line)
+
+## One numbered step of How It Works: a dark disc with the number, then the text.
+static func _step(parent: Control, n: int, text: String) -> void:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	parent.add_child(row)
+	var disc := PanelContainer.new()
+	disc.custom_minimum_size = Vector2(34, 34)
+	disc.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	disc.add_theme_stylebox_override("panel", _box(Color("#3a2a1a"), GOLD, 2, 17, 0))
+	row.add_child(disc)
+	label(disc, str(n), sans_bold, 20, Color("#f1e6c8"), HORIZONTAL_ALIGNMENT_CENTER, false).vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_rich(row, text, 24)
+
+const CODE_HALF_W := 318.0      # the C++ Example's text width when it sits beside In-Game Behavior
+
+## The widest line of `lines` in the code font at `px`.
+static func _widest(lines: Array, px: int) -> float:
+	var w := 0.0
+	for l in lines: w = maxf(w, mono.get_string_size(String(l), HORIZONTAL_ALIGNMENT_LEFT, -1, px).x)
+	return w
+
+## A wrapped line of page text whose `code` spans are drawn in the code font, backticks dropped.
+static func _rich(parent: Control, text: String, px: int) -> RichTextLabel:
 	var rt := RichTextLabel.new()
 	rt.bbcode_enabled = true
 	rt.fit_content = true
 	rt.scroll_active = false
-	rt.mouse_filter = Control.MOUSE_FILTER_PASS
-	rt.add_theme_font_override("normal_font", serif)
-	rt.add_theme_font_override("bold_font", serif_bold)
-	rt.add_theme_font_override("mono_font", mono)
-	rt.add_theme_font_size_override("normal_font_size", 27)
-	rt.add_theme_font_size_override("bold_font_size", 27)
-	rt.add_theme_font_size_override("mono_font_size", 22)
-	rt.add_theme_color_override("default_color", INK)
+	rt.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	rt.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	rt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	rt.text = _lesson_bbcode(String(pg.lesson))
-	b.add_child(rt)
-	var tip := PanelContainer.new()
-	tip.add_theme_stylebox_override("panel", _box(Color(0.6, 0.45, 0.26, 0.10), GOLD, 2, 5, 14))
-	b.add_child(tip)
-	label(tip, "Tip  ·  " + String(pg.tip), serif_italic, 26, FAINT)
+	rt.add_theme_font_override("normal_font", serif)
+	rt.add_theme_font_override("mono_font", mono)
+	rt.add_theme_font_size_override("normal_font_size", px)
+	rt.add_theme_font_size_override("mono_font_size", px - 3)
+	rt.add_theme_color_override("default_color", INK)
+	var parts := text.replace("[", "[lb]").split("`")
+	var out := ""
+	for i in parts.size(): out += ("[code]" + parts[i] + "[/code]") if i % 2 == 1 else parts[i]
+	rt.text = out
+	parent.add_child(rt)
+	return rt
+
+## A titled box for the C++ Example / In-Game Behavior pair; returns its column.
+static func _boxed(parent: Control, title: String) -> VBoxContainer:
+	var p := PanelContainer.new()
+	p.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	p.add_theme_stylebox_override("panel", _box(Color(1, 1, 1, 0.12), GOLD, 2, 4, 12))
+	parent.add_child(p)
+	var c := VBoxContainer.new()
+	c.add_theme_constant_override("separation", 4)
+	p.add_child(c)
+	label(c, title, serif_bold, 25, RIBBON)
+	return c
 
 static func _heading(parent: Control, text: String) -> void:
 	gap(parent, 4)
@@ -549,8 +749,8 @@ static func _lesson_bbcode(s: String) -> String:
 	for i in parts.size():
 		out += ("[code]" + parts[i] + "[/code]") if i % 2 == 1 else parts[i]
 	var lines := out.split("\n")
-	if lines.size() > 0 and lines[0].contains(":"):
-		var c := lines[0].find(":")
+	var c := lines[0].find(":") if lines.size() > 0 else -1
+	if c > 0 and c <= 40 and not lines[0].left(c).contains("."): # a short "Title:" lead only; a sentence with a colon stays plain [S-06]
 		lines[0] = "[b]" + lines[0].substr(0, c + 1) + "[/b]" + lines[0].substr(c + 1)
 	return "\n".join(lines)
 

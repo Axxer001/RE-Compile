@@ -132,6 +132,14 @@ func run(c: Node3D) -> void:
 	var still_fire: OmniLight3D = c.find_child("CampFire", true, false)
 	var flick: Variant = still_fire.get_meta("flicker", false) if still_fire else false
 	if still_fire: still_fire.set_meta("flicker", false) # and its light flickers (the fire stones show it)
+	# The bamboo sways (assets/shaders/map1/bamboo.gdshader, TIME): sway_speed 0
+	# freezes it in place, so the stills test only the screen pipeline.
+	var sway_mats: Array = [] # [material, its sway_speed]
+	for mi in c.find_children("*", "MultiMeshInstance3D", true, false):
+		var sm := (mi as MultiMeshInstance3D).material_override as ShaderMaterial
+		if sm and sm.shader and String(sm.shader.resource_path).ends_with("bamboo.gdshader"):
+			sway_mats.append([sm, sm.get_shader_parameter("sway_speed")])
+			sm.set_shader_parameter("sway_speed", 0.0)
 	await frame()
 	var still1 := shot("fp-still-1.png")
 	await frame()
@@ -139,203 +147,52 @@ func run(c: Node3D) -> void:
 	if flames: flames.visible = true
 	c.pcombat.rig.visible = true
 	if still_fire: still_fire.set_meta("flicker", flick)
+	for e in sway_mats: (e[0] as ShaderMaterial).set_shader_parameter("sway_speed", e[1])
 	check(changed_pixels(still1, still2) == 0, "grain off: an unchanged view captures identically (%d changed)" % changed_pixels(still1, still2))
 	check(stats.max - stats.min > 0.15, "first-person view has real contrast (%.2f..%.2f)" % [stats.min, stats.max])
-	# Cultivate from the first person: a soft cyan aura by the wand, never a screen-filling flash.
-	place(c, field(c), 0.0)
-	c.pcombat.cultivate_until = -INF
-	await frame()
-	var cult_off := shot("fp-cultivate-off.png")
-	c.pcombat.cultivate_until = c.session.run.time + 5.0
-	c.publish(0.0)
-	for i in 12: await frame() # the motes spawn over a few frames
-	var cult_on := shot("fp-cultivate.png")
-	var ae: Node3D = c.pcombat.aura_embers
-	var cult_dbg := "vis %s inside %s glob %s emit %s cam %s" % [ae.visible, ae.is_visible_in_tree(), ae.global_position, ae.find_children("*", "GPUParticles3D", true, false).map(func(g): return [g.emitting, g.amount, g.visible]), c.player.camera.global_position]
-	var covered: int = changed_pixels(cult_on, cult_off)
-	var total: int = (cult_on.get_width() / 16) * (cult_on.get_height() / 16)
-	c.pcombat.cultivate_until = -INF
-	c.publish(0.0)
-	check(covered > 0 and covered < total * 0.12, "Cultivate's aura changes %d of %d screen samples (under 12%%: it does not obscure the view) %s" % [covered, total, cult_dbg if covered == 0 else ""])
-
-	# The three Rank E spells [2026-11-14]: their effects are drawn.
+	# The E-rank spells [S-05]: INT's beam, DOUBLE's Strike, BOOL's Barrier, STRING's field and
+	# COUT's pulse are drawn, and none of them blinds the first-person view.
 	var pcs: Node3D = c.pcombat
-	var sp: RefCounted = c.spells
+	var es: RefCounted = c.espells
 	c.park_enemies()
 	place(c, field(c), 0.0)
 	await frame()
 	var calm := shot("fp-spell-calm.png")
-	for id in ["dragons_breath", "firefly", "explosion"]: c.session.meta.unlock(id) # Render fixture grants.
-	pcs.equip("spell_1", c.session.grimoire.page("dragons_breath"))
-	pcs.equip("spell_2", c.session.grimoire.page("firefly"))
-	pcs.equip("spell_3", c.session.grimoire.page("explosion"))
-	pcs.mp = pcs.max_mp(c.session.run.time)
-	sp.start_breath(c.session.grimoire.page("dragons_breath"), "spell_1", c.session.run.time)
-	var t_b := Time.get_ticks_msec()
-	while Time.get_ticks_msec() - t_b < 1200: await frame() # a full flame lifetime: the cone at its steady state
-	var breath_shot := shot("fp-dragons-breath.png")
-	# Side view: the flames already in the air stay where they are (world space).
-	for gp in c.find_children("*", "GPUParticles3D", true, false):
-		if gp.get_parent() != null and String(gp.get_parent().name) == "DragonsBreath": gp.emitting = false
-	place(c, field(c) + Vector3(14, 0, -9), 90.0) # 14 m east of the cone's middle, looking west across it
-	await frame()
-	shot("fp-dragons-breath-side.png")
-	var covered_b: int = changed_pixels(calm, breath_shot)
-	var total_b: int = (calm.get_width() / 16) * (calm.get_height() / 16)
-	sp.reset()
-	var foe: CharacterBody3D = c.enemies.values()[0]
-	foe.reset_to(field(c) + Vector3(0, 0, -12), 0.0)
-	foe.inert = true
-	await frame()
-	sp.start_firefly(c.session.grimoire.page("firefly"), c.session.run.time)
-	for i in 8:
-		sp.tick(1.0 / 60.0, c.session.run.time + i / 60.0)
-		await frame()
-	var firefly_shot := shot("fp-firefly.png")
-	sp.reset()
-	c.park_enemies()
-	c.vfx.cataclysm(field(c) + Vector3(0, 0, -40), c.session.run.time) # 40 m ahead
-	for i in 12: await frame()
-	var cata_shot := shot("fp-explosion.png")
-	c.vfx.reset()
-	check(covered_b < total_b * 0.5, "Dragon's Breath leaves most of the view clear (%d of %d samples change)" % [covered_b, total_b])
-	check(distinct(calm, breath_shot) and distinct(calm, firefly_shot) and distinct(calm, cata_shot), "Dragon's Breath, Firefly's missiles and Explosion's 50 m eruption are drawn")
-
-	# The Phoenix set: Flight's 50 m landing ring from 30 m up, Call's three areas.
-	c.park_enemies()
-	var sv: RefCounted = c.spells
-	var ring_at: Vector3 = field(c) + Vector3(0, 0, 15)
-	var big: Node3D = c.vfx.ring(ring_at, sv.FLIGHT.ring_r, Color(1.0, 0.45, 0.1))
-	place(c, ring_at + Vector3(0, 30, 0), 0.0, -60.0)
-	await frame()
-	await frame()
-	var phx_shot := shot("fp-phoenix-ring.png")
-	big.visible = false
-	await frame()
-	var ring_none := shot("fp-phoenix-ring-off.png")
-	big.queue_free()
-	var areas: Array = []
-	for off in [Vector3(-8, 0, -12), Vector3(0, 0, -18), Vector3(9, 0, -13)]: areas.append(c.vfx.ring(field(c) + Vector3(0, 0, 15) + off, sv.CALL.area_r, Color(1.0, 0.35, 0.1)))
-	place(c, field(c) + Vector3(0, 0, 17), 0.0, -18.0)
-	await frame()
-	await frame()
-	var call_shot := shot("fp-phoenix-call-rings.png")
-	for n in areas: n.queue_free()
-	check(distinct(phx_shot, ring_none) and distinct(ring_none, call_shot), "Flight's landing ring and Call's area rings are drawn")
-
-	# The Gambler set [2026-11-14]: Heads' coin, Tails' giant coin and its burst,
-	# Pocket Change and Heavy Pockets on enemies, the die, the Jackpot, Addiction.
-	c.park_enemies()
-	var gb: RefCounted = c.gambler
-	var gs_at: Vector3 = field(c) + Vector3(0, 0, 17)
-	place(c, gs_at, 0.0, -4.0)
-	await frame()
-	var g_calm := shot("fp-gambler-calm.png")
-	var eye_g: Vector3 = c.player.camera.global_position
-	var fwd_g: Vector3 = -c.player.camera.global_transform.basis.z
-	var heads_c: Dictionary = gb.throw("heads", eye_g + fwd_g * 1.5 + Vector3(0.15, -0.15, 0), fwd_g, 1.0, 100.0, null, c.session.run.time)
-	var tails_c: Dictionary = gb.throw("tails", eye_g + fwd_g * 7.0 + Vector3(-1.5, -0.5, 0), fwd_g, 1.0, 100.0, eye_g + fwd_g * 30.0, c.session.run.time)
-	for i in 4:
-		gb.tick(1.0 / 60.0, c.session.run.time + i / 60.0)
-		await frame()
-	var coins_shot := shot("fp-gambler-coins.png")
-	check(heads_c.node != null and tails_c.node != null and distinct(g_calm, coins_shot), "Heads' coin and Tails' giant coin are drawn in flight")
-	gb.reset()
-	c.vfx.tails_blast(gs_at + Vector3(0, 0, -22), c.session.run.time)
-	for i in 10: await frame()
-	var tails_shot := shot("fp-gambler-tails.png")
-	c.vfx.reset()
-	var gfoes: Array = c.enemies.values().slice(0, 2)
-	gfoes[0].reset_to(gs_at + Vector3(-2.5, 0, -7), 180.0)
-	gfoes[1].reset_to(gs_at + Vector3(2.5, 0, -7), 180.0)
-	for f in gfoes: f.inert = true
-	await frame()
-	var foes_plain := shot("fp-gambler-foes.png")
-	c.effects.apply(gfoes[0].enemy_id, "Pocket Change", 10.0, c.session.run.time, "player", 100.0)
-	c.effects.apply(gfoes[1].enemy_id, "Heavy Pockets", 10.0, c.session.run.time, "player", 100.0)
-	c.publish(0.0)
-	for i in 6: await frame()
-	var marks_shot := shot("fp-gambler-pocket-heavy.png")
-	check(distinct(g_calm, tails_shot) and exact_diff(foes_plain, marks_shot) > 30 and gfoes[0].has_meta("gfx_pocket_change") and gfoes[0].get_meta("gfx_pocket_change").visible and gfoes[1].has_meta("gfx_pile") and gfoes[1].get_meta("gfx_pile").visible, "Tails' gold burst, Pocket Change over an enemy, Heavy Pockets' ring and coin pile at the feet are drawn")
-	c.effects.clear_target(gfoes[0].enemy_id)
-	c.effects.clear_target(gfoes[1].enemy_id)
-	c.park_enemies()
+	var now_r: float = c.session.run.time
+	# Mid-sustain (1.0 s after the shot: 0.5 s wind-up + half the 1 s hold), aimed 30° left of the
+	# view so the 30 m beam crosses the frame from the wand, seen from the side.
+	var side_dir: Vector3 = pcs.aim_dir().rotated(Vector3.UP, deg_to_rad(30.0))
+	es.int_state = {"phase": "blast", "slot": "spell_3", "page": pcs.loadout.spell_3, "start": now_r, "beams": 3, "left": 2, "ready_at": now_r,
+		"blast_start": now_r, "beam": {"start": now_r - 1.0, "origin": c.player.camera.global_position, "dir": side_dir, "length": 30.0, "hit": {}, "damage": 0.0, "packet": 1}}
 	c.publish(0.0)
 	await frame()
-	var hud_g: CanvasLayer = c.hud
-	var r6: Dictionary = gb.roll(c.session.run.time, 6)
-	gb.land(c.session.run.time)
-	hud_g.die.update(r6, r6.time + 0.3) # mid-tumble
-	await frame()
-	var tumble_shot := shot("fp-gambler-die-tumble.png")
-	c.publish(0.0)
-	hud_g.die.update(r6, r6.time + 1.2) # settled on the 6
-	await frame()
-	var die_shot := shot("fp-gambler-die-jackpot.png")
-	var die_rect: Rect2 = hud_g.die.get_global_rect()
-	var to_img: Vector2 = Vector2(die_shot.get_width(), die_shot.get_height()) / hud_g.die.get_viewport_rect().size # HUD units -> capture pixels
-	die_rect = Rect2(die_rect.position * to_img, die_rect.size * to_img)
-	var die_px := 0
-	for y in range(int(die_rect.position.y), int(die_rect.end.y), 4):
-		for x in range(int(die_rect.position.x), int(die_rect.end.x), 4):
-			if die_shot.get_pixel(x, y).get_luminance() > 0.7: die_px += 1
-	check(hud_g.die.visible and die_px > 40 and distinct(tumble_shot, die_shot) and hud_g.gold_flash.visible, "Let it Ride's die is drawn on the HUD (%d ivory samples), tumbles, then lands; the Jackpot flashes gold" % die_px)
-	gb.roll(c.session.run.time, 1)
-	gb.land(c.session.run.time)
-	gb.roll(c.session.run.time, 2)
-	gb.land(c.session.run.time)
-	c.session.run.time += 1.0 # past the gold flash
-	c.publish(0.0)
-	for i in 3: await frame()
-	var addict_shot := shot("fp-gambler-addiction.png")
-	var sat := func(img: Image) -> float:
-		var tot := 0.0
-		var n := 0
-		for y in range(0, img.get_height(), 16):
-			for x in range(0, img.get_width(), 16):
-				var px := img.get_pixel(x, y)
-				tot += maxf(px.r, maxf(px.g, px.b)) - minf(px.r, minf(px.g, px.b))
-				n += 1
-		return tot / maxf(1.0, n)
-	var purple := func(img: Image) -> float:
-		var tot := 0.0
-		var n := 0
-		for y in range(0, img.get_height(), 16):
-			for x in range(0, img.get_width(), 16):
-				var px := img.get_pixel(x, y)
-				tot += px.b - px.g
-				n += 1
-		return tot / maxf(1.0, n)
-	check(hud_g.addict_tint.visible and purple.call(addict_shot) > purple.call(g_calm), "Gambling Addiction tints the view purple and desaturates it (blue-green %.3f vs %.3f; chroma %.3f vs %.3f)" % [purple.call(addict_shot), purple.call(g_calm), sat.call(addict_shot), sat.call(g_calm)])
-	gb.reset()
-	c.notices.clear() # the rolls' notices (the sky check below counts bright points)
+	var int_shot := shot("fp-int-beam.png")
+	es.int_state = {}
+	es.dbl = {"phase": "strike", "slot": "spell_4", "page": pcs.loadout.spell_3, "start": now_r, "level": 5, "fire_at": now_r - 2.0, "origin": c.player.camera.global_position,
+		"dir": pcs.aim_dir(), "ticks_done": 6, "mult": 2.0, "damage": 0.0}
 	c.publish(0.0)
 	await frame()
-	# Every Gambler buff aura at once [Sir, 2026-11-14]: they must leave the first-person view clear.
-	place(c, gs_at, 0.0, 0.0)
+	var dbl_shot := shot("fp-double-strike.png")
+	es.dbl = {}
+	es.barrier_hp = es.barrier_max(now_r)
+	es.barrier_on = true
+	c.publish(0.0)
 	await frame()
-	var aura_off := shot("fp-gambler-auras-off.png")
-	for k in ["gamblers_high", "jackpot", "all_in", "all_in_won"]: c._player_gfx(k, true)
-	for i in 8: await frame()
-	var aura_on := shot("fp-gambler-auras-on.png")
-	var w_a := aura_on.get_width()
-	var h_a := aura_on.get_height()
-	var centre := 0
-	var centre_n := 0
-	for y in range(int(h_a * 0.15), int(h_a * 0.75), 8): # the view above the action bar
-		for x in range(int(w_a * 0.2), int(w_a * 0.8), 8):
-			centre_n += 1
-			if absf(aura_on.get_pixel(x, y).get_luminance() - aura_off.get_pixel(x, y).get_luminance()) > DISTINCT_LUMA: centre += 1
-	for k in ["gamblers_high", "jackpot", "all_in", "all_in_won"]: c._player_gfx(k, false)
-	c.player.pitch = deg_to_rad(-60.0) # looking down at the feet, the auras show
-	c.player.apply_look()
+	var bar_shot := shot("fp-bool-barrier.png")
+	es.barrier_on = false
+	es.fields.append({"pos": c.player.global_position + Vector3(0, 0, -8), "until": now_r + 6.0, "cursed": {}})
+	c.publish(0.0)
 	await frame()
-	var down_off := shot("fp-gambler-auras-down-off.png")
-	for k in ["gamblers_high", "jackpot", "all_in", "all_in_won"]: c._player_gfx(k, true)
-	for i in 8: await frame()
-	var down_on := shot("fp-gambler-auras-down-on.png")
-	for k in ["gamblers_high", "jackpot", "all_in", "all_in_won"]: c._player_gfx(k, false)
-	check(centre < centre_n * 0.05 and distinct(down_off, down_on), "the Gambler buff auras keep the view clear (%d of %d centre samples change) and show round the feet" % [centre, centre_n])
+	var field_shot := shot("fp-string-field.png")
+	es.fields.clear()
+	c.projectiles.launch("pulse", pcs.hand_origin(), pcs.aim_dir(), {"damage": 0.0, "effect": "Reveal", "effect_s": 5.0})
+	await frame()
+	var pulse_shot := shot("fp-cout-pulse.png")
+	c.projectiles.reset()
+	c.publish(0.0)
+	var total_e: int = (calm.get_width() / 16) * (calm.get_height() / 16)
+	check(distinct(calm, int_shot) and distinct(calm, dbl_shot) and distinct(calm, bar_shot) and distinct(calm, field_shot) and distinct(calm, pulse_shot), "INT's beam, DOUBLE's Strike, the Barrier, Curse of Ra's field and COUT's pulse are drawn")
+	check(changed_pixels(calm, bar_shot) < total_e * 0.98 and changed_pixels(calm, int_shot) < total_e * 0.5, "the Barrier and the beams leave the view readable (%d / %d of %d samples change)" % [changed_pixels(calm, bar_shot), changed_pixels(calm, int_shot), total_e])
 
 	# The Training Field [2026-11-14]: the portal beside the camp, then the daytime field.
 	var tfield: Node3D = c.training
@@ -446,43 +303,8 @@ func run(c: Node3D) -> void:
 		c.pcombat.rig.visible = true
 		lums.append(luma(img, 0.4))
 	check(lums.size() == 3 and lums[0] != lums[2], "the forest near / mid / far, the trees fading into the fog (luma %s)" % str(lums))
-	# Enemies in the fog: their eyes glow.
-	var fog_foe: CharacterBody3D = c.enemies.values().filter(func(e): return e.kind == "sprite")[0]
-	var eyes: Array = [] # the glowing eyes: EyeL and EyeR on the head bone
-	for att in fog_foe.find_children("*", "BoneAttachment3D", true, false):
-		for ch in att.get_children():
-			if ch is MeshInstance3D and String(ch.name) in ["EyeL", "EyeR"]: eyes.append(ch)
-	c.park_enemies([fog_foe.enemy_id])
-	place(c, field(c), 0.0, 0.0)
-	var foe_at: Vector3 = c.player.global_position + Vector3(0, 0, -14.0)
-	foe_at.y = c.map1.height_at(Vector2(foe_at.x, foe_at.z))
-	fog_foe.reset_to(foe_at, 180.0)
-	fog_foe.inert = true
-	fog_foe.visible = true
-	fog_foe.set_dormant(true) # its clip paused: only the eyes may change between the two shots
-	c.pcombat.rig.visible = false
-	for i in 4: await frame()
-	var foe_fog := shot("fp-enemy-fog.png")
-	for e in eyes: e.visible = false
-	await frame()
-	var foe_dark := shot("fp-enemy-fog-noeyes.png")
-	for e in eyes: e.visible = true
-	c.pcombat.rig.visible = true
-	var cam_e: Camera3D = c.player.camera
-	var vp_size: Vector2 = get_viewport().get_visible_rect().size
-	var eye_px := func(img: Image) -> int: # the brightest yellow-green light round where the eyes project
-		var k := Vector2(img.get_width(), img.get_height()) / vp_size
-		var best := 0
-		for e in eyes:
-			var em_i := e as MeshInstance3D
-			var sp2: Vector2 = cam_e.unproject_position(em_i.global_transform * em_i.get_aabb().get_center()) * k
-			for y in range(int(sp2.y) - 6, int(sp2.y) + 7):
-				for x in range(int(sp2.x) - 6, int(sp2.x) + 7):
-					if x < 0 or y < 0 or x >= img.get_width() or y >= img.get_height(): continue
-					var px: Color = img.get_pixel(x, y)
-					best = maxi(best, int(px.g * 255.0) if px.g > px.b * 1.2 else 0)
-		return best
-	check(eyes.size() == 2 and eye_px.call(foe_fog) > eye_px.call(foe_dark) + 20, "a Sprite 14 m out in the fog: its two glowing eyes show (%d eyes, brightest green %d, %d without)" % [eyes.size(), eye_px.call(foe_fog), eye_px.call(foe_dark)])
+	for checked_hostile in c.enemies.values():
+		check(checked_hostile.find_child("EyeL", true, false) == null and checked_hostile.find_child("EyeR", true, false) == null, "%s uses model eyes only" % checked_hostile.enemy_id)
 	# The wand light: a warm ~15 m cone ahead and a soft glow at the tip.
 	var lamp: SpotLight3D = c.pcombat.wand.lamp
 	place(c, tree_at + Vector3(0, 0, 1.8 + float(rk0[3]) * 0.5), 0.0, -12.0) # Map 1: a rock close ahead
@@ -719,21 +541,11 @@ func run(c: Node3D) -> void:
 	check(c.vfx.live_decals() >= 1 and distinct(clear_view, scorch), "a blast leaves a scorch mark on the ground")
 	check(luma(burst) > luma(clear_view) + 0.02, "a special's burst lights the scene (%.3f -> %.3f)" % [luma(clear_view), luma(burst)])
 	c.projectiles.reset()
-	# P4: Ring of Fire orbs circle the player (an orb in front of the camera at this phase).
-	var pl: CharacterBody3D = c.player
-	var rg: Dictionary = c.projectiles.summon_ring(func() -> Vector3: return pl.global_position, c.session.run.time, 10.0, 0.0)
-	c.player.pitch = deg_to_rad(-15.0)
-	c.player.apply_look()
-	c.projectiles.tick(0.0, c.session.run.time + 0.6, {"targets": []}) # place the orbs (one ends up ahead)
-	await frame()
-	var ring_shot := shot("fp-ring-of-fire.png")
-	check(distinct(clear_view, ring_shot) and luma(ring_shot) > luma(clear_view) + 0.005, "Ring of Fire orbs are drawn round the player (%.3f -> %.3f)" % [luma(clear_view), luma(ring_shot)])
-	c.projectiles.reset()
 	# The held grimoire [Sir, 2026-11-20]: the book in the right hand and the Ember
 	# Wand in the left (default), mirrored by Settings; page 5 is the status page.
 	var rig: Node3D = c.pcombat.rig
 	c.session.settings.set_value("book_hand", "right")
-	c.session.restart() # no Ring of Fire or other spell left in view
+	c.session.restart() # no spell left in view
 	c.park_enemies()
 	c.art.set_grain(0.0)
 	place(c, field(c), 0.0, 0.0)
@@ -784,6 +596,7 @@ func run(c: Node3D) -> void:
 	c.session.run.time += c.pcombat.TURN_S
 	c.pcombat.simulate({}, 0.0, c.session.run.time)
 	c.pcombat.reset()
+	if c.pcombat.page == null: c.pcombat.equip("spell_1", c.session.grimoire.page("scorch_and_burn")) # Map 1 starts on roster pages [S-01b]: the cast pose needs an attack page
 	c.pcombat.cast_basic(c.session.run.time)
 	await frame()
 	shot("fp-held-cast.png")
@@ -798,7 +611,7 @@ func run(c: Node3D) -> void:
 	# P5: the Grimoire's View mode [Sir, 2026-11-20]: the held book opened, centred,
 	# on the contents; ability pages with their lesson; a jump mid-flip; the lean
 	# toward the cursor; the idle inspection's front cover; the Code Assembly.
-	c.session.grimoire.find("quick_step")
+	c.session.grimoire.find("const_life_drain")
 	c.session.handle_action("grimoire")
 	var vw: Node = c.grimoire_panel.view
 	# Tab [Sir, 2026-11-20]: the held book tucks away, then the View's rises closed
@@ -831,7 +644,7 @@ func run(c: Node3D) -> void:
 	c.grimoire_panel.select_page("scorch_and_burn")
 	for i in 3: await frame()
 	var gshot := shot("fp-grimoire.png")
-	for lp in ["dragons_breath", "quick_step"]: # the lesson and its breakdown, scrolled into view
+	for lp in ["variable_medical_reserve", "const_life_drain"]: # the lesson and its breakdown, scrolled into view
 		c.grimoire_panel.select_page(lp)
 		for i in 2: await frame()
 		var pb: ScrollContainer = c.grimoire_panel.page_control("PageBody")
@@ -840,7 +653,7 @@ func run(c: Node3D) -> void:
 		shot("fp-lesson-%s.png" % lp)
 	c.grimoire_panel.show_contents()
 	vw.step(0.1)
-	c.grimoire_panel._jump_to("quick_step")
+	c.grimoire_panel._jump_to("const_life_drain")
 	vw.step(0.45)
 	for i in 2: await frame()
 	var jshot := shot("fp-grimoire-jump.png")
@@ -865,7 +678,7 @@ func run(c: Node3D) -> void:
 	vw.interrupt()
 	vw.step(1.0)
 	c.grimoire_panel.select_page("scorch_and_burn")
-	c.grimoire_panel.start_assembly("quick_step")
+	c.grimoire_panel.start_assembly("const_life_drain")
 	for i in 3: await frame()
 	var ashot := shot("fp-code-assembly.png")
 	check(distinct(gshot, ashot) and vw.right_vp.find_child("line_0", true, false) != null, "the Code Assembly draws on the page")
@@ -928,7 +741,7 @@ func run(c: Node3D) -> void:
 	c.session.restart()
 
 	# The Dark Forest roster [docs/plan-dark-forest-roster.md]: a Forest Ghoul with
-	# its bow, Kostas Mortus with its void aura, and both kinds of arrow in flight.
+	# its bow, Kostas Mortus, and both kinds of arrow in flight.
 	var ghouls: Array = c.enemies.values().filter(func(e): return e.kind == "ghoul")
 	var morti: Array = c.enemies.values().filter(func(e): return e.kind == "mortus")
 	check(not ghouls.is_empty() and not morti.is_empty(), "the forest has Forest Ghouls (%d) and Kostas Mortus (%d)" % [ghouls.size(), morti.size()])

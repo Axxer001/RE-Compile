@@ -106,9 +106,9 @@ static func run(check: Callable, c: Node3D) -> void:
 	check.call(backed > 9.0 and closed < 39.0, "it backs off inside 10 m (7 -> %.1f m) and closes in beyond 22 m (40 -> %.1f m)" % [backed, closed])
 	# Every player effect lands on it at full value.
 	c.effects.apply(r.enemy_id, "Burn", 5.0, s.run.time, "player", 1000.0)
-	c.effects.apply(r.enemy_id, c.projectiles.SCORCHED_SLOW.id, 2.0, s.run.time, "player")
+	c.effects.apply(r.enemy_id, "Reveal", 2.0, s.run.time, "player")
 	s.step(DT)
-	check.call(absf(c.effects.remaining(r.enemy_id, "Burn", s.run.time) - 5.0) < 0.05 and is_equal_approx(r.speed_mult, 0.1), "Burn and Scorched Slow land on a Ghoul at full value (Burn %.1f s, speed x%.2f)" % [c.effects.remaining(r.enemy_id, "Burn", s.run.time), r.speed_mult])
+	check.call(absf(c.effects.remaining(r.enemy_id, "Burn", s.run.time) - 5.0) < 0.05 and is_equal_approx(r.speed_mult, 0.7), "Burn and Reveal land on a Ghoul at full value (Burn %.1f s, speed x%.2f)" % [c.effects.remaining(r.enemy_id, "Burn", s.run.time), r.speed_mult])
 	c.effects.clear_target(r.enemy_id)
 
 	# ---- Kostas Mortus ----------------------------------------------------------------------------
@@ -190,20 +190,15 @@ static func run(check: Callable, c: Node3D) -> void:
 	# Every effect halved: duration, stat reduction, damage.
 	m.inert = false
 	c.effects.apply(m.enemy_id, "Burn", 5.0, s.run.time, "player", 1000.0)
-	c.effects.apply(m.enemy_id, c.projectiles.SCORCHED_SLOW.id, 2.0, s.run.time, "player")
-	c.effects.apply(m.enemy_id, c.spells.CONCUSS_ID, 3.0, s.run.time, "player")
+	c.effects.apply(m.enemy_id, "Reveal", 2.0, s.run.time, "player")
 	put_player(c, Vector3(100, 0, 10))
 	s.step(DT)
 	var burn_e: Dictionary = c.effects.active.get(m.enemy_id, {}).get("Burn", {})
-	check.call(absf(c.effects.remaining(m.enemy_id, "Burn", s.run.time) - 2.5) < 0.05 and is_equal_approx(float(burn_e.get("pow", 0.0)), 500.0) and is_equal_approx(m.speed_mult, 0.55) and is_equal_approx(m.atk_mult, 0.6), "every effect on Mortus is halved: Burn 2.5 s at half damage, Scorched Slow -45%%, Concuss -40%% (speed x%.2f, attack x%.2f)" % [m.speed_mult, m.atk_mult])
+	check.call(absf(c.effects.remaining(m.enemy_id, "Burn", s.run.time) - 2.5) < 0.05 and is_equal_approx(float(burn_e.get("pow", 0.0)), 500.0) and is_equal_approx(m.speed_mult, 0.85), "every effect halved on Mortus: Burn 2.5 s at half pow, Reveal's slow -15%% (x%.2f)" % m.speed_mult)
 	c.effects.clear_target(m.enemy_id)
-	# No knockback (a blast that throws a Sprite leaves Mortus standing).
 	var sp: CharacterBody3D = c.enemies["sprite_2"]
 	sp.reset_to(Vector3(44, 0, row), 0.0)
 	sp.inert = true
-	var mp0: Vector3 = m.global_position
-	c.spells.blast(Vector3(42, 0, row), 20.0, 1.0, "Burn", 1.0, 20.0, s.run.time, "test")
-	check.call(flat(m.global_position).distance_to(flat(mp0)) < 0.01 and flat(sp.global_position).distance_to(Vector2(42, row)) > 19.0, "a knockback blast throws a Sprite 20 m but not Mortus")
 	# Kill EXP per enemy: Sprite 25, Ghoul 35, Mortus 200.
 	var got: Array = []
 	var on_exp := func(amount: int, source: String) -> void: if source == "kill": got.append(amount)
@@ -212,7 +207,7 @@ static func run(check: Callable, c: Node3D) -> void:
 		e.inert = true
 		e.health.apply(DamagePacket.new(990600 + got.size(), "player", "player", 1.0e6, "blast"), s.run.time)
 	s.progression.exp_gained.disconnect(on_exp)
-	check.call(got == [25, 35, 200], "kill EXP: Sprite 25, Ghoul 35, Mortus 200 (%s)" % str(got))
+	check.call(got == [25, 35, 200], "kill EXP: Sprite 25, Ghoul 35, Mortus 200 (%s; sprite %s hp %.0f/%.0f)" % [str(got), str(sp.health.dead), sp.health.hp, sp.health.max_hp])
 	h.reset()
 	s.stats.modifiers.clear()
 	s.restart()

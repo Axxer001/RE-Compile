@@ -26,7 +26,7 @@ static func run(check: Callable, c: Node3D) -> void:
 	c.park_enemies()
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 11
-	var all5 := ["scorch_and_burn", "cultivate", "ring_of_fire", "quick_step", "sage_arts"]
+	var all5 := ["scorch_and_burn", "variable_medical_reserve", "double_initialized_strike", "const_life_drain"] # tiers 1-4's pages [S-05]
 
 	# ---- tiers, guardrail, banks ---------------------------------------------------------
 	var enough := true
@@ -43,10 +43,10 @@ static func run(check: Callable, c: Node3D) -> void:
 	var over2 := 0
 	var plateau_seen := false
 	for i in 200:
-		var pr: Dictionary = Chant.draw(rng.randi_range(0, 12), ["scorch_and_burn", "cultivate", "quick_step"], rng)
+		var pr: Dictionary = Chant.draw(rng.randi_range(0, 12), ["scorch_and_burn", "variable_medical_reserve", "const_life_drain"], rng)
 		if pr.tier >= 3: over2 += 1
 		if pr.plateau: plateau_seen = true
-	check.call(over2 == 0 and plateau_seen, "pages 1, 2 and 4 (no Ring of Fire): never tier 3+, and the plateau hint shows")
+	check.call(over2 == 0 and plateau_seen, "CIN, VARIABLE and CONST (no DOUBLE): never tier 3+, and the plateau hint shows")
 	var off_tier := 0
 	var off_topic := 0
 	var not_source := 0
@@ -57,7 +57,7 @@ static func run(check: Callable, c: Node3D) -> void:
 		var pr: Dictionary = Chant.draw(lv, all5, rng, last)
 		if pr.key == last: repeats += 1
 		last = pr.key
-		if not pr.page in {1: ["scorch_and_burn", "cultivate"], 2: ["ring_of_fire"], 3: ["quick_step"], 4: ["sage_arts"]}[pr.tier]: off_topic += 1 # written out: not read back from the engine
+		if not pr.page in {1: ["scorch_and_burn"], 2: ["variable_medical_reserve"], 3: ["double_initialized_strike"], 4: ["const_life_drain"]}[pr.tier]: off_topic += 1 # written out: not read back from the engine
 		var line_toks := []
 		for l in CodeAssembly.variants(pr.page)[pr.variant].lines: for tk in Chant.tokens(l, pr.tier): line_toks.append(tk.text)
 		for a in pr.answers:
@@ -116,13 +116,16 @@ static func run(check: Callable, c: Node3D) -> void:
 	gp.start_chant("max_hp")
 	var hp_ok: Dictionary = gp.submit_chant(gp.problem.answers)
 	check.call(hp_ok.ok and absf(st.value("max_hp", s.run.time) - 1050.0) < 0.01, "a Max HP chant: +50 HP")
-	# A tier-4 chant pays x1.5 [R10]: all pages unlocked, Atk Spd chanted 6 times before.
+	# A tier-4 chant pays x1.5 [R10]: all pages unlocked, Mov Spd chanted 6 times before.
 	for id in all5: s.meta.unlock(id)
-	s.meta.chant_tier["atk_spd"] = 6
-	var t4: Dictionary = gp.start_chant("atk_spd")
-	var atk0: float = st.value("atk_spd", s.run.time)
+	s.meta.chant_tier["mov_spd"] = 6
+	var t4: Dictionary = gp.start_chant("mov_spd")
+	var mov0: float = st.value("mov_spd", s.run.time)
 	gp.submit_chant(t4.answers)
-	check.call(t4.tier == 4 and absf(st.value("atk_spd", s.run.time) - atk0 - 0.25 * 1.5) < 0.001, "a tier-%d chant on Atk Spd pays 0.25 x 1.5 = +0.375/s [R10]" % t4.tier)
+	check.call(t4.tier == 4 and absf(st.value("mov_spd", s.run.time) - mov0 - 0.4 * 1.5) < 0.001, "a tier-%d chant on Mov Spd pays 0.4 x 1.5 = +0.6 m/s [R10]" % t4.tier)
+	s.meta.chant_tier["atk_spd"] = 3 # an old save's Atk Spd chant tier: there is no such chant any more [S-02]
+	check.call(gp.start_chant("atk_spd").is_empty() and gp.mode != "chant", "Atk Spd cannot be chanted: the stat is gone [S-02]")
+	s.meta.chant_tier.erase("atk_spd")
 
 	# ---- Reset stats [R4] -----------------------------------------------------------------
 	# A capped stat refuses before the chant starts.
@@ -134,7 +137,7 @@ static func run(check: Callable, c: Node3D) -> void:
 	var armed: int = gp.reset_stats()
 	var still: bool = st.points.mov_spd == 1
 	var refund: int = gp.reset_stats()
-	check.call(armed == -1 and still and refund == 5 and st.unspent == 5 and absf(st.value("magic_pow", s.run.time) - 1000.0) < 0.01 and absf(st.value("atk_spd", s.run.time) - 5.0) < 0.01 and absf(st.value("mov_spd", s.run.time) - 10.0) < 0.01, "Reset stats (pressed twice): every stat at base, 2 allocated + 3 chants back as 5 points (1 per chant, whatever its tier)")
+	check.call(armed == -1 and still and refund == 5 and st.unspent == 5 and absf(st.value("magic_pow", s.run.time) - 1000.0) < 0.01 and absf(st.value("mov_spd", s.run.time) - 10.0) < 0.01, "Reset stats (pressed twice): every stat at base, 2 allocated + 3 chants back as 5 points (1 per chant, whatever its tier)")
 	check.call(int(s.meta.chant_tier.magic_pow) == 1, "a reset keeps the chant difficulty")
 	s.handle_action("grimoire")
 

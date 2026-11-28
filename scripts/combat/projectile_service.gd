@@ -18,22 +18,16 @@ const KINDS := {
 	# basic range = 3 s lifetime x 10 m/s [handoff P2]
 	"basic":   {"speed": 10.0, "radius": 0.2, "aoe": 3.5, "range": 30.0, "color": Color(1.0, 0.55, 0.15), "noise": 8.0},
 	"special": {"speed": 10.0, "radius": 0.5, "aoe": 7.5, "range": 30.0, "color": Color(1.0, 0.35, 0.05), "noise": 14.0},
+	# COUT's pulse [S-05]: 25 m/s, 40 m, a 4 m blast with no damage (it Reveals).
+	"pulse":   {"speed": 25.0, "radius": 0.3, "aoe": 4.0, "range": 40.0, "color": Color(0.55, 0.85, 1.0), "noise": 6.0},
 }
-
-# Ring of Fire orbitals (GDD page 3, plan S6, Sir R12): 6 orbs 60° apart on a
-# 3 m ring that follows the caster, moving along it at twice the basic
-# fireball's speed [Sir]; each orb is a basic fireball's size (0.2 m) and
-# re-hits the same enemy at most every 0.5 s. A hit applies Scorched Slow
-# (-90% Mov Spd for 2 s; a re-hit refreshes it, never stacks) [R12, 2 s proposed].
-const ORBIT := {"count": 6, "radius": 3.0, "speed_mult": 2.0, "orb_radius": 0.2, "height": 1.0, "rehit_s": 0.5}
-const SCORCHED_SLOW := {"id": "Scorched Slow", "s": 2.0, "mult": 0.1}
 
 # A pool of 64 fireballs [handoff P7 perf]: never more in flight; a launch past
 # the cap retires the oldest shot (it fizzles), and shot visuals are reused.
 const POOL := 64
 const BASIC_LIFE_S := 3.0   # [handoff P2] a basic fireball fizzles after 3 s
 # Perf option A [Sir, 2026-11-13]: only the shots nearest the camera carry a
-# light (re-ranked every tick); Ring of Fire's orbs always keep theirs.
+# light (re-ranked every tick).
 const LIT_MAX := 8
 var lit_max := LIT_MAX    # Settings > Spell effects quality lowers it
 
@@ -44,9 +38,8 @@ var shots: Array = []       # {id, kind, pos, vel, travelled, range, damage, eff
 var detonations: Array = [] # log: {shot, kind, at, hits: [{id, amount, result}], tick}
 var _next := 0
 var _flashes: Array = []    # [node, until] (presentation)
-var _free_nodes := {"basic": [], "special": []} # pooled shot visuals (presentation)
+var _free_nodes := {"basic": [], "special": [], "pulse": []} # pooled shot visuals (presentation)
 var detonating := ""        # the kind of shot bursting right now ("" otherwise): presentation hooks read it
-var rings: Array = []       # {id, anchor: Callable -> Vector3, start, until, damage, last: {"orb|target": time}, hits, nodes}
 
 func reset() -> void:
 	for s in shots: _release(s)
@@ -54,73 +47,7 @@ func reset() -> void:
 	shots.clear()
 	detonations.clear()
 	_flashes.clear()
-	for r in rings: _free_ring(r)
-	rings.clear()
 
-static func orbit_speed() -> float:
-	return float(KINDS.basic.speed) * float(ORBIT.speed_mult) # 20 m/s along the ring
-
-static func orbit_omega() -> float:
-	return orbit_speed() / float(ORBIT.radius) # rad/s (about 382°/s)
-
-# Summons a ring around `anchor` (called each tick for the centre: the ring moves with it).
-func summon_ring(anchor: Callable, now: float, lifetime: float, damage: float) -> Dictionary:
-	_next += 1
-	var ring := {"id": _next, "anchor": anchor, "start": now, "until": now + lifetime, "damage": damage, "last": {}, "hits": [], "nodes": []}
-	if root != null:
-		for i in int(ORBIT.count):
-			var orb := _take_visual("basic", anchor.call())
-			var l: OmniLight3D = orb.find_children("*", "OmniLight3D", false, false)[0] if orb else null
-			if l:
-				l.light_energy = ORB_GLOW # the orbs glow brighter than a thrown fireball
-				l.visible = true # orbs are never subject to the shot light cap
-			if orb and orb.has_node("Trail"): orb.get_node("Trail").visible = false # an orb glows, it does not streak
-			if vfx != null: vfx.orb_on(orb, true)
-			ring.nodes.append(orb)
-	rings.append(ring)
-	return ring
-
-func orb_positions(ring: Dictionary, now: float) -> Array:
-	var c: Vector3 = ring.anchor.call()
-	var out := []
-	var a0 := orbit_omega() * (now - float(ring.start))
-	for i in int(ORBIT.count):
-		var a := a0 + TAU * float(i) / float(ORBIT.count)
-		out.append(c + Vector3(cos(a) * ORBIT.radius, ORBIT.height, sin(a) * ORBIT.radius))
-	return out
-
-func _tick_rings(now: float, ctx: Dictionary) -> void:
-	for ring in rings.duplicate():
-		if now >= ring.until:
-			_free_ring(ring)
-			rings.erase(ring)
-			continue
-		var pos := orb_positions(ring, now)
-		for i in pos.size():
-			if i < ring.nodes.size() and ring.nodes[i]: ring.nodes[i].global_position = pos[i]
-			for tg in ctx.get("targets", []):
-				if tg.health.dead or gap_to(pos[i], tg) > float(ORBIT.orb_radius): continue
-				var key := "%d|%s" % [i, tg.id]
-				if now - float(ring.last.get(key, -INF)) + 1e-6 < float(ORBIT.rehit_s): continue
-				ring.last[key] = now
-				var result: String = tg.health.apply(DamagePacket.new(CombatController.next_id(), "player", "player", ring.damage, "fire"), now)
-				if effects != null and not tg.health.dead and result in ["applied", "lethal", "duplicate"]:
-					effects.apply(String(tg.id), SCORCHED_SLOW.id, SCORCHED_SLOW.s, now, "player")
-				ring.hits.append({"orb": i, "id": tg.id, "time": now, "result": result})
-
-const ORB_GLOW := 2.6
-func _free_ring(ring: Dictionary) -> void:
-	for n in ring.nodes: # back to the pool, the glow undone
-		if n and is_instance_valid(n):
-			var l: OmniLight3D = n.find_children("*", "OmniLight3D", false, false)[0]
-			l.light_energy = 1.5
-			if n.has_node("Trail"): n.get_node("Trail").visible = true
-			if vfx != null: vfx.orb_on(n, false)
-			n.visible = false
-			_free_nodes.basic.append(n)
-	ring.nodes = []
-
-# Launches a fireball. `spec`: {damage, effect, effect_s, pow, target_point (optional)}.
 func launch(kind: String, origin: Vector3, dir: Vector3, spec: Dictionary) -> Dictionary:
 	var k: Dictionary = KINDS[kind]
 	if shots.size() >= POOL: _remove(shots[0]) # the pool is full: the oldest fizzles
@@ -128,7 +55,7 @@ func launch(kind: String, origin: Vector3, dir: Vector3, spec: Dictionary) -> Di
 	var shot := {"id": _next, "kind": kind, "pos": origin, "vel": dir.normalized() * float(k.speed), "travelled": 0.0,
 		"range": float(k.range), "damage": float(spec.get("damage", 0.0)), "effect": String(spec.get("effect", "")),
 		"effect_s": float(spec.get("effect_s", 0.0)), "pow": float(spec.get("pow", 100.0)),
-		"target_point": spec.get("target_point", null), "node": _take_visual(kind, origin)}
+		"target_point": spec.get("target_point", null), "aoe": float(spec.get("aoe", k.aoe)), "node": _take_visual(kind, origin)}
 	if shot.target_point != null:
 		shot.range = minf(shot.range, origin.distance_to(shot.target_point))
 	shots.append(shot)
@@ -156,7 +83,6 @@ func tick(delta: float, now: float, ctx: Dictionary) -> void:
 		if s.travelled >= s.range - 1e-4:
 			if s.target_point != null or s.kind == "special": _detonate(s, to, now, ctx) # aimed: bursts at its point / max range [S7]
 			else: _remove(s) # a basic fireball that met nothing fizzles out
-	_tick_rings(now, ctx)
 	_rank_lights()
 	for f in _flashes.duplicate():
 		if now >= f[1]:
@@ -261,9 +187,9 @@ func _detonate(s: Dictionary, at: Vector3, now: float, ctx: Dictionary) -> Dicti
 	detonating = s.kind
 	for tg in ctx.get("targets", []):
 		if tg.health.dead: continue
-		if gap_to(at, tg) > float(k.aoe): continue
+		if gap_to(at, tg) > float(s.get("aoe", k.aoe)): continue # the shot's own blast (CIN's charge sizes it) [S-05]
 		if ctx.has("los") and not ctx.los.call(eye, tg.pos): continue
-		var result: String = tg.health.apply(DamagePacket.new(packet_id, "player", "player", s.damage, "blast"), now)
+		var result: String = "applied" if s.damage <= 0.0 else tg.health.apply(DamagePacket.new(packet_id, "player", "player", s.damage, "blast"), now) # COUT's pulse: no damage
 		rec.hits.append({"id": tg.id, "amount": s.damage, "result": result})
 		if effects != null and s.effect != "" and not tg.health.dead and (result == "applied" or result == "duplicate"):
 			effects.apply(String(tg.id), s.effect, s.effect_s, now, "player", s.pow)
@@ -295,7 +221,7 @@ var visuals_reused := 0   # counters for the performance runner
 var visuals_created := 0
 var visual_create_us := 0
 var prewarm_us := 0
-# 15 basic shots at base fire rate/lifetime, six ring orbs and a small spare margin.
+# 15 basic shots at base fire rate/lifetime and a small spare margin.
 func prewarm_visuals() -> void:
 	if root == null: return
 	var start := Time.get_ticks_usec()
@@ -373,7 +299,7 @@ func _shot_visual(kind: String, at: Vector3) -> Node3D:
 	return n
 
 # Burst visuals are pooled per kind and share one mesh and material each.
-var _free_bursts := {"basic": [], "special": []}
+var _free_bursts := {"basic": [], "special": [], "pulse": []}
 static var _burst_res := {}
 
 static func _burst_parts(kind: String) -> Array:

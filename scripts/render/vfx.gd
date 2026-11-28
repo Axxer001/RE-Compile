@@ -8,8 +8,7 @@ extends Node3D
 #   step_flash(from, to, now): Quick Step's flash at both ends (a light and
 #     a small burst at each).
 #   trail_for(node, kind): a fireball's glowing streak, added once to a pooled
-#     fireball visual (hidden on Ring of Fire's orbs, which glow instead).
-#   aura_particles(): the Cultivate hand embers (the aura light's child).
+#     fireball visual.
 # Times run on the simulation clock passed in (tick(now)), so pauses hold them.
 
 const BURST_POOL := 6        # per kind; the oldest is reused when all are busy
@@ -36,14 +35,6 @@ static func blast_scale(kind: String) -> float:
 const BINBUN := {"basic": {"scene": BB + "ExplosionFX/effects/air/vfx_air_explosion_01.tscn", "scale": -1.0, "color": Color(1.0, 0.55, 0.15)},
 	"special": {"scene": BB + "ExplosionFX/effects/nuke/vfx_nuke_explosion_01.tscn", "scale": -1.0, "color": Color(1.0, 0.42, 0.08)},
 	"step": {"scene": BB + "StylizedHitFX/effects/hit/vfx_hit_01.tscn", "scale": 0.7, "color": Color(0.55, 0.85, 1.0)},
-	# New spells [2026-11-14]: Firefly's missile impacts, Explosion's 50 m eruption (nuke ring r 5 m x 5 = 25 m).
-	"missile_hit": {"scene": BB + "StylizedHitFX/effects/impact/vfx_impact_01.tscn", "scale": 0.5, "color": Color(1.0, 0.55, 0.15)},
-	"cataclysm": {"scene": BB + "ExplosionFX/effects/nuke/vfx_nuke_explosion_01.tscn", "scale": 5.0, "color": Color(1.0, 0.4, 0.06)},
-	"phoenix_impact": {"scene": BB + "ExplosionFX/effects/nuke/vfx_nuke_explosion_01.tscn", "scale": 4.0, "color": Color(1.0, 0.5, 0.1)}, # 20 m: the Phoenix dive and rebirth
-	# The Gambler set [2026-11-14]: gold hits, Tails' 20 m ground burst and its big impact.
-	"coin_hit": {"scene": BB + "StylizedHitFX/effects/hit/vfx_hit_01.tscn", "scale": 0.5, "color": Color(1.0, 0.8, 0.25)},
-	"tails_blast": {"scene": BB + "ExplosionFX/effects/ground/vfx_ground_explosion_01.tscn", "scale": 8.0, "color": Color(1.0, 0.78, 0.2)},
-	"tails_impact": {"scene": BB + "StylizedHitFX/effects/big_impact/vfx_big_impact_01.tscn", "scale": 3.0, "color": Color(1.0, 0.85, 0.3)},
 	# The Dark Forest roster [2026-11-15]: an enemy's hit on the player, an arrow's impact.
 	"enemy_hit": {"scene": BB + "StylizedHitFX/effects/hit/vfx_hit_02.tscn", "scale": 0.6, "color": Color(0.75, 0.3, 1.0)},
 	"arrow_hit": {"scene": BB + "StylizedHitFX/effects/impact/vfx_impact_01.tscn", "scale": 0.4, "color": Color(0.45, 1.0, 0.45)},
@@ -51,62 +42,33 @@ const BINBUN := {"basic": {"scene": BB + "ExplosionFX/effects/air/vfx_air_explos
 	"mortus_dust": {"scene": BB + "ExplosionFX/effects/ground/vfx_ground_explosion_01.tscn", "scale": 1.2, "color": Color(0.5, 0.35, 0.55)},
 	"mortus_impact": {"scene": BB + "StylizedHitFX/effects/big_impact/vfx_big_impact_02.tscn", "scale": 1.6, "color": Color(0.7, 0.3, 0.9)}}
 # Fireballs [Sir, 2026-11-13]: DarkMagicFX. The basic attack is the evil
-# projectile (its own fire-orange palette), the special the bigger evil ball,
-# Ring of Fire's orbs small evil balls. Binbun projectiles fly along their +X
+# projectile (its own fire-orange palette), the special the bigger evil ball.
+# Binbun projectiles fly along their +X
 # axis; our shot visuals face their flight along -Z, so the projectile turns 90°.
 const BASIC_PROJECTILE := BB + "DarkMagicFX/effects/projectile/vfx_evil_projectile_01.tscn"
 const SPECIAL_PROJECTILE := BB + "DarkMagicFX/effects/ball/vfx_ball_evil_01.tscn"
-const ORB_SCENE := SPECIAL_PROJECTILE
 const FIRE_ORANGE := Color(1.0, 0.37, 0.0)
 const FIRE_RED := Color(1.0, 0.08, 0.0)
-const ORB_SCALE := 0.4
 # Phase 2 [Sir, 2026-11-13]: every ability and status wears a Binbun effect.
 # A basic fireball (up to 64 in flight) wears a lite cut of the fire projectile:
 # its flame and tail meshes only, no spark particles and no own light (the shot
 # light cap in projectile_service handles lighting). The special keeps it whole.
 const LITE_STRIP := ["VFXOmniLightBB", "AudioStreamPlayer3D"]
 const BASIC_STRIP := ["Flares2", "Glow"] # a basic shot (64 in flight at worst) keeps its core, trail and main flare
-const SHOT_SCALE := {"basic": 0.8, "special": 1.3, "missile": 0.3} # differing sizes: the special's ball is ~1.4 m across; Firefly's missiles are tiny
+const SHOT_SCALE := {"basic": 0.8, "special": 1.3} # differing sizes: the special's ball is ~1.4 m across
 # Looping effects that follow an actor while a state lasts (set_loop on/off).
-const LOOT := "res://assets/BinbunVFX/loot_effects/effects/"
 const LOOPS := {
 	"burn": {"scene": BB + "FlameFX/effects/fire/vfx_basic_fire_01.tscn", "scale": 0.45, "color": Color(1.0, 0.5, 0.12)},
-	# Buffs [Sir, 2026-11-13]: StatusFX's status aura (its free edition's one effect):
-	# cyan round the hands for Cultivate, green round the body for Sage Arts.
-	# Seen from inside (first person), the aura's camera-facing streak quad (2 x
-	# 2.5 m) covered the screen [Sir, 2026-11-13]: both drop it and keep a few
-	# soft, dimmer rising motes; Cultivate's sit low and out by the hands.
-	"cultivate": {"scene": BB + "StatusFX/effects/status/vfx_status_shatter.tscn", "scale": 0.2, "color": Color(0.55, 0.85, 1.0),
-		"hide": ["MeshInstance3D"], "emission": 0.7, "amount": 10, "offset": Vector3(0, 0.15, -0.1)},
-	"sage": {"scene": BB + "StatusFX/effects/status/vfx_status_shatter.tscn", "scale": 0.6, "color": Color(0.45, 1.0, 0.5),
-		"hide": ["MeshInstance3D"], "emission": 0.6, "amount": 14},
-	"slow": {"scene": BB + "ElementalMagicFX/effects/area/vfx_fire_area_01.tscn", "scale": 0.45, "color": Color(1.0, 0.35, 0.1)},
 	"campfire": {"scene": BB + "FlameFX/effects/fire/vfx_basic_fire_01.tscn", "scale": 1.0, "color": Color(1.0, 0.55, 0.18)},
-	"marker": {"scene": BB + "ElementalMagicFX/effects/area/vfx_fire_area_01.tscn", "scale": 3.0, "color": Color(1.0, 0.3, 0.05)}, # Explosion's locked point while it charges
-	"phoenix_pull": {"scene": BB + "DarkMagicFX/effects/area/vfx_evil_area_01.tscn", "scale": 4.0, "color": Color(1.0, 0.4, 0.05)}, # Flight's pull at the cast spot
-	"phoenix_trail": {"scene": BB + "DarkMagicFX/effects/ball/vfx_ball_evil_01.tscn", "scale": 0.7, "color": Color(1.0, 0.45, 0.08), "offset": Vector3(0, 0.2, 0)}, # wings of flame at the feet
-	# The Gambler set [2026-11-14]: Binbun Loot VFX (assets/BinbunVFX/loot_effects), StatusFX, DarkMagicFX.
-	"pocket_change": {"scene": LOOT + "floating/loot_vfx_common.tscn", "scale": 0.8, "color": Color(1.0, 0.82, 0.3), "offset": Vector3(0, 2.75, 0)}, # over the head, above the HP bar and the effect icons
-	"heavy_pockets": {"scene": LOOT + "ground/ground_loot_vfx_common.tscn", "scale": 1.4, "color": Color(1.0, 0.75, 0.2)}, # a loot ring at the feet
-	"gamblers_high": {"scene": LOOT + "ground/ground_loot_vfx_uncommon.tscn", "scale": 0.8, "color": Color(0.35, 1.0, 0.45), "hide": ["Pillar_01", "Pillar_02", "GlowCore", "Flare"], "offset": Vector3(0, 0.05, 0)}, # a small green ring (Sage Arts already wears the green StatusFX motes)
-	# Each Gambler buff wears its own aura [Sir, 2026-11-14], all low round the body so the
-	# first-person view stays clear (ground rings lose their tall light pillar and their bright centre glow):
-	#   Gambler's High a small green ring; Jackpot a gold loot ring; All In's Invincibility a
-	#   silver-blue ring; All In won a crimson ring, wider.
-	"jackpot": {"scene": LOOT + "ground/ground_loot_vfx_legendary.tscn", "scale": 1.3, "color": Color(1.0, 0.85, 0.25), "hide": ["Pillar_01", "Pillar_02", "GlowCore", "Flare"], "offset": Vector3(0, 0.05, 0)},
-	"all_in": {"scene": LOOT + "ground/ground_loot_vfx_rare.tscn", "scale": 1.1, "color": Color(0.75, 0.85, 1.0), "hide": ["Pillar_01", "Pillar_02", "GlowCore", "Flare"], "offset": Vector3(0, 0.05, 0)},
-	"all_in_won": {"scene": LOOT + "ground/ground_loot_vfx_mythic.tscn", "scale": 1.7, "color": Color(1.0, 0.2, 0.3), "hide": ["Pillar_01", "Pillar_02", "GlowCore", "Flare"], "offset": Vector3(0, 0.05, 0)},
-	"addiction": {"scene": BB + "DarkMagicFX/effects/area/vfx_evil_area_01.tscn", "scale": 0.7, "color": Color(0.6, 0.2, 0.9)}, # the void aura at the feet
 }
 # Binbun scenes are far heavier than the built-in bursts (measured: blasts +3.9 ms
 # p95, the projectile core +14.7 ms when the whole pool wore it). Pools stay small
 # and only ONE special fireball wears the core at a time (the special's 15 s
 # cooldown means one in flight in real play; the rest keep the cheap streak).
-const BINBUN_POOL := {"basic": 4, "special": 2, "step": 2, "missile_hit": 4, "cataclysm": 1, "phoenix_impact": 1, "coin_hit": 4, "tails_blast": 1, "tails_impact": 1, "enemy_hit": 4, "arrow_hit": 4, "mortus_dust": 2, "mortus_impact": 2} # basic hits are constant: they keep the cheap built-in burst (Binbun basic cost +3.7 ms p95)
-const CORE_MAX := 1
+const BINBUN_POOL := {"basic": 4, "special": 2, "step": 2, "enemy_hit": 4, "arrow_hit": 4, "mortus_dust": 2, "mortus_impact": 2} # basic hits are constant: they keep the cheap built-in burst (Binbun basic cost +3.7 ms p95)
 var _cores: Array = []
-var _bb := {"basic": [], "special": [], "step": [], "missile_hit": [], "cataclysm": [], "phoenix_impact": [], "coin_hit": [], "tails_blast": [], "tails_impact": [], "enemy_hit": [], "arrow_hit": [], "mortus_dust": [], "mortus_impact": []}
-var _next_bb := {"basic": 0, "special": 0, "step": 0, "missile_hit": 0, "cataclysm": 0, "phoenix_impact": 0, "coin_hit": 0, "tails_blast": 0, "tails_impact": 0, "enemy_hit": 0, "arrow_hit": 0, "mortus_dust": 0, "mortus_impact": 0}
+var _bb := {"basic": [], "special": [], "step": [], "enemy_hit": [], "arrow_hit": [], "mortus_dust": [], "mortus_impact": []}
+var _next_bb := {"basic": 0, "special": 0, "step": 0, "enemy_hit": 0, "arrow_hit": 0, "mortus_dust": 0, "mortus_impact": 0}
 const AURA_AMOUNT := 8
 
 var enabled := true
@@ -293,26 +255,6 @@ static func _fire_tint(fx: Node) -> void:
 	if "light_color" in fx: fx.light_color = FIRE_ORANGE
 	for l in fx.find_children("*", "Light3D", true, false): (l as Light3D).visible = false
 
-# Ring of Fire: a pooled basic visual wears a small fire ball instead of the
-# streaking projectile while it orbits (made once per visual, kept with it).
-func orb_on(node: Node3D, on: bool) -> void:
-	if node == null: return
-	var core := node.get_node_or_null("BinbunCore")
-	if core: core.visible = not on
-	var orb := node.get_node_or_null("BinbunOrb")
-	if orb == null and on and ResourceLoader.exists(ORB_SCENE) and not OS.has_environment("RC_NO_BINBUN"):
-		orb = (load(ORB_SCENE) as PackedScene).instantiate()
-		orb.name = "BinbunOrb"
-		for nm in LITE_STRIP:
-			var ch := orb.get_node_or_null(nm)
-			if ch:
-				orb.remove_child(ch)
-				ch.free()
-		orb.scale = Vector3.ONE * ORB_SCALE
-		_fire_tint(orb)
-		node.add_child(orb)
-	if orb: orb.visible = on
-
 # A node's scale reaches its particles only when they simulate in local
 # coordinates; Binbun's scenes use world coordinates, so a blast scaled to its
 # damage radius drew its particles at native size. Pooled effects stand still
@@ -487,9 +429,6 @@ static func make_loop(kind: String) -> Node3D:
 	for ap in fx.find_children("*", "AnimationPlayer", true, false): (ap as AnimationPlayer).autoplay = ""
 	fx.scale = Vector3.ONE * float(spec.scale)
 	_tint(fx, spec.color)
-	if kind.begins_with("phoenix"): _fire_tint(fx) # DarkMagic is purple by default
-	if kind in ["pocket_change", "heavy_pockets", "gamblers_high", "jackpot", "all_in", "all_in_won"]: _scale_particles(fx) # the loot motes follow the node's scale
-	if kind == "marker": _scale_particles(fx) # sized to Explosion's area (the buff auras were tuned at native particle size)
 	for nm in spec.get("hide", []): # parts that cannot work from the first-person eye
 		var part := fx.get_node_or_null(nm)
 		if part:
@@ -525,154 +464,6 @@ static func set_loop(fx: Node3D, on: bool) -> void:
 static func loop_on(fx: Node3D) -> bool:
 	return fx != null and fx.visible
 
-# ---- new spells [2026-11-14] -------------------------------------------------------------
-
-func phoenix_impact(at: Vector3, _now: float) -> void:
-	if enabled and is_inside_tree(): _play_burst("phoenix_impact", at)
-
-# A glowing ring on the ground (Flight's 50 m landing ring, Call's areas, markers).
-# The caller owns the node (queue_free when done).
-func ring(center: Vector3, radius: float, color: Color) -> Node3D:
-	var mi := MeshInstance3D.new()
-	mi.name = "Ring"
-	var t := TorusMesh.new()
-	var w := clampf(radius * 0.03, 0.25, 1.2)
-	t.inner_radius = maxf(radius - w, 0.01)
-	t.outer_radius = radius
-	t.rings = clampi(int(radius * 4.0), 24, 192)
-	t.ring_segments = 4
-	mi.mesh = t
-	mi.scale = Vector3(1, 0.25, 1)
-	var m := StandardMaterial3D.new()
-	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	m.albedo_color = color
-	m.emission_enabled = true
-	m.emission = color
-	m.emission_energy_multiplier = 2.0
-	m.no_depth_test = true # a targeting mark: seen through grass and trunks
-	m.disable_fog = true # and through the night fog (opaque at 30 m since 2026-11-20): Flight aims at it from 30 m up
-	m.render_priority = 2
-	mi.material_override = m
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(mi)
-	mi.global_position = center + Vector3(0, 0.2, 0)
-	return mi
-
-func missile_hit(at: Vector3, _now: float) -> void:
-	if enabled and is_inside_tree(): _play_burst("missile_hit", at)
-
-func cataclysm(at: Vector3, _now: float) -> void:
-	if enabled and is_inside_tree():
-		_play_burst("cataclysm", at)
-
-# Dragon's Breath [Sir, 2026-11-14]: a cone of fire built from DarkMagicFX's own
-# parts (the pack has no cone or stream effect): its fire-ball flame particles,
-# i.e. that scene's void_particles shader and 0.6 x 1.4 m flame quad, re-emitted
-# from the mouth down the aim. They spread 7.1 deg (2.5 m over 20 m) and grow
-# as they travel, so the flames fill the 20 m x 5 m damage cone; a finer ember
-# layer rides inside. World-space particles: the cone trails a turning head.
-# Child of the camera; set_breath() starts and stops the emitters.
-const BREATH_LEN := 20.0
-const BREATH_END_R := 2.5
-func breath_cone() -> Node3D:
-	if OS.has_environment("RC_NO_BINBUN") or not ResourceLoader.exists(SPECIAL_PROJECTILE): return null
-	var ball: Node3D = (load(SPECIAL_PROJECTILE) as PackedScene).instantiate() # DarkMagicFX vfx_ball_evil_01
-	var src: GPUParticles3D = ball.get_node_or_null("Particles")
-	if src == null:
-		ball.free()
-		return null
-	var root := Node3D.new()
-	root.name = "DragonsBreath"
-	root.position = Vector3(0, -0.5, -0.9) # the mouth: low and a little ahead, so the stream rises into view without covering it
-	var spread := rad_to_deg(atan2(BREATH_END_R, BREATH_LEN))
-	root.add_child(_cone_layer("Flames", src, 140, 0.95, 20.0, spread, Vector2(0.7, 3.4), Color(1.0, 0.42, 0.04), Color(1.0, 0.08, 0.0)))
-	root.add_child(_cone_layer("Embers", src, 48, 0.8, 24.0, spread * 0.7, Vector2(0.12, 0.9), Color(1.0, 0.75, 0.2), Color(1.0, 0.3, 0.0)))
-	ball.free()
-	root.visible = false
-	return root
-
-# One emitter of the cone: the pack's flame material and quad, our cone motion.
-# scale = [at the mouth, at the far end] in units of the 1.4 m flame quad.
-func _cone_layer(nm: String, src: GPUParticles3D, amount: int, life: float, speed: float, spread_deg: float,
-		scale: Vector2, primary: Color, secondary: Color) -> GPUParticles3D:
-	var p := GPUParticles3D.new()
-	p.name = nm
-	p.amount = amount
-	p.lifetime = life
-	p.emitting = false
-	p.local_coords = false
-	p.transform_align = GPUParticles3D.TRANSFORM_ALIGN_Z_BILLBOARD_Y_TO_VELOCITY # flames stretch along their flight
-	p.visibility_aabb = AABB(Vector3(-4, -4, -BREATH_LEN - 2.0), Vector3(8, 8, BREATH_LEN + 4.0))
-	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	var mat := (src.material_override as ShaderMaterial).duplicate() if src.material_override is ShaderMaterial else null
-	if mat:
-		mat.set_shader_parameter("primary_color", primary)
-		mat.set_shader_parameter("secondary_color", secondary)
-		p.material_override = mat
-	p.draw_pass_1 = src.draw_pass_1
-	var pm := ParticleProcessMaterial.new()
-	pm.direction = Vector3(0, 0, -1)
-	pm.spread = spread_deg
-	pm.initial_velocity_min = speed * 0.9
-	pm.initial_velocity_max = speed * 1.1
-	pm.gravity = Vector3(0, 1.2, 0) # flames lift a little
-	pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE
-	pm.emission_sphere_radius = 0.12
-	var grow := Curve.new()
-	grow.add_point(Vector2(0.0, scale.x / scale.y))
-	grow.add_point(Vector2(1.0, 1.0))
-	var gt := CurveTexture.new()
-	gt.curve = grow
-	pm.scale_min = scale.y
-	pm.scale_max = scale.y
-	pm.scale_curve = gt
-	var srcpm := src.process_material as ParticleProcessMaterial
-	var fade := Curve.new() # in at once, out over the last third (the pack's curve fades in too slowly near the mouth)
-	fade.add_point(Vector2(0.0, 0.6))
-	fade.add_point(Vector2(0.08, 1.0))
-	fade.add_point(Vector2(0.65, 1.0))
-	fade.add_point(Vector2(1.0, 0.0))
-	var ft := CurveTexture.new()
-	ft.curve = fade
-	pm.alpha_curve = ft
-	if srcpm and srcpm.color_initial_ramp: pm.color_initial_ramp = srcpm.color_initial_ramp
-	p.process_material = pm
-	return p
-
-func set_breath(b: Node3D, on: bool) -> void:
-	if b == null: return
-	b.visible = on
-	for gp in b.find_children("*", "GPUParticles3D", true, false):
-		(gp as GPUParticles3D).emitting = on
-		if on: (gp as GPUParticles3D).restart()
-
-# Cultivate's hand embers, made once for the aura light (fallback without Binbun).
-func aura_particles() -> GPUParticles3D:
-	var p := GPUParticles3D.new()
-	p.name = "AuraEmbers"
-	p.amount = AURA_AMOUNT
-	p.lifetime = 0.8
-	p.local_coords = true
-	p.emitting = false
-	p.visibility_aabb = AABB(Vector3(-1, -1, -1), Vector3(2, 2, 2))
-	var pm := ParticleProcessMaterial.new()
-	pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE
-	pm.emission_sphere_radius = 0.18
-	pm.direction = Vector3.UP
-	pm.spread = 30.0
-	pm.initial_velocity_min = 0.1
-	pm.initial_velocity_max = 0.3
-	pm.gravity = Vector3(0, 0.3, 0)
-	var ramp := Gradient.new()
-	ramp.set_color(0, Color(1, 1, 1, 0.9))
-	ramp.set_color(1, Color(1, 1, 1, 0))
-	var rt := GradientTexture1D.new()
-	rt.gradient = ramp
-	pm.color_ramp = rt
-	p.process_material = pm
-	p.draw_pass_1 = _quad(Color(0.55, 0.85, 1.0), 0.03)
-	return p
-
 # Fades the scorches and ends the flashes (simulation time).
 func tick(now: float) -> void:
 	for e in _decals:
@@ -685,12 +476,6 @@ func tick(now: float) -> void:
 			d.emission_energy = maxf(0.0, 1.0 - u * 2.0) * (0.8 if float(e[2]) > 2.0 else 0.55) # the embers cool first
 	for f in _flashes:
 		if f[0].visible and now >= float(f[1]): f[0].visible = false
-	for a in _arcs.duplicate():
-		var u := (now - float(a[1])) / ARC_S
-		if u >= 1.0 or not is_instance_valid(a[0]):
-			if is_instance_valid(a[0]): a[0].queue_free()
-			_arcs.erase(a)
-		else: (a[0].material_override as StandardMaterial3D).albedo_color.a = 1.0 - u
 
 func reset() -> void:
 	for kind in _bb:
@@ -713,140 +498,6 @@ func pooled_nodes() -> int:
 	for k in _bursts: n += _bursts[k].size()
 	for k in _bb: n += _bb[k].size()
 	return n
-
-# ---- the Gambler set [2026-11-14] ----------------------------------------------------------------
-# Heads: a spinning Quaternius coin (Fantasy Props MegaKit, 6.8 cm, scaled up) on a
-# gold-tinted ElementalMagicFX fire trail; Tails: the same coin, giant. Pooled.
-const COIN_SCENE := "res://assets/quaternius/props/Coin.gltf"
-const COIN_PILE := "res://assets/quaternius/props/Coin_Pile.gltf"
-const COIN_TRAIL := BB + "ElementalMagicFX/effects/projectile/vfx_fire_projectile_01.tscn"
-const COIN_SCALE := {"heads": 4.0, "tails": 30.0} # 27 cm and 2 m across
-const GOLD := Color(1.0, 0.78, 0.2)
-const ARC_S := 0.3
-var _coin_free := {"heads": [], "tails": []}
-var _arcs: Array = [] # [MeshInstance3D, born]
-var coins_made := 0
-
-func coin_visual(kind: String, at: Vector3) -> Node3D:
-	if not is_inside_tree(): return null
-	var n: Node3D = null
-	while n == null and not _coin_free[kind].is_empty():
-		n = _coin_free[kind].pop_back()
-		if not is_instance_valid(n): n = null
-	if n == null:
-		n = Node3D.new()
-		n.name = "Coin_" + kind
-		n.set_meta("kind", kind)
-		var spin := Node3D.new()
-		spin.name = "Spin"
-		n.add_child(spin)
-		if ResourceLoader.exists(COIN_SCENE):
-			var c: Node3D = (load(COIN_SCENE) as PackedScene).instantiate()
-			c.scale = Vector3.ONE * float(COIN_SCALE[kind])
-			spin.add_child(c)
-			for mi in c.find_children("*", "MeshInstance3D", true, false):
-				(mi as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-				(mi as MeshInstance3D).material_override = _coin_mat() # the kit's trim metal reads black at night: a glowing gold
-		else: # no kit: a gold disc
-			var m := MeshInstance3D.new()
-			var cyl := CylinderMesh.new()
-			cyl.top_radius = 0.034 * float(COIN_SCALE[kind])
-			cyl.bottom_radius = cyl.top_radius
-			cyl.height = 0.015 * float(COIN_SCALE[kind])
-			m.mesh = cyl
-			m.material_override = _coin_mat()
-			m.rotation.x = PI * 0.5
-			spin.add_child(m)
-		if not OS.has_environment("RC_NO_BINBUN") and ResourceLoader.exists(COIN_TRAIL):
-			var tr: Node3D = (load(COIN_TRAIL) as PackedScene).instantiate()
-			tr.name = "Trail"
-			for nm in LITE_STRIP:
-				var ch := tr.get_node_or_null(nm)
-				if ch:
-					tr.remove_child(ch)
-					ch.free()
-			_tint(tr, GOLD)
-			tr.scale = Vector3.ONE * (0.5 if kind == "heads" else 2.0)
-			tr.rotation.y = PI * 0.5 # Binbun projectiles fly along +X
-			n.add_child(tr)
-		add_child(n)
-		coins_made += 1
-	n.visible = true
-	n.global_position = at
-	return n
-
-static var _gold_mat: StandardMaterial3D
-static func _coin_mat() -> StandardMaterial3D:
-	if _gold_mat == null:
-		_gold_mat = StandardMaterial3D.new()
-		_gold_mat.albedo_color = Color(1.0, 0.8, 0.3)
-		_gold_mat.metallic = 0.8
-		_gold_mat.roughness = 0.35
-		_gold_mat.emission_enabled = true
-		_gold_mat.emission = Color(1.0, 0.72, 0.2)
-		_gold_mat.emission_energy_multiplier = 0.9
-	return _gold_mat
-
-# Each tick: along the flight, flipping end over end.
-func coin_move(n: Node3D, at: Vector3, dir: Vector3, now: float) -> void:
-	n.global_position = at
-	if dir.length_squared() > 0.0001 and absf(dir.normalized().y) < 0.999: n.look_at(at + dir, Vector3.UP)
-	var spin: Node3D = n.get_node_or_null("Spin")
-	if spin: spin.rotation.x = now * (25.0 if String(n.get_meta("kind", "heads")) == "heads" else 8.0)
-
-func coin_release(n: Node3D) -> void:
-	if not is_instance_valid(n): return
-	n.visible = false
-	_coin_free[String(n.get_meta("kind", "heads"))].append(n)
-
-func coin_hit(at: Vector3, _now: float) -> void:
-	if enabled and is_inside_tree(): _play_burst("coin_hit", at)
-
-func tails_blast(at: Vector3, _now: float) -> void:
-	if not enabled or not is_inside_tree(): return
-	_play_burst("tails_blast", at)
-	_play_burst("tails_impact", at + Vector3(0, 1.0, 0))
-
-# A bounce: a short gold arc from one enemy to the next, fading over ARC_S.
-func coin_arc(from: Vector3, to: Vector3, now: float) -> void:
-	if not enabled or not is_inside_tree(): return
-	var im := ImmediateMesh.new()
-	im.surface_begin(Mesh.PRIMITIVE_LINES)
-	var lift := clampf(from.distance_to(to) * 0.25, 0.4, 2.0)
-	for side in [-0.03, 0.0, 0.03]: # three strands: it reads at the 1/3 pixel scale
-		var prev := from
-		for k in range(1, 13):
-			var u := float(k) / 12.0
-			var p := from.lerp(to, u) + Vector3(0, sin(PI * u) * lift + side, 0)
-			im.surface_add_vertex(prev)
-			im.surface_add_vertex(p)
-			prev = p
-	im.surface_end()
-	var mi := MeshInstance3D.new()
-	mi.mesh = im
-	var m := StandardMaterial3D.new()
-	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	m.albedo_color = GOLD
-	mi.material_override = m
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(mi)
-	_arcs.append([mi, now])
-
-func live_arcs() -> int:
-	return _arcs.size()
-
-# Heavy Pockets: a small pile of the kit's coins at an enemy's feet.
-static func coin_pile() -> Node3D:
-	if not ResourceLoader.exists(COIN_PILE): return null
-	var p: Node3D = (load(COIN_PILE) as PackedScene).instantiate()
-	p.name = "CoinPile"
-	p.scale = Vector3.ONE * 5.0 # 1 m across
-	for mi in p.find_children("*", "MeshInstance3D", true, false):
-		(mi as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		(mi as MeshInstance3D).material_override = _coin_mat()
-	p.visible = false
-	return p
 
 # ---- the Dark Forest roster [2026-11-15] ---------------------------------------------------------
 func enemy_hit(at: Vector3, _now: float) -> void:

@@ -28,22 +28,16 @@ extends RefCounted
 # inside a string literal.
 
 const CodeAssembly = preload("res://scripts/core/code_assembly.gd")
-const TIER_PAGES := {1: ["scorch_and_burn"], 2: ["scorch_and_burn", "ring_of_fire"],
-	3: ["scorch_and_burn", "ring_of_fire", "quick_step"],
-	4: ["scorch_and_burn", "ring_of_fire", "quick_step", "sage_arts"],
-	5: ["scorch_and_burn", "ring_of_fire", "quick_step", "sage_arts", "dragons_breath"],
-	6: ["scorch_and_burn", "ring_of_fire", "quick_step", "sage_arts", "dragons_breath", "firefly"],
-	7: ["scorch_and_burn", "ring_of_fire", "quick_step", "sage_arts", "dragons_breath", "firefly", "explosion"],
-	8: ["scorch_and_burn", "ring_of_fire", "quick_step", "sage_arts", "dragons_breath", "firefly", "explosion", "flight_of_the_phoenix"],
-	9: ["scorch_and_burn", "ring_of_fire", "quick_step", "sage_arts", "dragons_breath", "firefly", "explosion", "flight_of_the_phoenix", "call_of_the_phoenix"],
-	10: ["scorch_and_burn", "ring_of_fire", "quick_step", "sage_arts", "dragons_breath", "firefly", "explosion", "flight_of_the_phoenix", "call_of_the_phoenix", "rise_of_the_phoenix"],
-	11: ["scorch_and_burn", "ring_of_fire", "quick_step", "sage_arts", "dragons_breath", "firefly", "explosion", "flight_of_the_phoenix", "call_of_the_phoenix", "rise_of_the_phoenix", "heads_or_tails"],
-	12: ["scorch_and_burn", "ring_of_fire", "quick_step", "sage_arts", "dragons_breath", "firefly", "explosion", "flight_of_the_phoenix", "call_of_the_phoenix", "rise_of_the_phoenix", "heads_or_tails", "where_are_my_coins"],
-	13: ["scorch_and_burn", "ring_of_fire", "quick_step", "sage_arts", "dragons_breath", "firefly", "explosion", "flight_of_the_phoenix", "call_of_the_phoenix", "rise_of_the_phoenix", "heads_or_tails", "where_are_my_coins", "let_it_ride"],
-	14: ["scorch_and_burn", "ring_of_fire", "quick_step", "sage_arts", "dragons_breath", "firefly", "explosion", "flight_of_the_phoenix", "call_of_the_phoenix", "rise_of_the_phoenix", "heads_or_tails", "where_are_my_coins", "let_it_ride", "all_in"]}
-const TIER_SOURCE := {1: ["scorch_and_burn", "cultivate"], 2: ["ring_of_fire"], 3: ["quick_step"], 4: ["sage_arts"],
-	5: ["dragons_breath"], 6: ["firefly"], 7: ["explosion"], 8: ["flight_of_the_phoenix"], 9: ["call_of_the_phoenix"], 10: ["rise_of_the_phoenix"],
-	11: ["heads_or_tails"], 12: ["where_are_my_coins"], 13: ["let_it_ride"], 14: ["all_in"]}
+# The tiers on the E-rank pages [S-05, Sir 2026-11-28]: each needs the pages unlocked
+# so far; its code comes from those pages' Code Assembly banks (CIN's is the C++ Intro).
+const TIER_PAGES := {1: ["scorch_and_burn"], 2: ["scorch_and_burn", "variable_medical_reserve"],
+	3: ["scorch_and_burn", "variable_medical_reserve", "double_initialized_strike"],
+	4: ["scorch_and_burn", "variable_medical_reserve", "double_initialized_strike", "const_life_drain"],
+	5: ["scorch_and_burn", "variable_medical_reserve", "double_initialized_strike", "const_life_drain", "char_rune_amplification"],
+	6: ["scorch_and_burn", "variable_medical_reserve", "double_initialized_strike", "const_life_drain", "char_rune_amplification", "string_curse_of_ra"],
+	7: ["scorch_and_burn", "variable_medical_reserve", "double_initialized_strike", "const_life_drain", "char_rune_amplification", "string_curse_of_ra"]}
+const TIER_SOURCE := {1: ["scorch_and_burn"], 2: ["variable_medical_reserve"], 3: ["double_initialized_strike"], 4: ["const_life_drain"],
+	5: ["variable_medical_reserve", "const_life_drain"], 6: ["string_curse_of_ra"], 7: ["double_initialized_strike", "char_rune_amplification", "string_curse_of_ra"]}
 const TIER_NAMES := {1: "program structure", 2: "syntax: ; { } and namespace", 3: "output: cout << endl", 4: "comments",
 	5: "variables: types and =", 6: "user input: cin >>", 7: "data types", 8: "operators", 9: "strings", 10: "math functions",
 	11: "booleans: bool, true/false, comparisons", 12: "if / else", 13: "switch / case", 14: "while loops"}

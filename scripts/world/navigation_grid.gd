@@ -54,8 +54,9 @@ func _footprint_gap(p: Vector2, box: AABB) -> float:
 # solids: world-space AABBs (walls, furniture, door panels).
 # Each box marks only the cells within AGENT_RADIUS of its footprint, so the
 # cost follows the solids' area, not the whole (120 x 80 m) grid.
-func rebuild(solids: Array) -> void:
+func rebuild(solids: Array, heights := {}) -> void:
 	astar.fill_solid_region(astar.region, false)
+	var margin := AGENT_RADIUS + (cell_size * 0.707107 if surface else 0.0)
 	for box in solids:
 		var b: AABB = box
 		if surface == null and (b.end.y <= BODY_LOW or b.position.y >= body_high): continue
@@ -69,10 +70,15 @@ func rebuild(solids: Array) -> void:
 				if astar.is_point_solid(c): continue
 				var pz := origin.y + (y + 0.5) * cell_size
 				var dz := maxf(maxf(b.position.z - pz, 0.0), pz - b.end.z)
-				var ground: float = surface.height_at(Vector2(px,pz)) if surface else 0.0
+				if dx * dx + dz * dz >= margin * margin: continue
+				var ground := 0.0
+				if surface:
+					var sample_at := Vector2(px, pz)
+					if not heights.has(sample_at):
+						heights[sample_at] = surface.height_at(sample_at)
+					ground = heights[sample_at]
 				if b.end.y <= ground + BODY_LOW or b.position.y >= ground + body_high: continue
-				var margin := AGENT_RADIUS + (cell_size * 0.707107 if surface else 0.0)
-				if sqrt(dx * dx + dz * dz) < margin: astar.set_point_solid(c, true)
+				astar.set_point_solid(c, true)
 	revision += 1
 
 # Nearest free cell to p (spiral search), or (-1, -1).

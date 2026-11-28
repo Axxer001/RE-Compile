@@ -78,6 +78,9 @@ static func run(check: Callable, c: Node3D) -> void:
 	p.pitch = deg_to_rad(-4.0)
 	p.apply_look()
 	var h0: int = near.hits
+	c.pcombat.equip("spell_1", s.grimoire.page("scorch_and_burn")) # Map 1 starts on the roster's pages [S-01b]: the basic fireball is Scorch and Burn's
+	c.pcombat.turn_to_page(0, s.run.time)
+	steps(c, 0.6)
 	c.pcombat.cast_basic(s.run.time)
 	steps(c, 1.0)
 	check.call(near.hits > h0, "a cast basic fireball hits a dummy (%d hits)" % near.hits)
@@ -93,7 +96,8 @@ static func run(check: Callable, c: Node3D) -> void:
 	check.call(cl.size() == 13 and min_gap > 1.9 and max_r < 4.1, "the AoE cluster: %d dummies, %.1f m apart at least, all within %.1f m of its centre" % [cl.size(), min_gap, max_r])
 	var centre: Vector3 = TF.ORIGIN + TF.CLUSTER_AT
 	var hits0: Array = cl.map(func(x): return int(x.hits))
-	c.gambler.tails_blast(centre + Vector3(0, 0.5, 0), 10.0, 100.0, s.run.time)
+	c.projectiles.launch("special", centre + Vector3(0, 6, 0.1), Vector3(0, -1, 0), {"damage": 5.0, "pow": 100.0, "aoe": 10.0, "target_point": centre + Vector3(0, 0.5, 0)}) # a wide blast (10 m)
+	steps(c, 1.0)
 	var caught_t: int = 0
 	for i in cl.size(): if int(cl[i].hits) > int(hits0[i]): caught_t += 1
 	hits0 = cl.map(func(x): return int(x.hits))
@@ -101,7 +105,7 @@ static func run(check: Callable, c: Node3D) -> void:
 	steps(c, 1.0)
 	var caught_b: int = 0
 	for i in cl.size(): if int(cl[i].hits) > int(hits0[i]): caught_b += 1
-	check.call(caught_t == 13 and caught_b >= 7 and caught_b < 13, "AoE on the cluster: Tails' 20 m burst catches all %d; a basic fireball's 3.5 m blast at the centre catches %d" % [caught_t, caught_b])
+	check.call(caught_t == 13 and caught_b >= 7 and caught_b < 13, "AoE on the cluster: a 10 m blast catches all %d; a basic fireball's 3.5 m blast at the centre catches %d" % [caught_t, caught_b])
 	# Boards: a hit flashes and counts.
 	var b: Dictionary = t.boards[0]
 	b.health.apply(DamagePacket.new(990103, "player", "player", 10.0, "blast"), s.run.time)

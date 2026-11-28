@@ -7,7 +7,7 @@ extends "res://tests/performance/stress.gd"
 # Frame samples are kept in chronological order (frametimes.csv); percentiles use a
 # sorted copy. Stage timers (main.costs, pcombat.prof) are reset when the warm-up
 # ends, so they cover the same window as the frame sample.
-# combat   = --enemies=20|50|100|200|250|300 live enemies (default 20), the player holding LMB (normal Atk Spd schedule), immune,
+# combat   = --enemies=20|50|100|200|250|300 live enemies (default 20), the player holding LMB (CIN's Scorch every 0.5 s), immune,
 #            one persistent zero-damage Ring of Fire (from stress.gd).
 # overload = combat plus refilling the 64-projectile pool every tick: an artificial
 #            saturation test, never a stand-in for normal combat.
@@ -247,7 +247,7 @@ func _report() -> void:
 	var n := sorted.size()
 	var casts: int = main.pcombat.basic_casts - casts_at_warm
 	var sample_s := float(ticks) / float(Engine.physics_ticks_per_second)
-	var expect_casts: float = sample_s * float(main.session.stats.value("atk_spd", t))
+	var expect_casts: float = sample_s / 0.5 # CIN's Scorch: every 0.5 s while LMB is held [S-05]
 	var combat := scenario in ["combat", "overload"]
 	check(n > 300, "enough frames sampled (%d)" % n)
 	check(ticks > 100, "the simulation ran (%d ticks)" % ticks)
@@ -257,7 +257,7 @@ func _report() -> void:
 	if residents: check(population.all(func(p): return p[0]+p[3] == initial_residents), "all initial production-roster residents retained during traversal")
 	if combat:
 		check(not population.is_empty() and population.all(func(p): return p[0] == enemy_count and p[1] == main.enemies.size()-enemy_count), "%d genuinely active actors throughout sample; only unused pool slots reserved" % enemy_count)
-		check(casts >= int(expect_casts * 0.8), "normal firing happened: %d casts in %.1f s (Atk Spd schedule ~%.0f)" % [casts, sample_s, expect_casts])
+		check(casts >= int(expect_casts * 0.8), "normal firing happened: %d casts in %.1f s (Scorch every 0.5 s, ~%.0f)" % [casts, sample_s, expect_casts])
 	var avg: float = sorted.reduce(func(a, b): return a + b, 0.0) / maxf(1.0, n)
 	var p95: float = sorted[int(n * 0.95)] if n > 0 else INF
 	var p99: float = sorted[mini(n - 1, int(n * 0.99))] if n > 0 else INF
@@ -340,12 +340,10 @@ class ProfileWorld extends "res://scripts/main.gd":
 		if player.health.dead: return
 		player.carry_factor = pcombat.combat.movement_factor()
 		player.stats = session.stats
-		spells.on_input(bool(intent.get("attack", false)), session.run.time) # Flight's spot / Call's areas
 		intent = frozen_intent(intent)
 		var part := Time.get_ticks_usec()
 		player.simulate(intent, delta, session.run.time)
 		costs.movement += Time.get_ticks_usec() - part
-		hold_for_charge()
 		if training: training.check_portals(session.run.time)
 		_landing_kick()
 		part = Time.get_ticks_usec()

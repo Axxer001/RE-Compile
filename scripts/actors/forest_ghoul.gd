@@ -28,7 +28,6 @@ var shot_at := -INF             # presentation: the release clip
 
 func _init() -> void:
 	kind = "ghoul"
-	eye_color = Color(0.75, 0.88, 1.0) # pale
 	hp_max = GHOUL.hp
 	move_speed = GHOUL.speed
 	aggro_r = GHOUL.detect
@@ -44,7 +43,6 @@ func _build_model() -> void:
 	model = built.model
 	anim = built.anim
 	_use_skins(built.skins)
-	_add_eyes()
 
 # The longbow, its limbs and its string are part of the approved model: nothing is
 # built in code any more (the old _attach_bow is gone with the body it hung on).
@@ -109,7 +107,7 @@ func _shoot(p: CharacterBody3D, now: float) -> void:
 	var dmg := damage
 	if burst_left <= 0 and now + 1e-6 >= burst_ready: # first attack, then every 20 s
 		burst_left = int(GHOUL.burst_arrows)
-		burst_ready = now + float(GHOUL.burst_every)
+		burst_ready = now + float(GHOUL.burst_every) * cd_mult
 		bursts += 1
 	if burst_left > 0:
 		homing = true

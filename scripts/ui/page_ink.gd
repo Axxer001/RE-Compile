@@ -19,7 +19,10 @@ const DEBUFF := Color("#923d2c")
 const STATUS_ROWS := 3           # rows on the right page, large enough to read at the held view [Sir, 2026-11-21];
 								 # at 90 FOV, 16:9, only the page's top ~440 px is on screen
 const STATUS_NAME_PX := 40       # an effect's name (shrinks only for a name too long for the page)
+const STATUS_NAME_MIN_PX := 32   # below this a long name is cut with "…" instead (kept readable) [producer, 2026-11-27]
+const EXPIRED_S := 0.05          # a timed row with this little left (or less) is hidden: it would waste one of 3 rows
 const STATUS_TIME_PX := 32       # its time left, bold, on the line below
+const PERMANENT_S := 1e6         # an effect's "s" at or above this has no end: shown as "∞", sorted last
 const STATUS_X := Vector2(74, 380) # the row's left and right edges (the book's curve hides the page's far edge)
 const STATUS_TOP := 214.0
 const STATUS_PITCH := 76.0
@@ -117,7 +120,7 @@ func _index(slot: int) -> void:
 
 # Page 5: left, the passive; right, the effects with time left.
 func _status(info: Dictionary) -> void:
-	var effects: Array = info.get("effects", [])
+	var effects: Array = (info.get("effects", []) as Array).filter(_live)
 	if not index_page:
 		text("FOLIO  V", 132, SANS, 22, COLORS[4])
 		text("Active passive", 200, SERIF, 56)
@@ -134,6 +137,7 @@ func _status(info: Dictionary) -> void:
 	if effects.is_empty():
 		text("No buffs or debuffs", 260, SERIF, 30, FAINT)
 		return
+	effects.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return _sort_key(a) < _sort_key(b)) # shortest first, permanent last
 	var w: float = STATUS_X.y - STATUS_X.x
 	var shown: int = effects.size() if effects.size() <= STATUS_ROWS else STATUS_ROWS - 1 # the last row says how many more
 	for i in shown:
@@ -142,10 +146,44 @@ func _status(info: Dictionary) -> void:
 		var col: Color = DEBUFF if String(e.get("kind", "")) == "debuff" else BUFF
 		draw_circle(Vector2(STATUS_X.x - 20, y - 13), 9, col)
 		var nm := String(e.get("name", e.get("id", "")))
+		var stacks: int = int(e.get("stacks", 1))
+		var badge: String = " ×%d" % stacks if stacks > 1 else ""
+		var badge_w: float = SANS_BOLD.get_string_size(badge, HORIZONTAL_ALIGNMENT_LEFT, -1, STATUS_TIME_PX).x if badge != "" else 0.0
+		var nw: float = w - badge_w
 		var px := STATUS_NAME_PX
-		while px > 26 and SERIF.get_string_size(nm, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x > w: px -= 2
-		text(nm, y, SERIF, px, INK, STATUS_X.x, w, HORIZONTAL_ALIGNMENT_LEFT)
-		var s: float = float(e.get("s", 0.0))
-		var left: String = String(e.get("until_text", "")) if String(e.get("until_text", "")) != "" else ("%.1f s" % s if s < 1e6 else "")
+		while px > STATUS_NAME_MIN_PX and SERIF.get_string_size(nm, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x > nw: px -= 2
+		nm = _fit(nm, px, nw)
+		text(nm, y, SERIF, px, INK, STATUS_X.x, nw, HORIZONTAL_ALIGNMENT_LEFT)
+		if badge != "":
+			var nx: float = STATUS_X.x + SERIF.get_string_size(nm, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x
+			text(badge, y, SANS_BOLD, STATUS_TIME_PX, col, nx, badge_w, HORIZONTAL_ALIGNMENT_LEFT)
+		var until_text := String(e.get("until_text", ""))
+		var left: String = until_text if until_text != "" else time_left(float(e.get("s", 0.0)))
+		var detail := String(e.get("detail", "")) # Amplify's letter, Curse of Ra's amount [S-06]
+		if detail != "": left = "%s  ·  %s" % [detail, left]
 		text(left, y + 32, SANS_BOLD, STATUS_TIME_PX, col, STATUS_X.x, w, HORIZONTAL_ALIGNMENT_LEFT)
 	if effects.size() > shown: text("+%d more" % (effects.size() - shown), STATUS_TOP + shown * STATUS_PITCH + 8, SANS_BOLD, STATUS_TIME_PX, FAINT, STATUS_X.x, w, HORIZONTAL_ALIGNMENT_LEFT)
+
+# An effect's time left as shown on page 5: "4.5 s", "2:05" from 60 s, "∞" when permanent; never negative.
+static func time_left(s: float) -> String:
+	if s >= PERMANENT_S: return "∞"
+	s = maxf(s, 0.0)
+	if s < 60.0: return "%.1f s" % s
+	var whole := int(s)
+	return "%d:%02d" % [whole / 60, whole % 60]
+
+# Sort key for page 5's rows: time left, shortest first; permanent effects last.
+static func _sort_key(e: Dictionary) -> float:
+	var s := float(e.get("s", 0.0))
+	return INF if s >= PERMANENT_S else maxf(s, 0.0)
+
+# The name cut with "…" until it fits `width` at `px` (unchanged when it already fits).
+static func _fit(nm: String, px: int, width: float) -> String:
+	if SERIF.get_string_size(nm, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x <= width: return nm
+	while nm.length() > 1 and SERIF.get_string_size(nm + "…", HORIZONTAL_ALIGNMENT_LEFT, -1, px).x > width:
+		nm = nm.substr(0, nm.length() - 1)
+	return nm.strip_edges() + "…"
+
+# Whether page 5 lists a row: permanent, labelled ("until_text") or with more than EXPIRED_S left.
+static func _live(e: Dictionary) -> bool:
+	return String(e.get("until_text", "")) != "" or float(e.get("s", 0.0)) > EXPIRED_S

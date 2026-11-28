@@ -111,10 +111,6 @@ func _add_post() -> void:
 func set_grain(amount: float) -> void:
 	if post: post.set_shader_parameter("grain", maxf(amount, 0.0))
 
-# 0 = normal, 1 = full bullet-time grade. Call from the bullet-time ability (R2).
-func set_bullet_time(amount: float) -> void:
-	if post: post.set_shader_parameter("bt", clampf(amount, 0.0, 1.0))
-
 func _find(root: Node, type: String) -> Node:
 	var found := root.find_children("*", type, true, false)
 	return found[0] if found.size() else null

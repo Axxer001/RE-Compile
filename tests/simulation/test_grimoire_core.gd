@@ -14,12 +14,12 @@ static func run(check: Callable, _c = null) -> void:
 	# --- Stats -----------------------------------------------------------------
 	var s := Stats.new()
 	check.call(s.value("max_hp") == 1000.0 and s.value("max_mp") == 100.0 and s.value("magic_pow") == 1000.0
-		and s.value("mov_spd") == 10.0 and s.value("atk_spd") == 5.0 and s.value("spell_mastery") == 0.0, "beginner stats: HP and Pow 1000 (x10 rescale [Sir, 2026-11-15]), MP 100, the rest per GDD §3.2")
+		and s.value("mov_spd") == 10.0 and s.value("spell_mastery") == 0.0 and Stats.STATS.size() == 5 and not "atk_spd" in Stats.STATS, "five stats, no Atk Spd [S-02]; beginner stats: HP and Pow 1000 (x10 rescale [Sir, 2026-11-15]), MP 100, the rest per GDD §3.2")
 	check.call(not s.allocate("max_hp"), "allocate needs an unspent point")
-	s.unspent = 6
+	s.unspent = 5
 	for stat in Stats.STATS: s.allocate(stat)
 	check.call(near(s.value("max_hp"), 1050) and near(s.value("max_mp"), 105) and near(s.value("magic_pow"), 1050)
-		and near(s.value("mov_spd"), 10.25) and near(s.value("atk_spd"), 5.2) and near(s.value("spell_mastery"), 0.015), "one point per stat: +50 HP/Pow, +5 MP [Sir R3, x10 rescale], Tech Spec §1.1 for the rest")
+		and near(s.value("mov_spd"), 10.25) and near(s.value("spell_mastery"), 0.015), "one point per stat: +50 HP/Pow, +5 MP [Sir R3, x10 rescale], Tech Spec §1.1 for the rest")
 	check.call(s.unspent == 0, "allocation spends points")
 
 	var caps := Stats.new()
@@ -27,8 +27,7 @@ static func run(check: Callable, _c = null) -> void:
 	check.call(near(caps.value("mov_spd"), 22.0), "Mov Spd reaches its 22 m/s cap at 48 points")
 	caps.unspent = 1
 	check.call(not caps.allocate("mov_spd") and caps.unspent == 1, "no allocation past a hard cap")
-	caps.points["atk_spd"] = 100
-	check.call(near(caps.value("atk_spd"), 12.0), "Atk Spd hard cap 12")
+	check.call(not caps.allocate("atk_spd") and not caps.can_rise("atk_spd") and caps.unspent == 1, "Atk Spd takes no points and no chants: the stat is gone [S-02]")
 	caps.points["spell_mastery"] = 30
 	check.call(near(caps.value("spell_mastery"), 0.45), "30 points reach the 45% Mastery soft cap")
 	caps.points["spell_mastery"] = 31
@@ -41,15 +40,15 @@ static func run(check: Callable, _c = null) -> void:
 	m.add_modifier("probe", "spell_mastery", 1.0, 0.20, 100.0)
 	check.call(near(m.cooldown(15.0, true, 0.0), 12.0), "15 s cooldown at 20% Mastery is 12 s (Tech Spec §1.2)")
 	check.call(near(m.cooldown(20.0, false, 0.0), 20.0), "skills ignore Mastery")
-	check.call(near(m.attack_interval(), 0.2), "Atk Spd 5 = one basic attack every 0.2 s")
+	m.add_modifier("old_haste", "atk_spd", 2.0, 3.0, 100.0) # a stray Atk Spd buff (old data) changes nothing
+	check.call(near(m.attack_interval(), 0.2) and near(m.attack_interval(50.0), Stats.BASIC_INTERVAL), "a fixed 5/s: one basic attack every 0.2 s, whatever modifiers there are [S-02]")
 
-	# Cultivate buff (Page 2): Pow x1.10, Mastery +0.20, AtkSpd x1.15 for 10 s.
+	# Cultivate buff (Page 2): Pow x1.10, Mastery +0.20 for 10 s.
 	var b := Stats.new()
 	b.add_modifier("cultivate", "magic_pow", 1.10, 0.0, 10.0)
 	b.add_modifier("cultivate", "spell_mastery", 1.0, 0.20, 10.0)
-	b.add_modifier("cultivate", "atk_spd", 1.15, 0.0, 10.0)
-	check.call(near(b.value("magic_pow", 5.0), 1100.0) and near(b.value("spell_mastery", 5.0), 0.20) and near(b.value("atk_spd", 5.0), 5.75), "Cultivate buffs apply during the 10 s")
-	check.call(near(b.value("magic_pow", 10.0), 1000.0) and near(b.value("atk_spd", 10.5), 5.0), "Cultivate buffs end at 10 s")
+	check.call(near(b.value("magic_pow", 5.0), 1100.0) and near(b.value("spell_mastery", 5.0), 0.20), "Cultivate buffs apply during the 10 s")
+	check.call(near(b.value("magic_pow", 10.0), 1000.0) and near(b.value("spell_mastery", 10.5), 0.0), "Cultivate buffs end at 10 s")
 	b.add_modifier("cultivate", "magic_pow", 1.10, 0.0, 30.0)
 	check.call(near(b.value("magic_pow", 20.0), 1100.0), "re-casting refreshes, does not stack (still x1.10)")
 
@@ -76,7 +75,7 @@ static func run(check: Callable, _c = null) -> void:
 	var cp := Progression.new(cs)
 	var lvl := cp.level
 	check.call(cp.on_chant_success("magic_pow") and cs.points.magic_pow == 0 and cs.chant_points.magic_pow == 1 and near(cs.value("magic_pow"), 1050.0) and cp.level == lvl and cp.exp == 0 and cs.unspent == 0, "a tier-1 chant: Magic Pow +50, no EXP, no level, no stat point [Sir R9/R10]")
-	var base_gain := {"max_hp": 50.0, "max_mp": 5.0, "magic_pow": 50.0, "mov_spd": 0.4, "atk_spd": 0.25, "spell_mastery": 0.015}
+	var base_gain := {"max_hp": 50.0, "max_mp": 5.0, "magic_pow": 50.0, "mov_spd": 0.4, "spell_mastery": 0.015}
 	var gains_ok := true
 	for stat in Stats.STATS:
 		for tier in [1, 4]:
@@ -84,7 +83,7 @@ static func run(check: Callable, _c = null) -> void:
 			var before: float = g.value(stat)
 			g.grant_point(stat, tier)
 			if not near(g.value(stat) - before, base_gain[stat] * (1.0 if tier == 1 else 1.5)): gains_ok = false
-	check.call(gains_ok, "chant gains x tier: HP/Pow +50, MP +5, Mov Spd +0.4, Atk Spd +0.25, Mastery +1.5% at tier 1; x1.5 at tier 4 [R10]")
+	check.call(gains_ok, "chant gains x tier: HP/Pow +50, MP +5, Mov Spd +0.4, Mastery +1.5% at tier 1; x1.5 at tier 4 [R10]")
 	var tiers := Stats.new()
 	tiers.grant_point("max_hp", 2); tiers.grant_point("max_hp", 3)
 	check.call(near(tiers.value("max_hp"), 1000.0 + 50.0 * 1.15 + 50.0 * 1.3), "each chant keeps the gain of its own tier (x1.15 then x1.3)")
@@ -109,7 +108,9 @@ static func run(check: Callable, _c = null) -> void:
 	check.call(ticks.size() == 3 and near(ticks[0].amount, 2.0), "Burn ticks 2% of Magic Pow per second")
 	check.call(fx.apply("sprite_1", "Burn", 5.0, 3.0, "player", 500.0) == "refreshed" and near(fx.remaining("sprite_1", "Burn", 3.0), 5.0), "re-applying Burn refreshes to full duration")
 	var t2: Array = fx.tick(4.0)
-	check.call(t2.size() == 1 and near(t2[0].amount, 2.0), "refresh keeps potency (does not take the new Pow) and does not stack")
+	check.call(t2.size() == 1 and near(t2[0].amount, 10.0), "refresh keeps the stronger potency (the 500-Pow Burn wins) and does not stack [S-05]")
+	fx.apply("sprite_1", "Burn", 0.5, 4.0, "player", 50.0) # short: the timer stays as it was
+	check.call(near(fx.tick(5.0)[0].amount, 10.0), "a weaker Burn re-applied never lowers it")
 	fx.apply("sprite_1", "Slow", 2.0, 4.0)
 	check.call(fx.has("sprite_1", "Burn", 4.0) and fx.has("sprite_1", "Slow", 4.0), "different effects coexist")
 	fx.tick(6.5)

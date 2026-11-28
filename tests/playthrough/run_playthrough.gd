@@ -214,7 +214,9 @@ func fight(foe: CharacterBody3D) -> bool:
 			else: keys.erase(KEY_S)
 			keys[MOUSE_BUTTON_LEFT] = true
 			no_hit += 1
-			if c.pcombat.special_remaining(c.session.run.time) <= 0.0 and d > 4.0: keys[MOUSE_BUTTON_RIGHT] = true
+			# CIN's Burn: a tap (press one tick, release the next) when off cooldown; a held
+			# charge would stop the Scorches and halve the bot's speed for up to 5 s.
+			if c.pcombat.special_remaining(c.session.run.time) <= 0.0 and d > 4.0 and not keys.has(MOUSE_BUTTON_RIGHT) and c.espells.cin_charge_start == -INF: keys[MOUSE_BUTTON_RIGHT] = true
 			else: keys.erase(MOUSE_BUTTON_RIGHT)
 			# (no Cultivate mid-fight since 2026-11-20: it is page 2 of the held book,
 			# and turning to it would stop the basic attack for the turn)
@@ -353,7 +355,7 @@ func run() -> void:
 	s.input.key_source = func(k: int) -> bool: return keys.get(k, false)
 	s.input.mouse_source = func(b: int) -> bool: return keys.get(b, false)
 	# 0. A New game from the pause menu (two clicks), as a player starts from zero.
-	s.meta.unlock("quick_step") # a profile with something to wipe
+	s.meta.unlock("const_life_drain") # a profile with something to wipe
 	s.meta.set_rank("D")
 	var pm: CanvasLayer = c.pause_menu
 	s.handle_action("pause")
@@ -361,6 +363,8 @@ func run() -> void:
 	pm.buttons.new_game.pressed.emit()
 	await step()
 	check(s.meta.rank == "E" and s.meta.unlocked == s.meta.START_PAGES and not s.paused(), "New game (wipe progress): rank E, only the start pages, playing")
+	# The bot fights on page 1, CIN: Scorch held (every 0.5 s), the Burn tapped when ready [S-05].
+	check(String(c.pcombat.loadout.spell_1.id) == "scorch_and_burn" and String(c.pcombat.loadout.passive.id) == "main_function", "the run starts on the E-rank loadout: CIN on page 1, MAIN FUNCTION the passive")
 	c.banner.shown.connect(func(it) -> void: banners.append(it.kind))
 	p().health.died.connect(func(_pk) -> void:
 		deaths += 1
@@ -438,9 +442,15 @@ func run() -> void:
 	if not await fight_out("the 20-kill fight"): return finish()
 
 	# 4. An exit, a pathway, the next chunk; its first fight drops the second page.
+	# The exits are built one per frame after the blackout (map1_world exit_job, against the hitch): wait, bounded at 1 s.
+	var build_frames := 0
+	while c.map1.chunk.has("exit_job") and build_frames < 60:
+		await step()
+		build_frames += 1
 	var exits: Array = c.map1.pathways.filter(func(q): return q.get("exit", false))
+	log.append("exits built in %d frames" % build_frames)
 	if exits.is_empty():
-		check(false, "the 20-kill fight's cooldown opens an exit")
+		check(false, "the 20-kill fight's cooldown opens an exit within 1 s (%d frames, still building: %s)" % [build_frames, c.map1.chunk.has("exit_job")])
 		return finish()
 	if not await goto(World.path_point(exits[0].pts, 2.0), "to an exit"): return finish()
 	await step()
@@ -476,7 +486,8 @@ func run() -> void:
 		var res: String = gp.equip_selected(slot)
 		if res == "ok":
 			equipped += 1
-			if slot != "passive" and spell_slot == "": spell_slot = slot
+			var aims: bool = id in ["char_rune_amplification", "const_life_drain"] # these need an enemy in sight
+			if slot != "passive" and (spell_slot == "" or not aims): spell_slot = slot
 	check(equipped >= 1, "at rank D the found pages are equipped (%d of %d: %s)" % [equipped, found.size(), str(found)])
 
 	# 6. One Spell Chant: with no points left, [+] on Magic Pow starts it.
@@ -520,9 +531,11 @@ func run() -> void:
 		for i in 30: await step() # any cooldown from the equip settles
 		c.pcombat.mp = c.pcombat.max_mp()
 		c.pcombat.ready_at.erase(spell_slot)
+		var log0: int = c.espells.log.size()
 		await tap(MOUSE_BUTTON_LEFT)
 		for i in 6: await step()
-		check(int(c.pcombat.casts.get(sid, 0)) >= casts0 + 1, "its key turns the book to %s; LMB casts it" % sid)
+		var aimed_none: bool = c.espells.log.slice(log0).any(func(l): return l.id == sid and l.event == "refused" and l.get("why", "") == "no_target") # CHAR or CONST with nothing in sight
+		check(int(c.pcombat.casts.get(sid, 0)) >= casts0 + 1 or aimed_none, "its key turns the book to %s; LMB casts it (or, aimed, asks for a target)" % sid)
 	check(not p().health.dead and deaths == 0 and not out_of_time(), "the whole loop in one life, %.0f s of game time (lowest HP %.0f)" % [frames / 60.0, lowest_hp])
 	log.append("hunts %d, kills %d, level %d, frames %d, pages %s" % [hunts, s.progression.kills, s.progression.level, frames, str(found)])
 	release_all()
@@ -542,7 +555,7 @@ func run() -> void:
 	await step()
 	var learned: Array = s.meta.START_PAGES + found
 	var kept: bool = s.meta.rank == "D" and s.meta.unlocked.size() == learned.size() and learned.all(func(id): return id in s.meta.unlocked) and s.meta.chant_tier.is_empty() and found.all(func(id): return s.grimoire.is_found(id))
-	var lost: bool = s.progression.level == 1 and s.progression.kills == 0 and s.stats.unspent == 0 and c.pcombat.loadout.spell_4 == null and c.pcombat.loadout.passive == null and c.pcombat.loadout.spell_3 == null
+	var lost: bool = s.progression.level == 1 and s.progression.kills == 0 and s.stats.unspent == 0 and c.pcombat.START.keys().all(func(k): return c.pcombat.loadout[k] != null and String(c.pcombat.loadout[k].id) == c.pcombat.START[k]) # the loadout is back to the start five [S-05]
 	check(kept, "after death, kept: rank D, the start pages and the 2 found; the chant tiers are back to tier 1 (rank %s, %d unlocked, tiers %s)" % [s.meta.rank, s.meta.unlocked.size(), s.meta.chant_tier])
 	check(lost and lvl_dead > 1, "after death, lost: level %d -> 1, kills, stat points and the loadout [R5]" % lvl_dead)
 	check(not p().health.dead and p().global_position.distance_to(c.spawn.at) < 0.1 and c.map1.camp_loaded and c.rules.phase == "camp" and is_equal_approx(p().health.hp, p().health.max_hp) and is_equal_approx(c.pcombat.mp, c.pcombat.max_mp()), "respawned at the camp with full HP and MP")

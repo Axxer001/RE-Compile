@@ -4,16 +4,16 @@ extends RefCounted
 
 signal changed
 
-const STATS := ["max_hp", "max_mp", "magic_pow", "mov_spd", "atk_spd", "spell_mastery"]
+const STATS := ["max_hp", "max_mp", "magic_pow", "mov_spd", "spell_mastery"] # Atk Spd removed [Sir, 2026-11-28; S-02]
 # Player rescale [Sir, 2026-11-15; docs/plan-dark-forest-roster.md §1]: HP and Pow x10 (100 -> 1000), MP unchanged.
-const BASE := {"max_hp": 1000.0, "max_mp": 100.0, "magic_pow": 1000.0, "mov_spd": 10.0, "atk_spd": 5.0, "spell_mastery": 0.0}
+const BASE := {"max_hp": 1000.0, "max_mp": 100.0, "magic_pow": 1000.0, "mov_spd": 10.0, "spell_mastery": 0.0}
 # Max HP / Pow: +50 per point or chant (x10 with the rescale); Max MP +5 [Sir R3]; the rest per Tech Spec §1.1.
-const PER_POINT := {"max_hp": 50.0, "max_mp": 5.0, "magic_pow": 50.0, "mov_spd": 0.25, "atk_spd": 0.20, "spell_mastery": 0.015}
+const PER_POINT := {"max_hp": 50.0, "max_mp": 5.0, "magic_pow": 50.0, "mov_spd": 0.25, "spell_mastery": 0.015}
 # A successful Spell Chant adds CHANT_GAIN x TIER_MULT[the chant's tier], separate
 # from stat points [Sir R10, replaces the R9 table]; clamped at the hard caps.
-const CHANT_GAIN := {"max_hp": 50.0, "max_mp": 5.0, "magic_pow": 50.0, "mov_spd": 0.4, "atk_spd": 0.25, "spell_mastery": 0.015}
+const CHANT_GAIN := {"max_hp": 50.0, "max_mp": 5.0, "magic_pow": 50.0, "mov_spd": 0.4, "spell_mastery": 0.015}
 const TIER_MULT := {1: 1.0, 2: 1.15, 3: 1.3, 4: 1.5}
-const HARD_CAP := {"mov_spd": 22.0, "atk_spd": 12.0, "spell_mastery": 0.65}
+const HARD_CAP := {"mov_spd": 22.0, "spell_mastery": 0.65}
 const MASTERY_SOFT := 0.45     # past this, each point gives half (S3)
 const MASTERY_SOFT_RATE := 0.5
 
@@ -30,7 +30,7 @@ const BUFF_BLOCK_EXEMPT := ["addiction"]
 var buffs_refused := 0
 
 func _init() -> void:
-	for s in STATS:
+	for s in STATS: # an unknown stat (an old save's atk_spd) is never read
 		points[s] = 0
 		chant_points[s] = 0
 		chant_gain[s] = 0.0
@@ -128,9 +128,12 @@ func cooldown(base_s: float, mastery_applies: bool, now := 0.0) -> float:
 	if not mastery_applies: return base_s
 	return base_s * (1.0 - minf(value("spell_mastery", now), HARD_CAP.spell_mastery))
 
-# Seconds between basic attacks.
-func attack_interval(now := 0.0) -> float:
-	return 1.0 / maxf(0.01, value("atk_spd", now))
+# Seconds between basic attacks (and Heads or Tails coins): a fixed 5 per second.
+# The player's Atk Spd stat is removed [Sir, 2026-11-28; S-02]; nothing changes it.
+const BASIC_INTERVAL := 0.2
+
+func attack_interval(_now := 0.0) -> float:
+	return BASIC_INTERVAL
 
 func snapshot() -> Dictionary:
 	return {"points": points.duplicate(), "unspent": unspent}

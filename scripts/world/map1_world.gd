@@ -20,12 +20,29 @@ const HALF := 30.0
 const PATH_HALF := 3.0           # walkable half width of a pathway
 const WALL_OFF := 3.4            # invisible walls this far from the centreline
 const BAMBOO_OFF := 4.6          # region test: a point this close to the centreline is in the pathway
-const BAMBOO_STEP := 2.3
 # The layout pass [Sir, 2026-11-20; docs/plan-map1-layout-pass.md §1]: irregular
 # ranks of culms set into raised banks, lit inside, black behind; grass verges.
 const CULM_IN := 3.75            # the nearest stems (outside the 3.4 m walls)
-const CULM_OUT := 10.5
-const CULMS_PER_M := 20.0        # per side
+const CULM_OUT := 6.0            # real stalks only in the front band; image cards behind [Sir, 2026-11-27]
+const CULMS_PER_M := 8.0         # per side, across the front band (was 20 over 3.75-10.5 m)
+# Bamboo cards [Sir, 2026-11-27; Astra's brief RECompile-Astra-Bamboo-Impostors.md]: two layers of
+# image cards behind the real stalks, a dense grove in alpha-scissored tiles.
+const CARD_LAT := {"near": 7.5, "far": 10.5}    # their distance from a path's centreline
+const CARD_EDGE := {"near": 4.0, "far": 7.0}    # ... and out from a closed field's edge
+const CARD_CAMP := {"near": 8.5, "far": 12.0}   # ... and out from the camp's grove line (below)
+const CAMP_FLANK_OFF := 6.0                      # the grove line: this far outside the camp's box ...
+const CAMP_FLANK_WIDEN := Vector2(140.0, 215.0)  # ... bowing out gently between these z (a sharp bow drops the inside row: a gap) ...
+const CAMP_FLANK_X := Vector2(35.0, 113.0)       # ... to these x: its near cards (8.5 m out) clear the town (x 29..119) ...
+const CAMP_FLANK_STALKS_PAST := 10.0             # real stalks down the flanks to this far past the camp's south edge
+const CAMP_FLANK_END := 300.0                    # ... to the ridge behind it
+const CARD_W := 8.0              # one tile: 8 m wide ...
+const CARD_H := 24.0             # ... 24 m tall, its baseline on the ground (the bank)
+const CARD_SINK := 0.4           # the baseline sits this far into the ground (no light under it on a slope)
+const CARD_OVERLAP := 0.5        # each card reaches this far past its segment's ends (the joins stay shut at bends)
+const CARD_VARIANTS := 4
+const CARD_SCISSOR := 0.5
+const CARD_DIR := "res://assets/map1_bamboo/" # Astra's cards (HANDOFF.md): grove_0<1-4>_<near|far>.tres
+const CARD_FAR_SHIFT := 4.0      # the far row starts this far along, so its gaps show other stalks
 const BANK_H := 2.2              # the banks rise this much over 2.5-8 m from the centreline
 const BANK_R := Vector2(2.5, 8.0)
 const STRIP_X := [-16.0, -13.0, -9.0, -6.5, -4.6, -3.4, -2.0, 0.0, 2.0, 3.4, 4.6, 6.5, 9.0, 13.0, 16.0] # floor cross-section
@@ -40,10 +57,13 @@ const CAMPFIRE := Vector3(75, 0, 129)
 const SPAWN := {"at": Vector3(75, 0, 134), "yaw": 0.0}  # the camp, facing north (the forest)
 const CAMP_BOX := [Vector2(61, 115), Vector2(92, 146)]   # walled camp floor (x/z min, max)
 const CAMP_MOUTH := Vector3(75, 0, 115)                 # Pathway #0 starts here
-const CAMP_FOG_END := 260.0      # the camp: the town and the valley in view
-const CAMP_FOG_BLEND_M := 12.0
-const HEDGE_HALF := 10.0         # an exit's bamboo line during the cooldown: this far either side of the mouth
+const CAMP_FOG_END := 260.0      # the camp: the town and the valley in view [Sir, 2026-11-27: the town is seen from the camp]
+const CAMP_FOG_BLEND_M := 12.0   # ... closing to VIS.camp (30 m) over Pathway #0's first metres, then the pathway's ramp to 20 m
+const EDGE_FRONT := 2.6          # a closed field's real stalks: this deep past its edge; cards behind
 const EDGE_DEPTH := 8.0          # a closed field's treeline (and the ground under it) reaches this far beyond its edge
+const CURTAIN_SIZE := Vector2(BAMBOO_OFF * 2.0 + 4.0, WALL_H + 2.0) # a seal's fog curtain, 13.2 x 10 m [M-03, A-02]
+const CURTAIN_AHEAD := 1.8       # in front of the seal's wall (the wall inside the fog; the thicket past the shader's 2.5 m soft contact)
+const CURTAIN_TWEEN_S := 1.2     # its cover 0 -> 1 (fog_curtain.gdshader)
 const UNLOAD_M := 22.0           # into a pathway this far (past the 20 m visibility): the area behind unloads [plan-map1-visibility]
 const SAME_EDGE_OFFSET := 18.0   # two exits on one edge sit this far either side of its middle, bending apart
 const EDGES := [Vector2i(0, -1), Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, 0)] # N E S W: a field's edges, outward
@@ -57,10 +77,7 @@ const FIELD_STEP := 2.0          # the surface grid (mesh, collider and height_a
 const GRASS_CELL := 10.0         # grass drawn per cell (shared by the 9 tiles)
 const FIELD_GRASS := 5.0         # cards per m²: no bare ground from eye height
 const BLEND_M := 10.0            # a pathway's floor blends into the field over its last (or first) metres
-const ROCK_GROUPS := 7
 const TOWN_AT := Vector3(75, -7, 240)  # the town's anchor, ~106 m from the spawn [layout pass §2]
-const KENNEY := "res://assets/kenney_fantasy_town/"  # Kenney Fantasy Town Kit 2.0 (CC0), the pieces used
-const TOWN_CELL := 4.4           # a kit cell (1 m) drawn this big
 const TOWN_TINT := Color(0.82, 0.78, 0.9) # the night palette over the kit's colour map
 
 var rng := RandomNumberGenerator.new()
@@ -69,17 +86,33 @@ var ground_mat: Material
 var camp: Node3D
 var town: Node3D
 var camp_loaded := false
-var pathways: Array = []         # {node, pts, length, index, sealed, seal_t, curtain, from}
+var pathways: Array = []         # {node, pts, length, index, sealed, seal_t, from}
 var chunk := {}                  # the combat chunk: {centre, base_y, layout, tiles, tile, wrap, entry, border, edge_solids, index}
 var next_chunk := {}             # built when a pathway is committed, entered at its end
 var old_chunk := {}              # being left: unloads when the pathway behind seals
-var curtain_mat: ShaderMaterial
 var vis_now := 30.0             # the player's visibility this frame (main sets it): the camp's sky and lights follow
 var grass_reach := 25.0         # how far the field's grass draws now (set_grass_reach)
 const PEACE_GRASS := {"low": 25.0, "medium": 32.0, "high": 40.0} # a closed field's grass reach per preset [plan-map1-visibility]
 var chunks_built := 0
 var log_lines: Array = []
 var fog: Node3D                  # Map1Fog: banks, sheets, breathing visibility
+
+# ---- diagnostics [2026-11-25] -------------------------------------------------------
+# Per-stage build cost, off unless a harness turns it on (tests/render/map1_transitions.gd).
+# Nothing here changes behaviour: mark() returns at once when prof_on is false.
+static var prof := {}            # stage -> [total usec, calls]
+static var prof_on := false
+static func mark(stage: String, started_us: int) -> void:
+	if not prof_on: return
+	var row: Array = prof.get(stage, [0, 0])
+	row[0] = int(row[0]) + (Time.get_ticks_usec() - started_us)
+	row[1] = int(row[1]) + 1
+	prof[stage] = row
+	prof_log.append([Engine.get_process_frames(), stage, Time.get_ticks_usec() - started_us]) # which frame paid for it (M-07)
+static var prof_log: Array = []   # [process frame, stage, usec], while prof_on
+static func prof_reset() -> void:
+	prof.clear()
+	prof_log.clear()
 
 # ---- build ---------------------------------------------------------------------------
 
@@ -88,9 +121,6 @@ var fog: Node3D                  # Map1Fog: banks, sheets, breathing visibility
 func build(parent: Node3D) -> Dictionary:
 	name = "DarkForest"
 	parent.add_child(self)
-	curtain_mat = ShaderMaterial.new()
-	curtain_mat.shader = preload("res://assets/shaders/map1/seal_mist.gdshader")
-	curtain_mat.set_shader_parameter("noise_tex", preload("res://assets/BinbunSky/textures/clouds/clouds_01.tres"))
 	ground_mat = _ground_material()
 	var moon := DirectionalLight3D.new()
 	moon.name = "Moon"
@@ -128,6 +158,8 @@ static func _ground_material() -> Material:
 ## A new run (or the first): the camp, Pathway #0 and the first combat chunk,
 ## everything else gone. Same seed, same corridor.
 func reset(seed_in: int) -> void:
+	streaming = false # a load: everything built at once [M-07]
+	_jobs.clear()
 	seed_value = seed_in
 	rng.seed = seed_in ^ 0x6d61
 	for n in [camp, town]:
@@ -197,15 +229,45 @@ func _build_camp(path_points: Array) -> void:
 	# The forest edge [layout pass §2]: ranks of bamboo behind the north wall (the
 	# entrance, its own sightline); grassy shoulders on the other sides; no trees.
 	var stems := []
-	for k in 1250:
+	for k in 830: # two rows of real stalks [Sir, 2026-11-27]; the third is the cards behind
+
 		var x := rng.randf_range(lo.x - 16.0, hi.x + 16.0)
 		if absf(x - CAMP_MOUTH.x) < PATH_HALF + 0.6: continue
-		var row: int = k % 3
-		var back: float = [1.2, 5.8, 12.0][row] + rng.randf_range(-0.75, 0.75) + sin(x * 0.28 + row) * 0.65
+		var row: int = k % 2
+		var back: float = [1.2, 5.8][row] + rng.randf_range(-0.75, 0.75) + sin(x * 0.28 + row) * 0.65
 		var z := lo.y - back + (maxf(lo.x - x, x - hi.x) * 0.8 if (x < lo.x or x > hi.x) else 0.0) # round the corners onto the shoulders
 		if float(path_project(path_points, Vector3(x, 0, z)).gap) < CULM_IN: continue
 		stems.append([Vector3(x, valley_y(x, z), z), clampf(back / 12.0, 0.0, 1.0)])
+	var frng := RandomNumberGenerator.new() # its own: the world's draws after this stay as they were
+	frng.seed = seed_value * 131 + 7
+	for k in 360: # the same two rows down both flanks [M-02]: the lit wall wraps the camp, the cards carry on behind
+		var east := k % 2 == 0
+		var row2: int = (k / 2) % 2
+		var fz := frng.randf_range(lo.y + 2.0, hi.y + CAMP_FLANK_STALKS_PAST)
+		var back2: float = [1.2, 5.8][row2] + frng.randf_range(-0.75, 0.75) + sin(fz * 0.28 + row2) * 0.65
+		var fx: float = hi.x + back2 if east else lo.x - back2
+		stems.append([Vector3(fx, valley_y(fx, fz), fz), clampf(back2 / 12.0, 0.0, 1.0)])
 	_culms(camp, stems, "CampBamboo")
+	# The grove wraps the camp [M-02, 2026-11-27]: up the west flank, along the forest edge, down
+	# the east flank, and on down the valley round the town to its ridge (no wall end in the 260 m view).
+	var edge_line := []
+	var flank := func(z: float, west: bool) -> Vector3:
+		var k := smoothstep(CAMP_FLANK_WIDEN.x, CAMP_FLANK_WIDEN.y, z)
+		return Vector3(lerpf(lo.x - CAMP_FLANK_OFF, CAMP_FLANK_X.x, k) if west else lerpf(hi.x + CAMP_FLANK_OFF, CAMP_FLANK_X.y, k), 0, z)
+	var z := CAMP_FLANK_END
+	while z > lo.y:
+		edge_line.append(flank.call(z, true))
+		z -= 10.0
+	edge_line.append(flank.call(lo.y, true))
+	edge_line.append(flank.call(lo.y, false))
+	z = lo.y + 10.0
+	while z <= CAMP_FLANK_END:
+		edge_line.append(flank.call(z, false))
+		z += 10.0
+	var camp_h := func(q: Vector3, _along: float, _lat: float) -> float: return valley_y(q.x, q.z)
+	var off_path := func(q: Vector3) -> bool: return float(path_project(path_points, q).gap) > FLOOR_HALF
+	for set in CARD_CAMP:
+		_card_row(camp, edge_line, -1.0, float(CARD_CAMP[set]), set, camp_h, off_path, 9000 + (1 if set == "far" else 0)) # -1: the line's left, always outward (west, north, east)
 	var tufts := []
 	for k in int(size.x * size.y * 2.2):
 		var q := Vector3(rng.randf_range(lo.x, hi.x), 0.0, rng.randf_range(lo.y, hi.y))
@@ -309,28 +371,16 @@ func _build_town() -> void:
 		q2.y = valley_y(q2.x, q2.z)
 		tufts.append(q2)
 	_grass(town, tufts, "ValleyGrass")
-	# The town: Kenney Fantasy Town Kit houses, tinted to the night, lit windows.
-	var trng := RandomNumberGenerator.new()
-	trng.seed = 0x70776e # the same town every run
-	var placed := []
-	var tries := 0
-	while placed.size() < 22 and tries < 400:
-		tries += 1
-		var at := TOWN_AT + Vector3(trng.randf_range(-40, 40), 0, trng.randf_range(-10, 30))
-		if absf(at.x - valley_trail(at.z)) < 4.0: continue
-		var ok := true
-		for o in placed: if Vector2(o.x - at.x, o.z - at.z).length() < 14.0: ok = false
-		if not ok: continue
-		placed.append(at)
-		var w := trng.randi_range(2, 3)
-		var d := trng.randi_range(2, 3)
-		var floors := trng.randi_range(1, 2)
-		at.y = valley_y(at.x, at.z) - 0.4
-		_house(town, at, trng.randf_range(-0.35, 0.35), w, d, floors, trng)
-	# The keep above the roofline, and a final ridge.
-	var keep_at := Vector3(TOWN_AT.x + 4.0, 0, TOWN_AT.z + 34.0)
-	keep_at.y = valley_y(keep_at.x, keep_at.z)
-	_keep(town, keep_at)
+	# The town: Astra's A-04 scene (Quaternius Medieval Village, CC0), its root at TOWN_AT,
+	# unit scale, no rotation; heights baked to that anchor (assets/map1_town/HANDOFF.md).
+	var houses: Node3D = preload("res://assets/map1_town/town.tscn").instantiate()
+	houses.name = "TownScene"
+	houses.position = TOWN_AT
+	town.add_child(houses)
+	town_panes = (houses.get_node("Windows/Panes") as MeshInstance3D).material_override
+	town_lamps = []
+	for lamp in ["Gate", "Market", "WestLane"]: town_lamps.append(houses.get_node("Lamps/" + lamp))
+	_town_lights(smoothstep(30.0, CAMP_FOG_END, vis_now))
 	var ridge_m := StandardMaterial3D.new()
 	ridge_m.albedo_color = Color(0.13, 0.16, 0.2)
 	ridge_m.roughness = 1.0
@@ -363,101 +413,17 @@ func _build_town() -> void:
 	skyline.position = CAMPFIRE
 	skyline.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	town.add_child(skyline)
-	var glow := OmniLight3D.new()
-	glow.name = "TownGlow"
-	glow.position = TOWN_AT + Vector3(0, 8, 6)
-	glow.light_color = Color(1.0, 0.6, 0.3)
-	glow.light_energy = 4.0
-	glow.omni_range = 70.0
-	town.add_child(glow)
 
-## A kit piece (cached scene), tinted to the night; windows get an emissive pane.
-static var _kit_scenes := {}
-static var _kit_tinted := {}
-static var _window_mat: StandardMaterial3D
-func _piece(parent: Node3D, name: String, xf: Transform3D) -> Node3D:
-	if not _kit_scenes.has(name):
-		_kit_scenes[name] = load(KENNEY + name + ".glb") if ResourceLoader.exists(KENNEY + name + ".glb") else null
-	var ps: PackedScene = _kit_scenes[name]
-	if ps == null: return null
-	var n: Node3D = ps.instantiate()
-	n.transform = xf
-	for mi in n.find_children("*", "MeshInstance3D", true, false):
-		var g := mi as MeshInstance3D
-		g.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		for si in g.mesh.get_surface_count():
-			var src := g.mesh.surface_get_material(si) as BaseMaterial3D
-			if src == null: continue
-			if not _kit_tinted.has(src):
-				var t: BaseMaterial3D = src.duplicate()
-				t.albedo_color = src.albedo_color * TOWN_TINT
-				t.roughness = 1.0
-				t.metallic = 0.0
-				_kit_tinted[src] = t
-			g.set_surface_override_material(si, _kit_tinted[src])
-	parent.add_child(n)
-	if name.contains("window"):
-		if _window_mat == null:
-			_window_mat = StandardMaterial3D.new()
-			_window_mat.albedo_color = Color(1.0, 0.74, 0.42)
-			_window_mat.emission_enabled = true
-			_window_mat.emission = Color(1.0, 0.62, 0.28)
-			_window_mat.emission_energy_multiplier = 3.2
-		var pane := MeshInstance3D.new()
-		var qm := QuadMesh.new()
-		qm.size = Vector2(0.34, 0.34)
-		pane.mesh = qm
-		pane.material_override = _window_mat
-		pane.transform = Transform3D(Basis(Vector3.UP, PI * 0.5), Vector3(0.53, 0.55, 0.0)) # on the panel's outer (+x) face
-		n.add_child(pane)
-	return n
-
-## A house of w x d kit cells and 1-2 floors: wall panels on every outer face
-## (doors and lit windows among them), gable roofs on top.
-func _house(parent: Node3D, at: Vector3, yaw: float, w: int, d: int, floors: int, r: RandomNumberGenerator) -> void:
-	var h := Node3D.new()
-	h.name = "house_%d" % parent.get_child_count()
-	h.position = at
-	h.rotation.y = yaw
-	h.scale = Vector3.ONE * TOWN_CELL
-	parent.add_child(h)
-	var wood := r.randf() < 0.4
-	for f in floors:
-		for cx in w:
-			for cz in d:
-				var c := Vector3(cx - (w - 1) * 0.5, f, cz - (d - 1) * 0.5)
-				var faces := []
-				if cx == w - 1: faces.append(0.0)        # +x
-				if cz == 0: faces.append(PI * 0.5)       # -z (toward the camp)
-				if cx == 0: faces.append(PI)             # -x
-				if cz == d - 1: faces.append(-PI * 0.5)  # +z
-				for yaw_f in faces:
-					var roll := r.randf()
-					var kind := "wall-wood" if wood else "wall"
-					if roll < 0.45: kind = "wall-wood-window-glass" if wood else "wall-window-glass"
-					elif roll < 0.6: kind = "wall-window-shutters"
-					if f == 0 and yaw_f == PI * 0.5 and cx == 0: kind = "wall-door"
-					_piece(h, kind, Transform3D(Basis(Vector3.UP, yaw_f), c))
-	for cx in w:
-		for cz in d:
-			_piece(h, "roof-gable" if d > 1 else "roof", Transform3D(Basis(Vector3.UP, PI * 0.5 if w >= d else 0.0), Vector3(cx - (w - 1) * 0.5, floors, cz - (d - 1) * 0.5)))
-	if r.randf() < 0.5: _piece(h, "chimney", Transform3D(Basis.IDENTITY, Vector3((w - 1) * 0.5, floors + 0.4, 0)))
-
-## The keep: three stone towers with pointed roofs, walls between, above the roofline.
-func _keep(parent: Node3D, at: Vector3) -> void:
-	var k := Node3D.new()
-	k.name = "Keep"
-	k.position = at
-	k.scale = Vector3.ONE * TOWN_CELL
-	parent.add_child(k)
-	for t in [-2, 0, 2]:
-		var height := 9 if t == 0 else 7
-		for y in height: _piece(k, "pillar-stone", Transform3D(Basis.IDENTITY, Vector3(t, y, 0)))
-		_piece(k, "roof-high-point", Transform3D(Basis.IDENTITY, Vector3(t, height, 0)))
-		if t != 0:
-			for y in 3:
-				_piece(k, "wall-block", Transform3D(Basis.IDENTITY, Vector3(t * 0.5, y, 0)))
-		_piece(k, "wall-window-glass", Transform3D(Basis(Vector3.UP, PI * 0.5), Vector3(t, height - 2, 0)))
+const TOWN_LAMP_ENERGY := 0.85   # each lamp at full (HANDOFF.md)
+var town_panes: ShaderMaterial   # the town's lit windows (town_windows.gdshader, `glow` 0..1)
+var town_lamps: Array = []       # its three OmniLight3D lamps
+## The town's windows and lamps at `v` (0 dark .. 1 lit): they fade with the camp's fog.
+func _town_lights(v: float) -> void:
+	if town_panes: town_panes.set_shader_parameter("glow", v)
+	for lamp: OmniLight3D in town_lamps:
+		if not is_instance_valid(lamp): continue
+		lamp.light_energy = TOWN_LAMP_ENERGY * v
+		lamp.visible = v > 0.001
 
 ## Earth.png (the layout pack's original 128 px ground detail) as a night soil.
 static var _earth: StandardMaterial3D
@@ -550,6 +516,7 @@ static func bank(lateral: float) -> float:
 	return smoothstep(BANK_R.x, BANK_R.y, a) * BANK_H - maxf(0.0, a - FLOOR_HALF) / 3.0 * FALL_OFF
 
 func _build_pathway(start: Vector3, length: float, index: int, from: String, start_field := {}, end_layout := {}, dir := Vector2i(0, -1), lean := 0) -> Dictionary:
+	var _prof_t := Time.get_ticks_usec()
 	var pts := pathway_points(rng, start, length, dir, lean)
 	var end_field := {}
 	if not end_layout.is_empty():
@@ -617,51 +584,202 @@ func _build_pathway(start: Vector3, length: float, index: int, from: String, sta
 	cs.shape = shape
 	body.add_child(cs)
 	node.add_child(body)
-	# Walls along both sides; bamboo ranks and grass verges set into the banks.
-	var stems := []
-	var tufts := []
+	# Walls along both sides, now (the lane's collision); the dressing (bamboo ranks, grass
+	# verges, cards) as jobs: at once at load, spread over frames at run time [M-07].
 	for i in range(1, pts.size()):
-		var a: Vector3 = pts[i - 1]
-		var b: Vector3 = pts[i]
-		var flat := Vector3(b.x - a.x, 0, b.z - a.z)
-		var d := flat.normalized()
-		var n := Vector3(-d.z, 0, d.x)
-		var seg_len := flat.length()
+		var n := Vector3(-(pts[i].z - pts[i - 1].z), 0, pts[i].x - pts[i - 1].x).normalized()
 		for s in [-1.0, 1.0]:
-			var off: Vector3 = n * WALL_OFF * float(s)
-			_wall(node, a + off, b + off, solids, "wall_%d_%d" % [i, int(s)])
-			for k in int(seg_len * CULMS_PER_M): # the stands overlap at the joints (a little past each end)
-				var t := rng.randf_range(-1.5, seg_len + 1.5)
-				var lat := rng.randf_range(CULM_IN, CULM_OUT)
-				var base: Vector3 = a.lerp(b, clampf(t / maxf(seg_len, 0.01), 0.0, 1.0)) + d * (t - clampf(t, 0.0, seg_len)) + n * lat * float(s)
-				base.y += bank(lat)
-				var ab := path_project(pts, base)
-				if float(ab.gap) < CULM_IN - 0.05: continue # a bend's overlap reaching into the next segment's lane
-				base.y = _blend_field(base, float(ab.along), plen, start_field, end_field)
-				stems.append([base, (lat - CULM_IN) / (CULM_OUT - CULM_IN)])
-			for k in int(seg_len * (BANK_R.y + 1.0 - 2.2) * VERGE_DENSITY):
-				var t2 := rng.randf() * seg_len
-				var lat2 := rng.randf_range(2.2, BANK_R.y + 1.0)
-				var q: Vector3 = a.lerp(b, t2 / maxf(seg_len, 0.01)) + n * lat2 * float(s)
-				q.y += bank(lat2)
-				q.y = _blend_field(q, float(path_project(pts, q).along), plen, start_field, end_field)
-				tufts.append(q)
-		for k in int(seg_len * 4.4 * VERGE_DENSITY * LANE_TUFTS):
-			var q2: Vector3 = a.lerp(b, rng.randf()) + n * rng.randf_range(-2.2, 2.2)
-			q2.y = _blend_field(q2, float(path_project(pts, q2).along), plen, start_field, end_field)
-			tufts.append(q2)
+			_wall(node, pts[i - 1] + n * WALL_OFF * float(s), pts[i] + n * WALL_OFF * float(s), solids, "wall_%d_%d" % [i, int(s)])
+	var drng := RandomNumberGenerator.new() # the dressing's own draws: the world's stay in order however it is spread
+	drng.seed = seed_value * 7919 + index * 131 + 17
+	var dress := {"stems": [], "tufts": [], "culms": 0, "grid": {}}
+	_job(func(): dress.grid = _tri_grid(faces))
+	for i in range(1, pts.size()):
+		_job(func(): if is_instance_valid(node): _dress_segment(pts, i, faces, dress, drng, plen, start_field, end_field))
 		if i == 2 and from == "chunk":
-			_culms(mouth_visual, stems, "Bamboo")
-			_grass(mouth_visual, tufts, "Verge")
-			stems = []
-			tufts = []
-	_culms(node, stems, "Bamboo")
-	_grass(node, tufts, "Verge")
-	var pw := {"node": node, "pts": pts, "length": plen, "index": index, "sealed": false, "seal_t": -1.0, "curtain": null, "from": from, "solids": solids, "entered": false,
+			_job(func():
+				if not is_instance_valid(mouth_visual): return
+				_culms(mouth_visual, dress.stems, "Bamboo", drng)
+				_grass(mouth_visual, dress.tufts, "Verge", drng)
+				dress.culms += dress.stems.size()
+				dress.stems = []
+				dress.tufts = [])
+	_job(func():
+		if not is_instance_valid(node): return
+		_culms(node, dress.stems, "Bamboo", drng)
+		_grass(node, dress.tufts, "Verge", drng)
+		dress.culms += dress.stems.size())
+	var path_h := func(q: Vector3, along: float, lat: float) -> float:
+		return _blend_field(q + Vector3(0, bank(lat), 0), along, plen, start_field, end_field)
+	var off_fields := func(q: Vector3) -> bool: return not _in_loaded_field(q)
+	for side in [-1.0, 1.0]:
+		for set in CARD_LAT:
+			_job(func(): if is_instance_valid(node): _card_row(node, pts, side, float(CARD_LAT[set]), set, path_h, off_fields, index * 7 + (1 if side > 0 else 0) + (10 if set == "far" else 0)))
+	var pw := {"node": node, "pts": pts, "length": plen, "index": index, "sealed": false, "seal_t": -1.0, "from": from, "solids": solids, "entered": false,
 		"start_field": start_field, "end_field": end_field, "dir": dir}
+	var bounds := Rect2(Vector2(pts[0].x, pts[0].z), Vector2.ZERO)
+	for pt in pts:
+		bounds = bounds.expand(Vector2(pt.x, pt.z))
+	pw.sample_bounds = bounds.grow(BAMBOO_OFF + 2.51)
 	pathways.append(pw)
-	log_lines.append("pathway %d: %.0f m, %d pieces, %d culms" % [index, pw.length, pts.size() - 1, stems.size()])
+	log_lines.append("pathway %d: %.0f m, %d pieces" % [index, pw.length, pts.size() - 1])
+	mark("build_pathway", _prof_t)
 	return pw
+
+## A row of bamboo cards beside `line` (its points, any direction): on `side` (+1 the line's
+## right, heading along it), `lat` m out, in CARD_W segments that follow its bends, each
+## a random variant. `height(q, along, lat)` is the ground there; `keep(q)` false skips a
+## spot (a field, another path's floor). A segment that comes within lat - 1.5 m of the
+## line (the inside of a bend) is halved, then dropped: no card ever stands nearer the
+## lane than its row. One MultiMesh per (set, variant).
+func _card_row(parent: Node3D, line: Array, side: float, lat: float, set: String, height: Callable, keep: Callable, seed_in: int) -> void:
+	var r := RandomNumberGenerator.new() # its own: the world's draws stay as they were
+	r.seed = seed_value * 977 + seed_in
+	var plen := path_length(line)
+	var spans: Array = []
+	var a := 0.0
+	if set == "far" and plen > CARD_FAR_SHIFT + 1.0:
+		spans.append(Vector2(0.0, CARD_FAR_SHIFT))
+		a = CARD_FAR_SHIFT
+	while a < plen - 0.05:
+		spans.append(Vector2(a, minf(a + CARD_W, plen)))
+		a += CARD_W
+	var xforms := {}
+	var segs := PackedVector3Array()
+	var recent: Array = [] # the last three variants: the next is none of them (HANDOFF.md)
+	while not spans.is_empty():
+		var sp: Vector2 = spans.pop_front()
+		var p0 := _card_foot(line, sp.x, side, lat)
+		var p1 := _card_foot(line, sp.y, side, lat)
+		var ok := true
+		for k in 5:
+			var q := p0.lerp(p1, k / 4.0)
+			if float(path_project(line, q).gap) < lat - 1.5 or not keep.call(q): ok = false
+		if not ok:
+			if sp.y - sp.x > CARD_W * 0.3: # halve it once or twice; else leave the gap to the stalks and the fog
+				spans.push_front(Vector2((sp.x + sp.y) * 0.5, sp.y))
+				spans.push_front(Vector2(sp.x, (sp.x + sp.y) * 0.5))
+			continue
+		var run := Vector3(p1.x - p0.x, 0, p1.z - p0.z)
+		var w := run.length()
+		if w < 0.5: continue
+		var x_axis := run / w * (-1.0 if side > 0.0 else 1.0) # the quad's front (+Z = x cross up) toward the line
+		var y0 := INF # the lowest ground under it (5 samples): no light under a card where the ground dips mid-span
+		for k in 5: y0 = minf(y0, height.call(p0.lerp(p1, k / 4.0), lerpf(sp.x, sp.y, k / 4.0), lat))
+		y0 -= CARD_SINK
+		var mid := (p0 + p1) * 0.5
+		var basis := Basis(x_axis * (w + CARD_OVERLAP * 2.0), Vector3.UP * CARD_H, x_axis.cross(Vector3.UP))
+		var pick: Array = range(CARD_VARIANTS).filter(func(v): return not v in recent)
+		var variant: int = pick[r.randi() % pick.size()]
+		recent.append(variant)
+		if recent.size() > 3: recent.pop_front()
+		var key := "%s_%d" % [set, variant]
+		if not xforms.has(key): xforms[key] = []
+		xforms[key].append(Transform3D(basis, Vector3(mid.x, y0 + CARD_H * 0.5, mid.z) - parent.global_position))
+		segs.append(Vector3(p0.x, y0, p0.z))
+		segs.append(Vector3(p1.x, y0, p1.z))
+	for key in xforms:
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = _card_quad()
+		mm.instance_count = xforms[key].size()
+		for i in mm.instance_count: mm.set_instance_transform(i, xforms[key][i])
+		var mi := MultiMeshInstance3D.new()
+		mi.name = "Cards_" + key
+		mi.multimesh = mm
+		mi.material_override = _card_material(key)
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		parent.add_child(mi)
+	if not segs.is_empty():
+		var holder := parent.get_node_or_null("CardRows")
+		if holder == null:
+			holder = Node3D.new()
+			holder.name = "CardRows"
+			parent.add_child(holder)
+		var all: PackedVector3Array = holder.get_meta("segments", PackedVector3Array()) # world-space pairs (tests read them headless)
+		all.append_array(segs)
+		holder.set_meta("segments", all)
+
+## A card row's foot `along` the line: out to `side` by `lat`, square to the line's
+## direction over TURN_SPREAD_M either side (so a bend's cards turn with the floor).
+static func _card_foot(line: Array, along: float, side: float, lat: float) -> Vector3:
+	var plen := path_length(line)
+	var c0 := path_point(line, along)
+	var pa := path_point(line, maxf(along - TURN_SPREAD_M, 0.0))
+	var pb := path_point(line, minf(along + TURN_SPREAD_M, plen))
+	var d := Vector3(pb.x - pa.x, 0, pb.z - pa.z).normalized()
+	return c0 + Vector3(-d.z, 0, d.x) * lat * side
+
+## Inside any loaded closed field's own tile (cards never stand on a field).
+func _in_loaded_field(q: Vector3) -> bool:
+	for c in [chunk, next_chunk, old_chunk]:
+		if c.is_empty() or c.get("wrap", false): continue
+		var tc: Vector3 = c.centre + Vector3(c.tile.x * CHUNK, 0, c.tile.y * CHUNK)
+		if absf(q.x - tc.x) < HALF and absf(q.z - tc.z) < HALF: return true
+	return false
+
+static var _card_mesh: QuadMesh
+static func _card_quad() -> QuadMesh:
+	if _card_mesh == null:
+		_card_mesh = QuadMesh.new()
+		_card_mesh.size = Vector2.ONE
+	return _card_mesh
+
+## A card's material: Astra's tile if imported, else a generated stand-in. Alpha scissor,
+## a normal map, lit and fogged, both faces, no shadows (set on the instance).
+static var _card_mats := {}
+static func _card_material(key: String) -> StandardMaterial3D:
+	if _card_mats.has(key): return _card_mats[key]
+	var parts := key.split("_") # <set>_<variant>
+	var path := CARD_DIR + "grove_%02d_%s.tres" % [int(parts[1]) + 1, parts[0]]
+	var m: StandardMaterial3D
+	if ResourceLoader.exists(path):
+		m = (load(path) as StandardMaterial3D).duplicate()
+	else:
+		m = StandardMaterial3D.new()
+		var gen: Array = _card_stand_in(key)
+		m.albedo_texture = gen[0]
+		m.normal_enabled = true
+		m.normal_texture = gen[1]
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+	m.alpha_scissor_threshold = CARD_SCISSOR
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST_WITH_MIPMAPS # crisp texels (the low-poly retro anchor, docs/decisions.md); mipmaps keep the distance from shimmering
+	m.roughness = 1.0
+	_card_mats[key] = m
+	return m
+
+## The stand-in until Astra's cards arrive: stalks with nodes on clear ground, hard alpha,
+## a rounded normal across each stalk; the far set darker, toward the fog. 256 x 768 (8 x 24 m).
+static func _card_stand_in(key: String) -> Array:
+	var far := key.begins_with("far")
+	var r := RandomNumberGenerator.new()
+	r.seed = hash(key)
+	var w := 256
+	var h := 768
+	var img := Image.create(w, h, false, Image.FORMAT_RGBA8)
+	var nimg := Image.create(w, h, false, Image.FORMAT_RGB8)
+	img.fill(Color(0, 0, 0, 0))
+	nimg.fill(Color(0.5, 0.5, 1.0))
+	var fog := Color("1a1f1c")
+	for k in 26:
+		var cx := r.randf_range(0.0, float(w))
+		var half_w := r.randf_range(2.5, 6.5)
+		var tone := r.randf_range(0.6, 1.0) * (0.55 if far else 1.0)
+		var base := Color(0.07, 0.11, 0.095).lerp(fog, 0.55 if far else 0.15) * tone
+		var node_gap := r.randf_range(38.0, 64.0)
+		for y in h:
+			for x in range(int(cx - half_w), int(cx + half_w) + 1):
+				var xx := posmod(x, w) # tiles across the card's edges
+				var u := (float(x) - cx) / half_w
+				var ring := 1.25 if fposmod(float(y), node_gap) < 2.0 else 1.0
+				var col := base * (0.75 + 0.25 * (1.0 - u * u)) * ring
+				col.a = 1.0
+				img.set_pixel(xx, y, col)
+				nimg.set_pixel(xx, y, Color(0.5 + 0.45 * u, 0.5, sqrt(maxf(0.0, 1.0 - 0.2 * u * u)) * 0.5 + 0.5))
+	img.generate_mipmaps()
+	nimg.generate_mipmaps()
+	return [ImageTexture.create_from_image(img), ImageTexture.create_from_image(nimg)]
 
 ## A floor quad standing steeper than MAX_FLOOR_TILT_DEG (or turned over): only where the
 ## wide floor overlaps itself on the inside of a bend. Drawn, it is a slab of ground.
@@ -674,6 +792,108 @@ static func _folded(quad: Array) -> bool:
 		if -n.normalized().y < lim: return true # facing up is -y for Godot's clockwise front faces
 	return false
 
+## One centreline segment's dressing (pathway `pts`, segment i): bamboo stems in the front
+## band and grass tufts on the banks and lane, onto `dress` [M-07: one job per segment].
+func _dress_segment(pts: Array, i: int, faces: PackedVector3Array, dress: Dictionary, r: RandomNumberGenerator, plen: float, start_field: Dictionary, end_field: Dictionary) -> void:
+	var a: Vector3 = pts[i - 1]
+	var b: Vector3 = pts[i]
+	var flat := Vector3(b.x - a.x, 0, b.z - a.z)
+	var d := flat.normalized()
+	var n := Vector3(-d.z, 0, d.x)
+	var seg_len := flat.length()
+	for s in [-1.0, 1.0]:
+		for k in int(seg_len * CULMS_PER_M): # the stands overlap at the joints (a little past each end)
+			var t := r.randf_range(-1.5, seg_len + 1.5)
+			var lat := r.randf_range(CULM_IN, CULM_OUT)
+			var base: Vector3 = a.lerp(b, clampf(t / maxf(seg_len, 0.01), 0.0, 1.0)) + d * (t - clampf(t, 0.0, seg_len)) + n * lat * float(s)
+			base.y += bank(lat)
+			var ab := path_project(pts, base)
+			if float(ab.gap) < CULM_IN - 0.05: continue # a bend's overlap reaching into the next segment's lane
+			base.y = _blend_field(base, float(ab.along), plen, start_field, end_field)
+			var fy := _surface_y(faces, dress.grid, base) # on the floor as built (M-04: a bend's turned sections sit lower)
+			if not is_nan(fy): base.y = fy
+			dress.stems.append([base, (lat - CULM_IN) / (CULM_OUT - CULM_IN)])
+		for k in int(seg_len * (BANK_R.y + 1.0 - 2.2) * VERGE_DENSITY):
+			var t2 := r.randf() * seg_len
+			var lat2 := r.randf_range(2.2, BANK_R.y + 1.0)
+			var q: Vector3 = a.lerp(b, t2 / maxf(seg_len, 0.01)) + n * lat2 * float(s)
+			q.y += bank(lat2)
+			q.y = _blend_field(q, float(path_project(pts, q).along), plen, start_field, end_field)
+			var qy := _surface_y(faces, dress.grid, q)
+			if not is_nan(qy): q.y = qy
+			dress.tufts.append(q)
+	for k in int(seg_len * 4.4 * VERGE_DENSITY * LANE_TUFTS):
+		var q2: Vector3 = a.lerp(b, r.randf()) + n * r.randf_range(-2.2, 2.2)
+		q2.y = _blend_field(q2, float(path_project(pts, q2).along), plen, start_field, end_field)
+		dress.tufts.append(q2)
+
+# ---- build jobs [M-07] ----------------------------------------------------------------------
+# Run-time building is split into jobs and spread over frames under a budget, so no frame
+# pays for a whole pathway or chunk. At load (streaming off) a job runs at once.
+const JOB_BUDGET_US := 6000      # per frame: the frame's other work and the render fit beside it at 60 Hz
+var streaming := false           # true while the run is live (main turns it on once the map is built)
+var _jobs: Array[Callable] = []
+var job_us_frame := 0            # what the jobs cost this frame
+var frame_build_us := 0          # what update() cost this frame: main defers a nav rebuild past a busy frame
+var hold_frame := false          # main sets it when it rebuilds navigation: that frame builds nothing more
+
+func _job(f: Callable) -> void:
+	if streaming: _jobs.append(f)
+	else: f.call()
+
+## Run queued jobs until the budget is spent (at least one). Returns true when the queue
+## has just emptied.
+func _run_jobs(frame_t: int = -1) -> bool:
+	job_us_frame = 0
+	if _jobs.is_empty(): return false
+	var t0 := Time.get_ticks_usec()
+	var since := frame_t if frame_t >= 0 else t0 # the frame's map work so far (a streamed grass cell) counts
+	while not _jobs.is_empty():
+		var f: Callable = _jobs.pop_front()
+		var t1 := Time.get_ticks_usec()
+		f.call()
+		mark("job", t1)
+		if Time.get_ticks_usec() - since >= JOB_BUDGET_US: break
+	job_us_frame = Time.get_ticks_usec() - t0
+	return _jobs.is_empty()
+
+func jobs_pending() -> bool:
+	return not _jobs.is_empty()
+
+## Everything queued, now (tests, and anything that must see the finished world).
+func flush_jobs() -> void:
+	while not _jobs.is_empty(): (_jobs.pop_front() as Callable).call()
+
+const TRI_CELL := 2.0
+## Triangles (`faces`, three points each) bucketed by TRI_CELL m cells of their xz bounds.
+static func _tri_grid(faces: PackedVector3Array) -> Dictionary:
+	var grid := {}
+	for t in range(0, faces.size(), 3):
+		var a := faces[t]
+		var b := faces[t + 1]
+		var c := faces[t + 2]
+		for cx in range(floori(minf(a.x, minf(b.x, c.x)) / TRI_CELL), floori(maxf(a.x, maxf(b.x, c.x)) / TRI_CELL) + 1):
+			for cz in range(floori(minf(a.z, minf(b.z, c.z)) / TRI_CELL), floori(maxf(a.z, maxf(b.z, c.z)) / TRI_CELL) + 1):
+				var key := Vector2i(cx, cz)
+				if not grid.has(key): grid[key] = PackedInt32Array()
+				grid[key].append(t)
+	return grid
+
+## The top of the surface `faces` at q's xz (where overlapping triangles meet, the highest,
+## as a ray from above finds it), or NAN off it.
+static func _surface_y(faces: PackedVector3Array, grid: Dictionary, q: Vector3) -> float:
+	var best := NAN
+	var p := Vector2(q.x, q.z)
+	for t: int in grid.get(Vector2i(floori(q.x / TRI_CELL), floori(q.z / TRI_CELL)), PackedInt32Array()):
+		var a := faces[t]
+		var b := faces[t + 1]
+		var c := faces[t + 2]
+		var bc := Geometry3D.get_triangle_barycentric_coords(Vector3(p.x, 0, p.y), Vector3(a.x, 0, a.z), Vector3(b.x, 0, b.z), Vector3(c.x, 0, c.z))
+		if bc == Vector3.ZERO or bc.x < -1e-4 or bc.y < -1e-4 or bc.z < -1e-4: continue
+		var y := a.y * bc.x + b.y * bc.y + c.y * bc.z
+		if is_nan(best) or y > best: best = y
+	return best
+
 func _path_surface(parent: Node3D, st: SurfaceTool) -> void:
 	st.generate_normals()
 	var floor_mesh := MeshInstance3D.new()
@@ -685,7 +905,8 @@ func _path_surface(parent: Node3D, st: SurfaceTool) -> void:
 
 ## Bamboo culms (one shared stem mesh, Bamboo.gdshader), [base, darkness] each:
 ## Tall, leaning culms and a sparse overhead canopy.
-func _culms(parent: Node3D, stems: Array, nm: String) -> MultiMeshInstance3D:
+func _culms(parent: Node3D, stems: Array, nm: String, r: RandomNumberGenerator = null) -> MultiMeshInstance3D:
+	var g: RandomNumberGenerator = r if r else rng
 	var culm := CylinderMesh.new()
 	culm.radial_segments = 5 # [Dark Forest swap 2026-11-24: the pack's culm budget]
 	culm.rings = 0
@@ -698,9 +919,9 @@ func _culms(parent: Node3D, stems: Array, nm: String) -> MultiMeshInstance3D:
 	mm.mesh = culm
 	mm.instance_count = stems.size()
 	for i in stems.size():
-		var h := rng.randf_range(36.0, 59.0) + 18.0 * float(stems[i][1])
-		var w := rng.randf_range(0.23, 0.48)
-		var b := Basis(Vector3.FORWARD, rng.randf_range(-0.095, 0.095)) * Basis(Vector3.RIGHT, rng.randf_range(-0.06, 0.06))
+		var h := g.randf_range(36.0, 59.0) + 18.0 * float(stems[i][1])
+		var w := g.randf_range(0.23, 0.48)
+		var b := Basis(Vector3.FORWARD, g.randf_range(-0.095, 0.095)) * Basis(Vector3.RIGHT, g.randf_range(-0.06, 0.06))
 		var base: Vector3 = stems[i][0]
 		mm.set_instance_transform(i, Transform3D(b.scaled_local(Vector3(w, h, w)), base + b * Vector3(0, h * 0.5 - 0.3, 0)))
 		mm.set_instance_custom_data(i, Color(float(stems[i][1]), 0, 0, 0))
@@ -751,7 +972,8 @@ static func _leaf_spray() -> Mesh:
 ## BinbunGrass cards (the project's grass material, fading out with distance) at `spots`.
 static var _grass_material: ShaderMaterial
 static var _grass_card: QuadMesh
-func _grass(parent: Node3D, spots: Array, nm: String) -> MultiMeshInstance3D:
+func _grass(parent: Node3D, spots: Array, nm: String, r: RandomNumberGenerator = null) -> MultiMeshInstance3D:
+	var g: RandomNumberGenerator = r if r else rng
 	var GrassField = load("res://scripts/world/grass_field.gd")
 	if not GrassField.available() or spots.is_empty(): return null
 	if _grass_material == null:
@@ -770,8 +992,8 @@ func _grass(parent: Node3D, spots: Array, nm: String) -> MultiMeshInstance3D:
 	mm.mesh = _grass_card
 	mm.instance_count = spots.size()
 	for i in spots.size():
-		var sc := rng.randf_range(0.8, 1.3)
-		mm.set_instance_transform(i, Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * sc), spots[i]))
+		var sc := g.randf_range(0.8, 1.3)
+		mm.set_instance_transform(i, Transform3D(Basis(Vector3.UP, g.randf() * TAU).scaled(Vector3.ONE * sc), spots[i]))
 	var inst := MultiMeshInstance3D.new()
 	inst.name = nm
 	inst.multimesh = mm
@@ -801,45 +1023,6 @@ func _wall(parent: Node3D, a: Vector3, b: Vector3, solids: Array, nm: String) ->
 	for k in n + 1:
 		var p := a.lerp(b, float(k) / maxf(n, 1))
 		solids.append(AABB(Vector3(p.x - 0.4, p.y, p.z - 0.4), Vector3(0.8, WALL_H, 0.8)))
-
-## Bamboo clumps (the kit's Bamboo) as one MultiMesh per part; no colliders (walls do that).
-func _bamboo(parent: Node3D, stems: Array, nm: String) -> void:
-	var parts: Array = DarkForest._kit("Bamboo")
-	var holder := Node3D.new()
-	holder.name = nm
-	parent.add_child(holder)
-	var xs := []
-	for i in stems.size():
-		var s := rng.randf_range(0.75, 1.05)
-		xs.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * s), stems[i]))
-	if parts.is_empty(): # no kit: green posts
-		DarkForest._multimesh(holder, DarkForest._cone_mesh(0.25, 0.35, DarkForest.material("crown")), xs.map(func(x): return x * Transform3D(Basis.from_scale(Vector3(1, 7, 1)), Vector3(0, 3.5, 0))), "Stems", false)
-		return
-	for e in parts:
-		var px := []
-		for x in xs: px.append(x * (e[1] as Transform3D))
-		DarkForest._multimesh(holder, e[0], px, "Stems", false)
-
-## A fog curtain across a pathway at `along` m: a fog-coloured sheet (its alpha
-## is the fog's thickness there).
-func _curtain(parent: Node3D, pts: Array, along: float, alpha: float, nm: String) -> MeshInstance3D:
-	var at := path_point(pts, along)
-	var ahead := path_point(pts, along + 0.5)
-	var d := Vector3(ahead.x - at.x, 0, ahead.z - at.z).normalized()
-	var m := MeshInstance3D.new()
-	m.name = nm
-	var q := QuadMesh.new()
-	q.size = Vector2(BAMBOO_OFF * 2.0 + 4.0, WALL_H + 2.0)
-	m.mesh = q
-	var mat: ShaderMaterial = curtain_mat.duplicate()
-	mat.set_shader_parameter("cover", alpha)
-	m.material_override = mat
-	m.position = at - parent.position + Vector3(0, (WALL_H + 2.0) * 0.5 - 0.5, 0)
-	m.rotation.y = atan2(d.x, d.z)
-	m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	parent.add_child(m)
-	m.set_meta("along", along)
-	return m
 
 # ---- the combat chunk ---------------------------------------------------------------------
 
@@ -956,27 +1139,29 @@ static func hollows_of(lay: Dictionary) -> Array:
 static func field_surface(lay: Dictionary) -> Dictionary:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var n := int(CHUNK / FIELD_STEP)
-	for i in n:
-		for j in n:
-			var x0 := -HALF + i * FIELD_STEP
-			var z0 := -HALF + j * FIELD_STEP
-			for q in [Vector2(0, 0), Vector2(FIELD_STEP, 0), Vector2(0, FIELD_STEP), Vector2(FIELD_STEP, 0), Vector2(FIELD_STEP, FIELD_STEP), Vector2(0, FIELD_STEP)]:
-				var vx: float = x0 + q.x
-				var vz: float = z0 + q.y
-				var v := Vector3(vx, grid_h(lay, vx, vz), vz)
-				st.set_normal(wave_normal(lay.phase, vx, vz)) # analytic: identical across the seams
-				st.set_uv(Vector2(vx, vz) * 0.31)
-				st.add_vertex(v)
-	# The collider: the same triangles (a triangle mesh; under Jolt it is cheaper here
-	# than a HeightMapShape3D, measured 1.5 vs 2.2 ms of actors per frame [perf]).
 	var faces := PackedVector3Array()
+	var n := int(CHUNK / FIELD_STEP)
+	# Each grid point's height and normal once (they were evaluated for every corner that
+	# shares them: 6x the work), then the same triangles from the table [M-07].
+	var pts := PackedVector3Array()
+	var nrm := PackedVector3Array()
+	pts.resize((n + 1) * (n + 1))
+	nrm.resize((n + 1) * (n + 1))
+	for i in n + 1:
+		for j in n + 1:
+			var vx := -HALF + i * FIELD_STEP
+			var vz := -HALF + j * FIELD_STEP
+			pts[i * (n + 1) + j] = Vector3(vx, grid_h(lay, vx, vz), vz)
+			nrm[i * (n + 1) + j] = wave_normal(lay.phase, vx, vz)
 	for i in n:
 		for j in n:
-			var x0 := -HALF + i * FIELD_STEP
-			var z0 := -HALF + j * FIELD_STEP
-			for q in [Vector2(0, 0), Vector2(FIELD_STEP, 0), Vector2(0, FIELD_STEP), Vector2(FIELD_STEP, 0), Vector2(FIELD_STEP, FIELD_STEP), Vector2(0, FIELD_STEP)]:
-				faces.append(Vector3(x0 + q.x, grid_h(lay, x0 + q.x, z0 + q.y), z0 + q.y))
+			for q in [Vector2i(0, 0), Vector2i(1, 0), Vector2i(0, 1), Vector2i(1, 0), Vector2i(1, 1), Vector2i(0, 1)]:
+				var k: int = (i + q.x) * (n + 1) + (j + q.y)
+				var v := pts[k]
+				st.set_normal(nrm[k])
+				st.set_uv(Vector2(v.x, v.z) * 0.31)
+				st.add_vertex(v)
+				faces.append(v)
 	var shape := ConcavePolygonShape3D.new()
 	shape.set_faces(faces)
 	return {"mesh": st.commit(), "shape": shape}
@@ -985,66 +1170,114 @@ static func field_surface(lay: Dictionary) -> Dictionary:
 ## preset's PEACE_GRASS in a closed field (60 m visibility; no fight to pay for).
 func set_grass_reach(m: float) -> void:
 	if is_equal_approx(m, grass_reach): return
+	var _prof_t := Time.get_ticks_usec()
 	grass_reach = m
 	if _grass_material:
 		_grass_material.set_shader_parameter("fade_start", m * 0.7)
 		_grass_material.set_shader_parameter("fade_end", m)
-	for c in [chunk, next_chunk, old_chunk]:
-		if c.is_empty(): continue
-		for k in c.tiles:
-			var t: Node3D = c.tiles[k]
-			if not is_instance_valid(t): continue
-			for gi in t.find_children("Grass", "MultiMeshInstance3D", false, false): (gi as GeometryInstance3D).visibility_range_end = m + GRASS_CELL * 0.5
+	# The cull range follows the reach, so the per-frame cost stays what it was;
+	# the rate limiter upstream is what keeps it from snapping.
+	for t in [chunk, next_chunk, old_chunk]:
+		if t is Dictionary and t.has("tiles"):
+			for k in t.tiles:
+				if is_instance_valid(t.tiles[k]):
+					for gi in t.tiles[k].find_children("Grass", "MultiMeshInstance3D", false, false):
+						(gi as GeometryInstance3D).visibility_range_end = m + GRASS_CELL * 0.5
+	mark("set_grass_reach", _prof_t)
 
 ## A combat chunk whose entrance is at `entrance`, reached heading `dir`: closed in
 ## bamboo (open only where the pathway arrives) until its fight starts.
-func _build_chunk(entrance: Vector3, lay := {}, dir := Vector2i(0, -1)) -> Dictionary:
+func _build_chunk(entrance: Vector3, lay := {}, dir := Vector2i(0, -1), stream_grass := false) -> Dictionary:
+	var _prof_t := Time.get_ticks_usec()
 	chunks_built += 1
 	if lay.is_empty(): lay = chunk_layout(seed_value * 31 + chunks_built)
 	var c := {"centre": entrance + Vector3(dir.x, 0, dir.y) * HALF, "base_y": entrance.y, "layout": lay, "tiles": {}, "tile": Vector2i.ZERO,
 		"wrap": false, "entry": -dir, "index": chunks_built, "entered": false, "border": null, "edge_solids": []}
 	c.centre.y = entrance.y
-	c.surface = field_surface(lay)
-	c.grass = _field_grass(lay)
+	var _st := Time.get_ticks_usec()
+	c.surface = lay.surface if lay.has("surface") else field_surface(lay) # an exit's layout has it ready [M-07]
+	mark("chunk_surface", _st)
+	c.grass = {}
+	_st = Time.get_ticks_usec()
+	if load("res://scripts/world/grass_field.gd").available():
+		_grass(self, [Vector3.ZERO], "_probe").free()
+		var grass_rng := RandomNumberGenerator.new()
+		grass_rng.seed = int(lay.seed) * 7 + 3
+		c.grass_rng = grass_rng
+		c.grass_cursor = 0
+		if not stream_grass:
+			while c.has("grass_cursor"):
+				_build_grass_cell(c)
+	mark("chunk_grass", _st)
+	_st = Time.get_ticks_usec()
 	c.hollows = hollows_of(lay)
+	mark("chunk_hollows", _st)
 	for dz in [-1, 0, 1]:
 		for dx in [-1, 0, 1]:
-			var t := _build_tile(c, "Chunk%d_tile_%d_%d" % [c.index, dx + 1, dz + 1])
-			c.tiles[Vector2i(dx, dz)] = t
-	_place_tiles(c)
-	c.border = _build_border(c, [[c.entry, 0.0]])
+			_job(func():
+				if c.get("freed", false): return
+				var _tile_t := Time.get_ticks_usec()
+				var t := _build_tile(c, "Chunk%d_tile_%d_%d" % [c.index, dx + 1, dz + 1])
+				mark("build_tile", _tile_t)
+				c.tiles[Vector2i(dx, dz)] = t)
+	_job(func():
+		if c.get("freed", false): return
+		var _place_t := Time.get_ticks_usec()
+		_place_tiles(c)
+		mark("place_tiles", _place_t))
+	_job(func():
+		if c.get("freed", false): return
+		var _border_t := Time.get_ticks_usec()
+		c.border = _build_border(c, [[c.entry, 0.0]])
+		mark("build_border", _border_t))
 	log_lines.append("chunk %d at (%.0f, %.0f)" % [c.index, c.centre.x, c.centre.z])
+	mark("build_chunk", _prof_t)
 	return c
 
 ## The field's grass: GRASS_CELL cells of BinbunGrass cards over the whole surface
 ## (none inside a rock), built once and shared by the 9 tiles.
-func _field_grass(lay: Dictionary) -> Dictionary:
-	var out := {}
-	var GrassField = load("res://scripts/world/grass_field.gd")
-	if not GrassField.available(): return out
-	_grass(self, [Vector3.ZERO], "_probe").free() # builds the shared card and material
-	var g := RandomNumberGenerator.new()
-	g.seed = int(lay.seed) * 7 + 3
+func _build_grass_cell(c: Dictionary) -> void:
+	var started := Time.get_ticks_usec()
 	var cells := int(CHUNK / GRASS_CELL)
-	for cx in cells:
-		for cz in cells:
-			var xs := []
-			for k in int(GRASS_CELL * GRASS_CELL * FIELD_GRASS):
-				var x := -HALF + (cx + g.randf()) * GRASS_CELL
-				var z := -HALF + (cz + g.randf()) * GRASS_CELL
-				var inside := false
-				for rk in lay.rocks:
-					if Vector2(x - float(rk[0]), z - float(rk[1])).length() < minf(float(rk[2]), float(rk[3])) * 0.45: inside = true
-				if inside: continue
-				var sc := g.randf_range(0.8, 1.3)
-				xs.append(Transform3D(Basis(Vector3.UP, g.randf() * TAU).scaled(Vector3.ONE * sc), Vector3(x, field_h(lay, x, z), z)))
-			var mm := MultiMesh.new()
-			mm.transform_format = MultiMesh.TRANSFORM_3D
-			mm.mesh = _grass_card
-			mm.instance_count = xs.size()
-			for i in xs.size(): mm.set_instance_transform(i, xs[i])
-			out[Vector2i(cx, cz)] = mm
-	return out
+	var index: int = c.grass_cursor
+	@warning_ignore("integer_division")
+	var cx := index / cells
+	var cz := index % cells
+	var g: RandomNumberGenerator = c.grass_rng
+	var lay: Dictionary = c.layout
+	var xs := []
+	for k in int(GRASS_CELL * GRASS_CELL * FIELD_GRASS):
+		var x := -HALF + (cx + g.randf()) * GRASS_CELL
+		var z := -HALF + (cz + g.randf()) * GRASS_CELL
+		var inside := false
+		for rk in lay.rocks:
+			if Vector2(x - float(rk[0]), z - float(rk[1])).length() < minf(float(rk[2]), float(rk[3])) * 0.45: inside = true
+		if inside: continue
+		var sc := g.randf_range(0.8, 1.3)
+		xs.append(Transform3D(Basis(Vector3.UP, g.randf() * TAU).scaled(Vector3.ONE * sc), Vector3(x, field_h(lay, x, z), z)))
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = _grass_card
+	mm.instance_count = xs.size()
+	for i in xs.size(): mm.set_instance_transform(i, xs[i])
+	c.grass[Vector2i(cx, cz)] = mm
+	for tile in c.tiles.values():
+		_attach_grass(tile, mm)
+	if index + 1 == cells * cells:
+		c.erase("grass_cursor")
+		c.erase("grass_rng")
+	else:
+		c.grass_cursor = index + 1
+	mark("field_grass_cell", started)
+
+func _attach_grass(tile: Node3D, mesh: MultiMesh) -> void:
+	var gi := MultiMeshInstance3D.new()
+	gi.name = "Grass"
+	gi.multimesh = mesh
+	gi.material_override = _grass_material
+	gi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	gi.visibility_range_end = grass_reach + GRASS_CELL * 0.5 # past the blades' own fade: not drawn at all [perf trim: far grass]
+	tile.add_child(gi)
 
 static var _rock_mats := {}
 func _build_tile(c: Dictionary, nm: String) -> Node3D:
@@ -1067,15 +1300,8 @@ func _build_tile(c: Dictionary, nm: String) -> Node3D:
 	fm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	floor_body.add_child(fm)
 	tile.add_child(floor_body)
-	var GrassField = load("res://scripts/world/grass_field.gd")
-	for key in c.grass:
-		var gi := MultiMeshInstance3D.new()
-		gi.name = "Grass"
-		gi.multimesh = c.grass[key]
-		gi.material_override = _grass_material
-		gi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		gi.visibility_range_end = grass_reach + GRASS_CELL * 0.5 # past the blades' own fade: not drawn at all [perf trim: far grass]
-		tile.add_child(gi)
+	for mesh in c.grass.values():
+		_attach_grass(tile, mesh)
 	# Rocks: kit rocks half-buried in the slope, tinted moss and soil; a box collider
 	# over the visible part (Mortus stuns on them; they stop arrows).
 	for i in lay.rocks.size():
@@ -1146,10 +1372,13 @@ func _tile_on(tile: Node3D, on: bool) -> void:
 
 func _free_chunk(c: Dictionary) -> void:
 	if c.is_empty(): return
+	var _prof_t := Time.get_ticks_usec()
+	c.freed = true # its queued build jobs (if any) skip it [M-07]
 	if is_instance_valid(c.get("border")): c.border.free()
 	for k in c.tiles:
 		if is_instance_valid(c.tiles[k]): c.tiles[k].free()
 	c.tiles = {}
+	mark("free_chunk", _prof_t)
 
 ## The chunk's tile holding `p` (in chunk cells; 0,0 = the chunk itself).
 static func tile_of(c: Dictionary, p: Vector3) -> Vector2i:
@@ -1182,6 +1411,7 @@ func height_at(p: Vector2) -> float:
 		if not c.is_empty() and in_chunk(c, q): return field_world(c, q)
 	for pw in pathways:
 		if not is_instance_valid(pw.node): continue
+		if not (pw.sample_bounds as Rect2).has_point(p): continue
 		var pr := path_project(pw.pts, q)
 		if float(pr.gap) <= BAMBOO_OFF + 2.5:
 			var lat := float(pr.gap)
@@ -1195,15 +1425,28 @@ func height_at(p: Vector2) -> float:
 ## entered_pathway (pathway) | exit_taken | camp_sealed | sealed | entered_chunk |
 ## wrap_shift (shift)}.
 func update(p: Vector3, dt: float) -> Array:
+	var _frame_t := Time.get_ticks_usec()
+	if not hold_frame: # a frame that rebuilt navigation streams no grass either [M-07]
+		for field in [next_chunk, chunk]:
+			if field.has("grass_cursor"):
+				_build_grass_cell(field)
+				break
+	streaming = true # built at load; from the first frame on, run-time building is spread [M-07]
 	var out := []
+	var held := hold_frame # navigation was rebuilt this frame: no building on top of it
+	hold_frame = false
+	job_us_frame = 0
+	if not held and _run_jobs(_frame_t): out.append({"event": "built"}) # the queue just emptied: new solids for navigation
+	if chunk.has("exit_job"):
+		if not held and job_us_frame == 0 and _advance_exit_build(chunk): out.append({"event": "exit_geometry_ready"}) # one step per otherwise idle frame
+		frame_build_us = Time.get_ticks_usec() - _frame_t
+		return out
 	var reg := region_of(p)
 	if camp_loaded:
 		var sky_mat: ShaderMaterial = town.get_node("ValleySky").material_override
 		var town_visibility: float = smoothstep(30.0, CAMP_FOG_END, vis_now)
 		sky_mat.set_shader_parameter("amount", town_visibility)
-		(town.get_node("TownGlow") as OmniLight3D).light_energy = 4.0 * town_visibility
-		if _window_mat:
-			_window_mat.emission_energy_multiplier = 3.2 * town_visibility
+		_town_lights(town_visibility)
 	if reg.kind == "pathway":
 		var pw: Dictionary = reg.pathway
 		if not pw.entered:
@@ -1235,6 +1478,7 @@ func update(p: Vector3, dt: float) -> Array:
 			chunk.tile = t
 			_place_tiles(chunk)
 			out.append({"event": "wrap_shift", "shift": shift}) # the same obstacles, one field over: the nav grids just move
+	frame_build_us = Time.get_ticks_usec() - _frame_t
 	return out
 
 ## The field and the exits left behind (and any exit not taken), once out of sight.
@@ -1256,6 +1500,7 @@ func _seal(pw: Dictionary, along: float, camp_side: bool) -> void:
 	var wall_solids := []
 	_wall(pw.node, at - pw.node.position - n * (WALL_OFF + 0.4), at - pw.node.position + n * (WALL_OFF + 0.4), wall_solids, "no_return" if camp_side else "seal_wall")
 	for box: AABB in wall_solids: pw.solids.append(AABB(box.position + pw.node.position, box.size))
+	pw.curtain = _curtain(pw.node, at + d * CURTAIN_AHEAD, d)
 	var bank_mesh := MeshInstance3D.new()
 	var mound := SphereMesh.new()
 	mound.radial_segments = 16
@@ -1272,6 +1517,32 @@ func _seal(pw: Dictionary, along: float, camp_side: bool) -> void:
 		closure.append([behind - pw.node.position - Vector3.UP * 0.6, rng.randf_range(0.3, 0.9)])
 	_culms(pw.node, closure, "ClosedThicket")
 	log_lines.append("pathway %d sealed at %.0f m" % [pw.index, along])
+
+## A seal's fog curtain (fog_curtain.gdshader, its own material) across the lane at `at`,
+## facing along `d`; its cover tweens 0 -> 1 over CURTAIN_TWEEN_S [M-03].
+func _curtain(parent: Node3D, at: Vector3, d: Vector3) -> MeshInstance3D:
+	var m := MeshInstance3D.new()
+	m.name = "SealCurtain"
+	var q := QuadMesh.new()
+	q.size = CURTAIN_SIZE
+	m.mesh = q
+	var mat := ShaderMaterial.new()
+	mat.shader = preload("res://assets/shaders/map1/fog_curtain.gdshader")
+	mat.set_shader_parameter("noise_tex", preload("res://assets/BinbunSky/textures/clouds/clouds_01.tres"))
+	mat.set_shader_parameter("density", 0.0) # the legacy alias stays at 0: cover drives it
+	mat.set_shader_parameter("cover", 0.0)
+	m.material_override = mat
+	m.position = at - parent.position + Vector3(0, CURTAIN_SIZE.y * 0.5 - 0.5, 0)
+	m.rotation.y = atan2(d.x, d.z)
+	m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(m)
+	m.set_meta("cover_to", 1.0)
+	if is_inside_tree():
+		var tw := m.create_tween()
+		tw.tween_method(func(v: float): mat.set_shader_parameter("cover", v), 0.0, 1.0, CURTAIN_TWEEN_S)
+	else:
+		mat.set_shader_parameter("cover", 1.0)
+	return m
 
 func _unload_camp() -> void:
 	camp_loaded = false
@@ -1294,14 +1565,17 @@ func start_combat() -> void:
 	for pw in pathways: if is_instance_valid(pw.node): pw.node.free()
 	pathways = []
 	chunk.entry = Vector2i.ZERO
+	var _prof_t := Time.get_ticks_usec()
 	chunk.wrap = true
 	_place_tiles(chunk)
 	log_lines.append("combat: the field opens")
+	mark("start_combat", _prof_t)
 
 ## The combat-end blackout's swap: the field closes round the tile the player is on,
 ## in bamboo with `count` exits on random edges (a pathway heading straight out of
 ## each). Returns the tile's middle, where main puts the player.
 func end_combat(p: Vector3, count: int) -> Vector3:
+	var _prof_t := Time.get_ticks_usec()
 	var c := chunk
 	c.tile = tile_of(c, p)
 	c.wrap = false
@@ -1311,10 +1585,22 @@ func end_combat(p: Vector3, count: int) -> Vector3:
 	var field := {"layout": c.layout, "centre": c.centre, "base_y": c.base_y}
 	var edges := []
 	for i in count: edges.append(EDGES[rng.randi() % EDGES.size()])
-	var same: bool = count == 2 and edges[0] == edges[1]
-	var gaps := []
-	for i in count:
-		var d: Vector2i = edges[i]
+	c.exit_job = {"edges": edges, "gaps": [], "field": field, "centre": tc}
+	var at := tc
+	at.y = field_world(field, tc)
+	mark("end_combat", _prof_t)
+	return at
+
+## The player is already on the solid middle tile. Prepare one exit per step,
+## then close the perimeter and notify navigation before the reveal advances.
+func _advance_exit_build(c: Dictionary) -> bool:
+	var job: Dictionary = c.exit_job
+	var i: int = job.gaps.size()
+	var tc: Vector3 = job.centre
+	var field: Dictionary = job.field
+	if i < job.edges.size():
+		var same: bool = job.edges.size() == 2 and job.edges[0] == job.edges[1]
+		var d: Vector2i = job.edges[i]
 		var along_edge := Vector3(absf(d.y), 0, absf(d.x))
 		var off: float = (SAME_EDGE_OFFSET * (-1.0 if i == 0 else 1.0)) if same else 0.0
 		var flip := 1 if d == Vector2i(0, -1) or d == Vector2i(1, 0) else -1 # the pathway's own right is +along_edge heading N or E
@@ -1325,18 +1611,23 @@ func end_combat(p: Vector3, count: int) -> Vector3:
 		var pw := _build_pathway(start, pathway_length_draw(), c.index * 10 + i, "chunk", field, lay, d, lean)
 		pw.lay = lay
 		pw.exit = true
-		gaps.append([d, off])
+		_job(func(): lay.surface = field_surface(lay)) # the field at its far end: ready before anyone takes it [M-07]
+		job.gaps.append([d, off])
+		return false
+	if not _jobs.is_empty(): return false # the exits' dressing first; the border gets a frame of its own (the reveal waits behind the fog)
 	if is_instance_valid(c.get("border")): c.border.free()
-	c.border = _build_border(c, gaps)
-	var at := tc
-	at.y = field_world(field, tc)
-	log_lines.append("combat over: %d exit(s) on %s" % [count, str(edges)])
-	return at
+	var started := Time.get_ticks_usec()
+	c.border = _build_border(c, job.gaps)
+	mark("build_border", started)
+	log_lines.append("combat over: %d exit(s) on %s" % [i, str(job.edges)])
+	c.erase("exit_job")
+	return true
 
 ## An exit's pathway is entered: the field behind stops being the chunk (it stays
 ## loaded, unseen beyond the fog, until UNLOAD_M in); the next chunk is built at the
 ## pathway's end; any other exit is walled off (invisibly: it is still in view).
 func _take_exit(pw: Dictionary) -> void:
+	var _prof_t := Time.get_ticks_usec()
 	pw.taken = true
 	for o in pathways:
 		if o == pw or not o.get("exit", false) or not is_instance_valid(o.node): continue
@@ -1347,8 +1638,9 @@ func _take_exit(pw: Dictionary) -> void:
 		_wall(o.node, b - n * (WALL_OFF + 0.4), b + n * (WALL_OFF + 0.4), o.solids, "exit_closed")
 	old_chunk = chunk
 	chunk = {}
-	next_chunk = _build_chunk(pw.pts.back(), pw.lay, pw.dir)
+	next_chunk = _build_chunk(pw.pts.back(), pw.lay, pw.dir, true)
 	log_lines.append("exit taken toward %s" % str(pw.dir))
+	mark("take_exit", _prof_t)
 
 ## A closed field's border: on every edge a wall (open only at the gaps, [edge,
 ## offset] pairs, as wide as a pathway's lane) and, beyond it, a treeline on a strip
@@ -1373,10 +1665,11 @@ func _build_border(c: Dictionary, gaps: Array) -> Node3D:
 		if not is_instance_valid(pw.node): continue
 		for end in [pw.pts[0], pw.pts[pw.pts.size() - 1]]:
 			var rel: Vector3 = (end as Vector3) - tc
-			if absf(maxf(absf(rel.x), absf(rel.z)) - HALF) < 1.0: attached.append(pw.pts)
+			if absf(maxf(absf(rel.x), absf(rel.z)) - HALF) < 1.0: attached.append(pw)
 	var clear_of := func(q: Vector3, gap: float) -> bool:
-		for pts in attached:
-			if float(path_project(pts, q).gap) < gap: return false
+		for pw in attached:
+			if not (pw.sample_bounds as Rect2).grow(gap).has_point(Vector2(q.x, q.z)): continue
+			if float(path_project(pw.pts, q).gap) < gap: return false
 		return true
 	for d: Vector2i in EDGES:
 		var out_dir := Vector3(d.x, 0, d.y)
@@ -1418,14 +1711,24 @@ func _build_border(c: Dictionary, gaps: Array) -> Node3D:
 				u = u1
 			var us: float = seg.x
 			while us < seg.y:
-				for i in 4:
-					var sp := _edge_point(f, tc, along_edge, out_dir, us + rng.randf_range(-0.3, 0.3), rng.randf_range(0.6, EDGE_DEPTH - 0.5))
+				for i in 2:
+					var sp := _edge_point(f, tc, along_edge, out_dir, us + rng.randf_range(-0.3, 0.3), rng.randf_range(0.35, EDGE_FRONT))
 					if not clear_of.call(sp, CULM_IN): continue # in a pathway's lane
 					sp.y -= 0.3
 					stems.append([sp, rng.randf()])
 				us += 0.6
 	if faces > 0: _path_surface(node, st)
 	_culms(node, stems, "Treeline")
+	var strip_h := func(q: Vector3, _along: float, _lat: float) -> float: return field_world(f, q)
+	var off_paths := func(q: Vector3) -> bool: return clear_of.call(q, FLOOR_HALF - 1.5)
+	for d: Vector2i in EDGES:
+		var out_dir := Vector3(d.x, 0, d.y)
+		var along_edge := Vector3(absf(d.y), 0, absf(d.x))
+		var span := HALF + EDGE_DEPTH
+		var line := [tc + out_dir * HALF - along_edge * span, tc + out_dir * HALF + along_edge * span]
+		var side: float = 1.0 if out_dir.dot(Vector3(-along_edge.z, 0, along_edge.x)) > 0.0 else -1.0 # the side facing out
+		for set in CARD_EDGE:
+			_job(func(): if is_instance_valid(node): _card_row(node, line, side, float(CARD_EDGE[set]), set, strip_h, off_paths, c.index * 101 + d.x * 3 + d.y * 5 + (50 if set == "far" else 0)))
 	return node
 
 ## A point by a field's edge: `u` along it, `v` out from it, on the field's hills.
@@ -1503,10 +1806,13 @@ func visibility_at(p: Vector3, rules: RefCounted) -> float:
 	var timed: float = rules.timed_visibility() if rules != null else -1.0
 	if reg.kind == "chunk" and reg.chunk == chunk and timed >= 0.0: return timed
 	match String(reg.kind):
-		"camp": return float(V.camp)
+		"camp": return CAMP_FOG_END
 		"pathway":
-			var from: float = float(V.camp) if String(reg.pathway.from) == "camp" else float(V.peace)
-			return lerpf(from, float(V.pathway), clampf(float(reg.along) / Map1Rules.RAMP_M, 0.0, 1.0))
+			var a := float(reg.along)
+			if String(reg.pathway.from) == "camp":
+				if a < CAMP_FOG_BLEND_M: return lerpf(CAMP_FOG_END, float(V.camp), smoothstep(0.0, CAMP_FOG_BLEND_M, a))
+				return lerpf(float(V.camp), float(V.pathway), clampf((a - CAMP_FOG_BLEND_M) / Map1Rules.RAMP_M, 0.0, 1.0))
+			return lerpf(float(V.peace), float(V.pathway), clampf(a / Map1Rules.RAMP_M, 0.0, 1.0))
 		"chunk":
 			if reg.chunk.wrap: return float(V.combat)
 			return lerpf(float(V.pathway), float(V.peace), clampf(depth_into(reg.chunk, p) / Map1Rules.RAMP_M, 0.0, 1.0))

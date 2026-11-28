@@ -98,34 +98,6 @@ static func garment_mesh(body: MeshInstance3D, garment: String) -> ArrayMesh:
 	_cache[key] = out
 	return out
 
-# Fabric with grime (and optionally dried blood) from noise, triplanar so the
-# body's UV seams never show.
-static func fabric(base: Color, grime: Color, blood := 0.0, seed := 0) -> StandardMaterial3D:
-	var noise := FastNoiseLite.new()
-	noise.seed = seed
-	noise.frequency = 0.02
-	noise.fractal_octaves = 3
-	# Mostly clean cloth, darker grime toward low noise, rare dried-blood patches
-	# only at the very bottom of the range (sparse, irregular, not a pattern).
-	var ramp := Gradient.new()
-	ramp.set_color(0, Color(0.3, 0.05, 0.04).lerp(grime, 1.0 - blood) if blood > 0.0 else grime)
-	ramp.set_offset(0, 0.0)
-	ramp.set_color(1, base)
-	ramp.add_point(0.2, grime.lerp(base, 0.35))
-	ramp.add_point(0.45, base.lerp(grime, 0.12))
-	var tex := NoiseTexture2D.new()
-	tex.width = 256
-	tex.height = 256
-	tex.seamless = true
-	tex.noise = noise
-	tex.color_ramp = ramp
-	var mat := StandardMaterial3D.new()
-	mat.albedo_texture = tex
-	mat.uv1_triplanar = true
-	mat.uv1_scale = Vector3(2.2, 2.2, 2.2)
-	mat.roughness = 0.95
-	return mat
-
 # Dresses an instantiated base-character scene: adds one skinned MeshInstance3D
 # per garment next to the body (same skeleton and Skin). Returns the nodes.
 static func dress(model: Node, outfit: Dictionary) -> Array[MeshInstance3D]:

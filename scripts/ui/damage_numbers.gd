@@ -85,9 +85,6 @@ func tick(delta: float) -> void:
 func live_count() -> int:
 	return _live.size()
 
-func live_texts() -> Array:
-	return _live.map(func(n): return n.label.text)
-
 func clear() -> void:
 	for n in _live:
 		n.label.visible = false

@@ -13,10 +13,6 @@ var player_scale := 1.0
 var world_target := 1.0
 var player_target := 1.0
 
-func set_targets(world: float, player: float) -> void:
-	world_target = clampf(world, 0.0, 1.0)
-	player_target = clampf(player, 0.0, 1.0)
-
 # Once per tick with the real delta, before anything uses the scales.
 func tick(delta: float) -> void:
 	var k := 1.0 if EASE_S <= 0.0 else clampf(delta / EASE_S, 0.0, 1.0)

@@ -5,7 +5,7 @@ extends CharacterBody3D
 #   detection 50 m with line of sight, attack range 5 m; packs of 4.
 #   Pounce: at 15-20 m with line of sight, a straight jump-dash at 20 m/s toward
 #   where the player was (dodgeable; a tree or rock stops it): 60 damage +
-#   Concuss 1.5 s (-80% Mov/Atk Spd); 10 s cooldown. NinjaJump clips.
+#   Concuss 1.5 s (-80% Mov Spd); 10 s cooldown. NinjaJump clips.
 # The base class of the Forest Ghoul and Kostas Mortus too: the per-actor
 # values below (hp_max ... kill_exp) are what a subclass overrides.
 # History: the MVP hostile (Tech Spec §4, plan P3). Built from the
@@ -18,7 +18,7 @@ extends CharacterBody3D
 #   CHARGE (stands 0.5 s) -> DIVE: a ballistic leap (18 m/s across the ground,
 #   up to 25 m) aimed in 3D at where the player was when it set off, high
 #   ground and mid-air included; it lands where it lands. Touching the
-#   player's capsule deals 20 and Concusses (-80% Mov Spd and Atk Spd for
+#   player's capsule deals 20 and Concusses (-80% Mov Spd for
 #   1.5 s); dash i-frames dodge it; one action id per dive.
 #   Reach is 3D [R12]: the telegraph and the strike need the player's capsule
 #   within 1.8 / 2.2 m across the ground AND within 0.4 m vertically of the
@@ -26,7 +26,7 @@ extends CharacterBody3D
 #   Climbing [R12]: blocked by a ledge it can top (mantle <= 2.2 m, wall climb
 #   up to 1.5 m more), it climbs it like the player; its nav grid treats such
 #   ledges as passable (main's climb grid).
-#   Scorched Slow [R12]: `speed_mult` (set by the world from its effects) scales its movement.
+#   `speed_mult` (set by the world from its effects: Reveal, Curse of Ra) scales its movement.
 # All decisions happen in tick() on the session clock (pauses with the game).
 #   [spec]   Tech Spec §4.1: 120 HP, 12 damage per 1.2 s, aggro 16 m,
 #            de-aggro 24 m, 0.35 s telegraph, windup at 1.8 m
@@ -37,12 +37,6 @@ extends CharacterBody3D
 const DamagePacket = preload("res://scripts/combat/damage_packet.gd")
 const Health = preload("res://scripts/combat/health_component.gd")
 const HostileModels = preload("res://scripts/actors/hostile_models.gd")
-# Glowing eyes [graphics direction 2026-11-20]: silhouettes read in the dense fog.
-const EYE_COLOR := Color(0.85, 1.0, 0.35)
-const EYE_ENERGY := 4.0
-const EYE_R := 0.028
-var eye_color := EYE_COLOR
-
 enum State { IDLE_ROAM, CHASE, WINDUP, STRIKE, DISENGAGE, DEAD, CHARGE, DIVE, STUN } # STUN: Kostas Mortus after a charge into a tree or rock
 
 const HP := 500.0             # [Sir 2026-11-15]
@@ -56,7 +50,7 @@ const POUNCE_DAMAGE := 60.0   # [Sir 2026-11-15]
 const POUNCE_COOLDOWN_S := 15.0 # [Sir 2026-11-15b]
 const DIVE_HIT_R := 0.9       # [design] centre distance that counts as touching the player
 const CONCUSS_S := 1.5        # [Sir]
-const CONCUSS_MULT := 0.2     # [Sir] -80% Mov Spd and Atk Spd
+const CONCUSS_MULT := 0.2     # [Sir] -80% Mov Spd (the player's Atk Spd is gone, S-02)
 const AGGRO_R := 35.0         # [Map 1 spec §4] detection, with line of sight
 const DEAGGRO_R := 45.0       # [Map 1 spec §4] loses track past this
 const WINDUP_R := 1.5         # [Sir 2026-11-15b] attack range: starts the telegraph
@@ -109,14 +103,14 @@ var dive_hit := false
 var pounces := 0               # dives started (tests)
 var pounce_hits := 0           # dives that landed
 var rng := RandomNumberGenerator.new()
-var speed_mult := 1.0          # Scorched Slow and the like (the world sets it each tick)
-var atk_mult := 1.0            # Phoenix Concuss: attack speed (the strike cycle runs this much slower)
+var speed_mult := 1.0          # Reveal, Curse of Ra (the world sets it each tick)
+var atk_mult := 1.0            # attack speed (the strike cycle runs this much slower); 1 since S-05
+var cd_mult := 1.0             # skill cooldowns x this (Curse of Ra) [S-05]
 var climbing := false          # going up a ledge face
 var climb_top := 0.0           # world y it climbs to
 var climb_dir := Vector3.ZERO
 var climbs := 0                # ledges climbed (tests)
 var dive_vel := Vector3.ZERO   # the leap's launch velocity
-var dive_hops := 0.0           # ground metres left on the leap
 # Per-actor values (the Sprite's; the Forest Ghoul and Kostas Mortus override them).
 var kind := "sprite"
 var hp_max := HP
@@ -176,49 +170,6 @@ func _build_model() -> void:
 	model = built.model
 	anim = built.anim
 	_use_skins(built.skins)
-	_add_eyes()
-
-var eye_mesh: MeshInstance3D   # the glowing eyes (tests)
-
-# Glowing eyes: two small unshaded emissive spheres on the head bone, just proud
-# of the face (the body's own eyeballs sit in shaded sockets and read as dark).
-func _add_eyes() -> void:
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.albedo_color = eye_color
-	mat.emission_enabled = true
-	mat.emission = eye_color
-	mat.emission_energy_multiplier = EYE_ENERGY
-	var found := model.find_children("*", "Skeleton3D", true, false)
-	if found.is_empty(): return
-	var skel := found[0] as Skeleton3D
-	var bone := "Head"
-	if skel.find_bone(bone) < 0: bone = "head"
-	var bi := skel.find_bone(bone)
-	if bi < 0: return
-	var att := BoneAttachment3D.new()
-	att.name = "Eyes"
-	att.bone_name = bone
-	skel.add_child(att)
-	var head_g: Transform3D = skel.global_transform * skel.get_bone_global_rest(bi)
-	var k: float = model.global_transform.basis.get_scale().x
-	var fwd: Vector3 = -global_transform.basis.z.normalized()
-	var right: Vector3 = global_transform.basis.x.normalized()
-	var ball := SphereMesh.new()
-	ball.radius = EYE_R
-	ball.height = EYE_R * 2.0
-	ball.radial_segments = 6
-	ball.rings = 3
-	for side in [-1.0, 1.0]:
-		var w: Vector3 = head_g.origin + (Vector3.UP * 0.095 + fwd * 0.14 + right * side * 0.03) * k # just proud of the face
-		var eye := MeshInstance3D.new()
-		eye.name = "EyeL" if side < 0.0 else "EyeR"
-		eye.mesh = ball
-		eye.material_override = mat
-		eye.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		eye.position = head_g.affine_inverse() * w
-		att.add_child(eye)
-		eye_mesh = eye
 
 static var _bar_tex := {}
 static func _bar_texture(c: Color) -> ImageTexture:
@@ -260,18 +211,12 @@ func _sync_bar() -> void:
 # Effect icons under the HP bar [R12]: [{id, frac}] from the world each frame.
 const StatusIcons = preload("res://scripts/ui/status_icons.gd")
 const Vfx = preload("res://scripts/render/vfx.gd")
-var slow_fx: Node3D # Scorched Slow: a Binbun fire area at the feet while it lasts
 var status_row: Node3D
 var status_ids: Array = []
 func set_statuses(list: Array) -> void:
 	var ids := list.map(func(x): return x.id)
 	if ids == status_ids: return
 	status_ids = ids
-	var slowed: bool = "Scorched Slow" in ids
-	if slow_fx == null and slowed:
-		slow_fx = Vfx.make_loop("slow")
-		if slow_fx: add_child(slow_fx)
-	Vfx.set_loop(slow_fx, slowed)
 	status_row = StatusIcons.update_row(self, status_row, ids, BAR_Y - 0.22) # just under the HP bar
 	status_row.visible = not ids.is_empty() and not health.dead
 
@@ -544,7 +489,7 @@ func _start_dive(p: CharacterBody3D, now: float) -> void:
 	dive_vel = Vector3.UP * 4.0 # a low hop: it reads as a jump, the line stays straight
 	dive_hit = false
 	pounces += 1
-	pounce_ready = now + POUNCE_COOLDOWN_S
+	pounce_ready = now + POUNCE_COOLDOWN_S * cd_mult
 	_strike_serial += 1 # one action id for the whole dash
 	_go(State.DIVE)
 
@@ -676,7 +621,6 @@ func alert_to(_pos: Vector3) -> void:
 	if state in [State.DEAD, State.CHASE, State.WINDUP, State.STRIKE, State.CHARGE, State.DIVE, State.STUN]: return
 	_go(State.CHASE)
 
-const WALK_CLIP_SPEED := 1.4
 const RUN_CLIP_SPEED := 6.5   # Sprint clip's ground speed at 1x [design, tuned by eye]
 const ZOMBIE_WALK_CLIP_SPEED := 1.1 # Zombie_Walk_Fwd at 1x [design]
 const STRIKE_AT := 0.35 # seconds into Punch_Jab where the arm is extended
@@ -701,5 +645,3 @@ func _animate() -> void:
 		anim.play(want, 0.2)
 	anim.speed_scale = clampf(scale, 0.3, 3.0)
 
-func state_name() -> String:
-	return State.keys()[state]

@@ -47,12 +47,14 @@ const SURF := {"x": [70.0, 110.0], "h": 4.0, "angle": 60.0} # face slopes from t
 const CURB := {"x": [70.0, 74.0], "z": [52.0, 53.0], "h": 0.4} # an overwalkable curb (insta-mantle)
 const CLAMBER := [[106.0, 40.0, 4.0, 4.0, 2.0], [106.0, 39.6, 4.0, 3.2, 3.6]] # tier 2 face 0.8 m behind tier 1 # [x, z, w, d, top]
 
-# Grimoire pages lying in the world (P5): Quick Step near the start, Ring of
-# Fire and Sage Arts further out (the game's own spots are in dark_forest.gd).
+# Grimoire pages lying in the world (P5): the Code Assembly pages [S-05], VARIABLE
+# near the start, the rest further out (the game's own spots are in dark_forest.gd).
 const PAGE_SPOTS := {
-	"quick_step": Vector3(66, 0, 46),
-	"ring_of_fire": Vector3(20, 0, 66),
-	"sage_arts": Vector3(108, 0, 72),
+	"variable_medical_reserve": Vector3(66, 0, 46),
+	"double_initialized_strike": Vector3(20, 0, 66),
+	"char_rune_amplification": Vector3(108, 0, 72),
+	"string_curse_of_ra": Vector3(24, 0, 24),
+	"const_life_drain": Vector3(100, 0, 20),
 }
 # Blighted Sprites (P3): six roam spots round the arena, each over 30 m from the
 # player spawn (60, 40) so none aggroes at the start (16 m).

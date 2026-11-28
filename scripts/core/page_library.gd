@@ -1,208 +1,100 @@
 extends RefCounted
-# The five MVP Grimoire pages built in code (GDD §5, Tech Spec §3.2) until the
-# PageDatabase's data/pages/<id>.tres files land (P5). Only AbilityPage fields
-# are set, so the swap is a load() per page. Ability-specific constants that
-# have no AbilityPage field (orbit radius and speed, teleport distance, buff
-# sizes) live with the code that runs them.
+# The Grimoire's pages, built in code. Since S-05 [Sir, 2026-11-28;
+# production/skills/e_rank_spells.md] the Grimoire holds exactly the ten E-rank
+# spells; they replace every earlier page (the 20 roster skills, the Gambler set,
+# the Phoenix and the first MVP pages). All ten are rank E. The start loadout's five
+# are unlocked from the start; the other five are found in the world and unlocked
+# by solving their Code Assembly, which teaches the page's own concept [Sir, 2026-11-28].
+# Their runtime is scripts/combat/e_spells.gd (numbers there); a page carries the
+# display and teaching data: title, kind, type, concept, description, the RMB part,
+# the lesson (the sheet's "Lesson descriptions" text, verbatim), cost and cooldown.
 
 const AbilityPage = preload("res://scripts/core/ability_page.gd")
-const IDS := ["scorch_and_burn", "cultivate", "ring_of_fire", "quick_step", "sage_arts", "dragons_breath", "firefly", "explosion",
-	"flight_of_the_phoenix", "call_of_the_phoenix", "rise_of_the_phoenix", "heads_or_tails", "where_are_my_coins", "let_it_ride", "all_in"]
 const CodeAssembly = preload("res://scripts/core/code_assembly.gd")
-# Teaching content [Sir, 2026-11-14: C++, one beginner lesson per page, in
-# course order; original text]: [lesson, Grimoire tip, chant concept tags].
-const LESSONS := ["C++ Intro", "C++ Get Started", "C++ Syntax", "C++ Output", "C++ Comments", "C++ Variables", "C++ User Input", "C++ Data Types",
-	"C++ Operators", "C++ Strings", "C++ Math", "C++ Booleans", "C++ If...Else", "C++ Switch", "C++ While Loop"]
-const TEACH := {
-	"scorch_and_burn": ["C++ Intro: every C++ program, from a tiny test to a whole game, is built on the same skeleton. Scorch and Burn is the simplest spell, so it shows that skeleton bare.\n\nIn this incantation:\n• `#include <iostream>` loads the input/output library. Without it, the program has no way to speak.\n• `int main() { ... }` is the entry point. The computer starts reading here, and only here.\n• `cout << \"...\";` is the spell's one action. It sends the fireball's line to the screen.\n• `return 0;` ends main and reports success. 0 means everything went fine.\n\nThe curly braces { } mark where main begins and ends. Every line of the spell lives between them. (The using line is explained on Ring of Fire's page.)",
-		"Read a program from the top: the #include line first, then main. Nothing outside main runs on its own.",
-		["include", "main", "return"]],
-	"cultivate": ["C++ Get Started: you write C++ in a .cpp file. A compiler checks it and turns it into a program the computer can run. When it runs, it starts at the first line inside main() and works down, one statement at a time.\n\nCultivate shows that order:\n• The first cout prints \"Cultivate: focus gathers.\"\n• The second cout runs only after the first is done: \"Power, mastery and speed rise.\"\n• `return 0;` runs last and closes the program.\n\nSwap the two cout lines and the messages swap too. In C++, the order you write is the order things happen. That is why the lines must be arranged correctly in Code Assembly. (Both messages print on one line; Quick Step's page shows how to break lines.)",
-		"Order matters: the second cout prints after the first. To make something happen first, put it first in main.",
-		["compile", "main", "order"]],
-	"ring_of_fire": ["C++ Syntax: syntax is the grammar of C++. Break it and the compiler refuses to build your program.\n\nThree rules hold this ring together:\n• Every statement ends with a semicolon `;`. It is the full stop of C++, and each cout line ends with one.\n• Curly braces `{ }` group statements into a block. main's block holds both of the ring's lines.\n• `using namespace std;` lets you write cout instead of `std::cout`. Both name the same tool from std, the standard library.\n\nSpaces and line breaks mostly don't matter to the compiler. Semicolons and braces do. Forget one ; and the compiler reports an error, often on the line after the mistake.",
-		"Every { needs its matching }. A missing ; is the most common beginner error: the compiler reports it on the next line.",
-		["semicolon", "braces", "namespace"]],
-	"quick_step": ["C++ Output: cout (say \"see-out\") writes to the screen. The << arrows push each piece into it, left to right.\n\nQuick Step uses two tools:\n• `cout << \"Quick Step!\"` sends the text in quotes to the screen.\n• `<< endl` ends the line, so the next output starts on a fresh one.\n\nYou can chain as many << pieces as you like in one statement. Writing `\\n` inside the text also starts a new line. Without `endl` or `\\n`, both of Quick Step's lines would run together, just like Cultivate's do.",
-		"cout does not add line breaks on its own: two couts without endl or \\n print on the same line.",
-		["cout", "chaining", "endl"]],
-	"sage_arts": ["C++ Comments: a comment is a note for people. The compiler skips it completely, so it never changes what the program does.\n\nIn this incantation:\n• `//` starts a line comment. Everything after it, to the end of the line, is ignored. Sage Arts uses one to say when it works: out of combat.\n• `/*` starts a block comment and `*/` ends it. Everything between them is ignored, even across several lines.\n\nGood comments explain why code exists. They also switch a line off without deleting it: put `//` in front of it, and that line stops running.",
-		"Commenting a line out is a safe way to switch it off without deleting it. A /* must always be closed by */.",
-		["line_comment", "block_comment"]],
-	"dragons_breath": ["C++ Variables: a variable is a named box that holds a value. You create one by giving a type, a name and, usually, a starting value.\n\nDragon's Breath keeps its numbers in two boxes:\n• `int ticks = 20;` makes a whole-number box called ticks, holding 20: the breath's 20 hits.\n• `double power = 0.02;` makes a decimal box called power, holding 0.02: 2% of Magic Pow per hit.\n• `cout << \"Breath ticks: \" << ticks` prints the label, then the value inside ticks, not the word \"ticks\".\n\nHere = means \"store this\", not \"is equal to\". A name may use letters, digits and _, but can't start with a digit. Put const in front, as in `const int SECONDS = 10;`, and the value can never change.",
-		"A variable must be declared before it is used, and its name may not start with a digit or be a C++ keyword.",
-		["declare", "assign", "const"]],
-	"firefly": ["C++ User Input: cin (say \"see-in\") reads what the user types. The >> arrows point from the keyboard into a variable.\n\nFirefly asks how many enemies it has locked:\n• `int targets;` makes an empty whole-number box. cin needs a box ready to fill.\n• `cout << \"How many targets? \";` asks first, so the user knows what to type.\n• `cin >> targets;` waits for a number and stores it in targets.\n• `30 / targets` splits the 30 missiles: 2 targets get 15 each.\n\nThe box's type decides what cin accepts: an int takes whole numbers only. cin also stops reading at the first space, so it reads one word or number at a time.",
-		"cin stops reading a word at the first space. Prompt first with cout so the user knows what to type.",
-		["cin", "extract", "prompt"]],
-	"explosion": ["C++ Data Types: every variable has a type. The type decides what the box can hold and how much memory it takes.\n\nExplosion's numbers each need a different type:\n• `int damage = 1000;` holds a whole number: the 1000% blast.\n• `double radius = 25.0;` holds a decimal: the 25 m radius. A double keeps about 15 digits; a float about 7.\n• `bool charged = true;` holds only true or false: is the charge complete? cout prints true as 1 and false as 0.\n\nTwo more types: char holds one character in single quotes, like `'E'`, and string holds text in double quotes. auto lets the compiler pick the type from the value you give.",
-		"Pick the smallest type that fits the value: whole counts are int, measurements are double, yes/no flags are bool.",
-		["int", "double", "bool", "char", "string", "auto"]],
-	"flight_of_the_phoenix": ["C++ Operators: operators are the symbols that do maths and change values. `+ - * /` add, subtract, multiply and divide. `%` gives the remainder of a division.\n\nFlight of the Phoenix works out its own numbers:\n• `climb / seconds` divides the 30 m climb by its 5 seconds: 6 metres every second.\n• `100 * 5` multiplies: at the top of the climb the dive hits for 500%.\n• `mp -= 80;` is a shortcut for `mp = mp - 80;`: the spell's cost taken from your MP. `+=`, `*=` and `/=` work the same way.\n• `kills++;` adds exactly one. `--` takes one away.\n\nDividing two `int` values throws away the remainder: `7 / 2` is 3, and `7 % 2` is the 1 that was left. Use a `double` when you need the decimals.",
-		"Operators follow maths order: * and / before + and -. Brackets go first, so (t - 2) / 3 subtracts before it divides.",
-		["arithmetic", "remainder", "compound_assign", "increment"]],
-	"call_of_the_phoenix": ["C++ Strings: a `string` holds text, like a spell's name. It needs `#include <string>` at the top, and its text goes in double quotes.\n\nCall of the Phoenix announces itself in text:\n• `string spell = \"Call of the Phoenix\";` stores the name in a string variable.\n• `spell.length()` asks the string how many characters it holds, spaces included.\n• `first + \" \" + second` joins strings end to end. Here + means \"stick together\", not \"add\".\n• `call += \" of the Phoenix\";` adds more text onto the end of `call`.\n\nA string is always in double quotes; a single character in single quotes is a `char`. You can join a string to text in quotes, but not straight to a number: print numbers with << instead.",
-		"length() counts every character, spaces too: \"Fire rain\" is 9 long.",
-		["string", "length", "concatenate"]],
-	"rise_of_the_phoenix": ["C++ Math: `#include <cmath>` brings in a toolbox of maths functions. You call one by its name, with the values it needs in brackets.\n\nRise of the Phoenix counts its way to rebirth:\n• `min(kills, 20)` gives the smaller of two values, so the counter never shows more than 20/20.\n• `max(hp, 100.0)` gives the larger: the phoenix rises with at least full health.\n• `sqrt(400)` is the square root, 20: the blast's knockback reach.\n• `pow(2, 5)` is 2 to the power of 5: 32.\n• `round(heal)` rounds to the nearest whole number: 2.4 becomes 2.\n\nA function call like `sqrt(x)` gives back a value, so you can print it, store it, or put it inside another call: `sqrt(pow(x, 2) + pow(y, 2))` is the distance between two points.",
-		"Mixing int and double in max or min fails: write max(hp, 100.0), not max(hp, 100), when hp is a double.",
-		["cmath", "min_max", "sqrt_pow", "round"]],
-	"heads_or_tails": ["C++ Booleans: a `bool` holds one of two values, `true` or `false`, just like a coin has two faces. Programs use bools to answer yes-or-no questions.\n\nHeads or Tails flips its answers:\n• `bool heads = true;` stores a yes: this flip came up heads.\n• `(target <= range)` is a comparison. It asks a question and gives back a bool: is the target inside the 30 m range?\n• `==` asks \"is equal to\" and `!=` asks \"is not equal to\". `<`, `>`, `<=` and `>=` compare sizes.\n• `cout` prints true as 1 and false as 0. Put `boolalpha` in front and it prints the words true and false instead.\n\nDon't mix up `=` and `==`: one equals sign stores a value, two ask a question.",
-		"A comparison is itself a bool: (bounces > 3) is false until the fourth bounce. Brackets keep it apart from the << arrows.",
-		["bool", "true_false", "comparison", "boolalpha"]],
-	"where_are_my_coins": ["C++ If...Else: `if` lets a program choose. It checks a condition, and only when the condition is true does it run the block in `{ }` that follows.\n\nWhere are my Coins? decides when to spend:\n• `if (coins == 10) { ... }` runs its block only with a full pocket of 10 coins.\n• `else { ... }` runs when the condition is false: keep collecting.\n• `else if (slow > 0)` checks a second condition only when the first one failed, so exactly one branch runs.\n• `&&` means \"and\": `coins == 10 && buffed` needs both to be true. `||` means \"or\", and `!` turns true into false.\n\nThe condition always sits in round brackets, and there is no semicolon after `if (...)`: a stray ; ends the if on the spot.",
-		"Only one branch of an if / else if / else chain runs: the first whose condition is true, or else the last.",
-		["if", "else", "else_if", "logic"]],
-	"let_it_ride": ["C++ Switch: `switch` compares one value against a list of fixed cases and jumps to the one that matches. It reads like a dice table.\n\nLet it Ride rolls the die and looks the result up:\n• `switch (roll) { ... }` picks which case to run from the value of roll.\n• `case 6:` marks where the code for a 6 begins: the jackpot.\n• `break;` stops the switch. Without it, the code runs straight on into the next case, which is called falling through.\n• `default:` runs when no case matches, like an else.\n\nStacking cases with no code between them, as in `case 1: case 2: case 3:`, sends all three rolls to the same lines: a low roll. A case value must be a constant, such as 6 or 'H', never a variable.",
-		"Forgetting break is the classic switch bug: the next case runs too. Put break at the end of every case unless you mean to fall through.",
-		["switch", "case", "break", "default"]],
-	"all_in": ["C++ While Loop: a `while` loop runs its block again and again, as long as its condition stays true. It checks the condition before every round.\n\nAll In counts down its gamble:\n• `while (seconds > 0) { ... }` keeps looping while time is left on the Invincibility.\n• `seconds--;` inside the block moves the loop toward its end. Something in the block must change the condition, or the loop never stops.\n• `do { ... } while (left > 0);` is the other form: it runs the block first and checks after, so it always runs at least once. Note the semicolon after its while.\n• `while (!buffed && tries < 3)` loops on a whole bool expression, so a loop can stop for more than one reason.\n\nA loop whose condition never turns false is an infinite loop: the program hangs. Before you write a loop, know what will end it.",
-		"Every while loop needs a way out: change the variable in its condition inside the block (count down, count up, or set a bool).",
-		["while", "do_while", "condition", "infinite_loop"]]
+
+## The pages in the sheet's order. CIN keeps the id scorch_and_burn (its fireball, Burn and effects).
+const E_IDS := ["main_function", "cout_revelation", "scorch_and_burn", "variable_medical_reserve", "int_initialized_blast",
+	"double_initialized_strike", "bool_barrier", "char_rune_amplification", "string_curse_of_ra", "const_life_drain"]
+## Pages found in the world and unlocked by Code Assembly (data/puzzles/code_assembly.json).
+const IDS := ["variable_medical_reserve", "double_initialized_strike", "char_rune_amplification", "string_curse_of_ra", "const_life_drain"]
+## Unlocked from the start: the start loadout (CIN, COUT, INT, BOOL, MAIN FUNCTION).
+const START_IDS := ["main_function", "cout_revelation", "scorch_and_burn", "int_initialized_blast", "bool_barrier"]
+## The always-unlocked pages, under the roster's old name (the UI reads it).
+const ROSTER_IDS := START_IDS
+
+const E := {
+	"main_function": {"cost": "No MP", "title": "MAIN FUNCTION: Entry Point", "kind": "PASSIVE", "type": "Buff", "concept": "main function",
+		"description": "When you enter combat: +20% Magic Pow, +30% of your max HP as extra health and +50% of your max MP as extra MP. The extras are used up first. All three go when you leave combat.",
+		"lesson": "`main()` is the one function every C++ program must have. The computer starts running the program there, and when `main` ends with `return 0`, the program ends and reports that it succeeded.",
+		"code": ["int main() {", "  // combat starts here", "  return 0;", "}"]},
+	"cout_revelation": {"cost": "70 MP", "title": "COUT: Revelation", "kind": "SPELL", "type": "Debuff", "concept": "cout", "mp": 70, "cd": 10,
+		"description": "LMB: a pulse flies 40 m and bursts in a 4 m blast that deals no damage. Every enemy it catches is Revealed for 5 s: it deals 30% less damage, moves 30% slower and takes 30% more damage.",
+		"effect": "Reveal", "effect_s": 5.0,
+		"lesson": "`cout` (\"character output\") sends text or values to the screen, e.g. `cout << \"Revealed\";` prints the word Revealed. It's how a program shows information to the user.",
+		"code": ["cout << \"Revealed\";"]},
+	"scorch_and_burn": {"cost": "Scorch: no MP; Burn: 50 MP on release", "title": "CIN: Scorch and Burn", "kind": "SPELL", "type": "Attack", "concept": "cin", "mp": 0, "cd": 0, "damage": 0.20,
+		"description": "Scorch (LMB): a fireball every 0.5 s while held, no MP. 20% Pow in a 1.5 m blast, then Burn: 3% Pow per second for 5 s.",
+		"special": "Burn (RMB): hold up to 5 s to charge (you move at half speed), release to fire; it fires on its own when full. From 60% Pow, a 3 m blast and a 5%/s Burn at a tap, up to 180% Pow, 6 m and 15%/s at full. 50 MP on release, 10 s cooldown. The stronger Burn wins and its timer refreshes.",
+		"special_dmg": 1.80, "special_cd": 10, "effect": "Burn", "effect_s": 5.0,
+		"lesson": "`cin` (\"character input\") pauses the program until the user types something, then stores it in a variable: `cin >> charge;` waits for a number and puts it in `charge`.",
+		"code": ["double charge;", "cin >> charge;"]},
+	"variable_medical_reserve": {"cost": "No MP", "hint": "A variable is declared once with its type; after that, assign to it with = and no type.", "title": "VARIABLE: Medical Reserve", "kind": "PASSIVE", "type": "Heal", "concept": "variable",
+		"description": "Each kill stores 5% of your max HP and max MP, shown as see-through HP and MP. It fills in 5 s after your last kill; each kill stacks another 5% and restarts the timer, up to 50%.",
+		"lesson": "A variable is a named storage box in memory. It holds one value of its type, and that value can be read or changed later: `int reserve = 5; reserve = 10;`.",
+		"code": ["int reserve = 5;", "reserve = 10;"]},
+	"int_initialized_blast": {"cost": "60 MP", "title": "INT: Initialized Blast", "kind": "SPELL", "type": "Attack", "concept": "int", "mp": 60, "cd": 10, "damage": 1.50,
+		"description": "LMB to cast (60 MP), then 3 s to initialize: each click adds a beam, up to 5, and pages can't turn. Then LMB fires the beams one at a time: 150% Pow in all, split evenly. Each beam is 30 m by 1 m and pierces. Kept beams fire only on this page; the cooldown starts when they run out, another spell is cast, or after 8 s.",
+		"lesson": "`int` stores whole numbers only (…, −1, 0, 1, 2, …). If you put a decimal into an `int`, the fraction is cut off, not rounded: `int beams = 4.7;` gives 4 beams.",
+		"code": ["int beams = 4.7; // 4"]},
+	"double_initialized_strike": {"cost": "50 MP + 10 per level", "hint": "Use double for anything with a fraction: 1.25 in an int would lose the .25.", "title": "DOUBLE: Initialized Strike", "kind": "SPELL", "type": "Attack", "concept": "double", "mp": 50, "cd": 15, "damage": 2.50,
+		"description": "LMB to cast, then 3 s to initialize: the first click is level 1 (50 MP), each further click a level more (+10 MP), up to 5. Level 5 fires at once. The Strike: 250% Pow x 1.00-2.00 to every enemy in a 40 m by 2.5 m beam over 3 s; you can't move while it fires.",
+		"special": "RMB fires the Strike early at the level reached.",
+		"lesson": "`double` stores numbers with decimals (1.00, 1.25, 1.75). It's used whenever a value needs fractions, unlike `int`.",
+		"code": ["double power = 1.25;"]},
+	"bool_barrier": {"cost": "5 MP per second", "title": "BOOL: Barrier", "kind": "SPELL", "type": "Defense", "concept": "bool", "mp": 5, "cd": 0,
+		"description": "LMB turns a 3 m Barrier on or off: it follows you, blocks enemy bodies and projectiles, and lets your spells out. It has 200% of your max HP and costs 5 MP per second. It drops when it breaks or your MP is below 5; it comes back with the HP it had left and regains 10% per second while down.",
+		"lesson": "`bool` holds only `true` or `false`. It's used for yes/no states, and `!` flips it: `barrierOn = !barrierOn;`.",
+		"code": ["bool barrierOn = false;", "barrierOn = !barrierOn;"]},
+	"char_rune_amplification": {"cost": "30 MP", "hint": "A char takes single quotes and one character: 'K', never \"K\" (that is a string).", "title": "CHAR: Rune Amplification", "kind": "SPELL", "type": "Buff", "concept": "char", "mp": 30, "cd": 15,
+		"description": "LMB locks onto an enemy within 40 m; 0.5 s later a beam flies to it. You gain Amplify for 5 s, by the first letter of its name, from A (+30% Pow, +20% Max MP, +15% Mov Spd, +15% Mastery) to Z (+150%, +80%, +60%, +50%).",
+		"effect": "Amplify", "effect_s": 5.0,
+		"lesson": "`char` stores exactly one character, written in single quotes: `'A'`, `'K'`, `'Z'`. Characters can be compared with `==`: `letter == 'K'`.",
+		"code": ["char letter = 'K';", "if (letter == 'K') { }"]},
+	"string_curse_of_ra": {"cost": "60 MP", "hint": "length() counts every character, spaces too: \"Forest Ghoul\" is 12 long.", "title": "STRING: Curse of Ra", "kind": "SPELL", "type": "Debuff", "concept": "string", "mp": 60, "cd": 20,
+		"description": "LMB: a 6 m field round you for 6 s. Each enemy that touches it is cursed once for 5 s: 2% per character of its name (spaces count), up to 40%, off its damage and speed and onto its skill cooldowns.",
+		"effect": "Curse of Ra", "effect_s": 5.0,
+		"lesson": "`string` stores text: a sequence of characters in order, written in double quotes: `\"Forest Ghoul\"`. The order matters: `\"Ghoul\"` isn't `\"Ghuol\"`.",
+		"code": ["string name = \"Forest Ghoul\";", "name.length(); // 12"]},
+	"const_life_drain": {"cost": "No MP", "hint": "Give a const its value when you declare it; the compiler refuses any later change.", "title": "CONST: Life Drain", "kind": "SPELL", "type": "Attack", "concept": "const", "mp": 0, "cd": 0,
+		"description": "Hold LMB to latch onto an enemy in front of you within 12 m: 4% of its max HP per second, half of it healing you. The latch breaks out of sight. Life Drain ignores every buff and debuff.",
+		"special": "Consume (hold RMB): restore 2% of your max HP and max MP per second, slowed by 80%.",
+		"lesson": "`const` makes a variable read-only: `const double DRAIN = 0.04;`. Any later attempt to change it is a compile error. It protects values that must never change.",
+		"code": ["const double DRAIN = 0.04;"]},
 }
 
 static func make(id: String) -> Resource:
+	if not E.has(id): return null
+	var r: Dictionary = E[id]
 	var p: Resource = AbilityPage.new()
 	p.id = StringName(id)
-	match id:
-		"scorch_and_burn":
-			p.title = "Scorch and Burn"
-			p.kind = AbilityPage.Kind.ATTACK
-			p.description = "Launch a medium-sized fireball. On contact with an enemy or obstacle, it explodes dealing AOE damage in a small radius."
-			p.special_description = "Launch a massive fireball at a targeted area. On impact, it detonates dealing large AOE damage to all enemies within the blast zone."
-			p.damage_pct = 0.10
-			p.effect_id = "Burn"
-			p.effect_s = 5.0
-			p.special_damage_pct = 0.50
-			p.special_cooldown_s = 15.0
-			p.special_effect_s = 10.0
-			p.mastery_applies = true # the special's cooldown
-		"cultivate":
-			p.title = "Cultivate"
-			p.kind = AbilityPage.Kind.SKILL
-			p.description = "Channel inner focus. For 10 seconds, the player gains increased Magic Power, Spell Mastery, and Attack Speed."
-			p.cooldown_s = 20.0
-			p.duration_s = 10.0
-		"ring_of_fire":
-			p.title = "Ring of Fire"
-			p.kind = AbilityPage.Kind.SPELL
-			p.description = "Summon 6 fireballs that orbit the player in a ring. The fireballs persist for 10 seconds, dealing damage and Scorched Slow to any enemy they touch."
-			p.rank_req = "D"
-			p.mp_cost = 30.0
-			p.cooldown_s = 15.0
-			p.mastery_applies = true
-			p.damage_pct = 0.15
-			p.duration_s = 10.0
-		"quick_step":
-			p.title = "Quick Step"
-			p.kind = AbilityPage.Kind.SKILL
-			p.description = "Instantly teleport 5 meters in the direction of the currently held movement key. If no movement key is held, the player teleports forward."
-			p.cooldown_s = 10.0
-		"dragons_breath":
-			p.title = "Dragon's Breath"
-			p.kind = AbilityPage.Kind.SPELL
-			p.description = "Breathe a continuous torrent of flame for 10 seconds, scorching every enemy caught in the blaze. While breathing, you cannot use other attacks, skills or spells."
-			p.mp_cost = 50.0
-			p.cooldown_s = 20.0
-			p.mastery_applies = true
-			p.damage_pct = 0.02 # per tick, every 0.5 s for 10 s (20 ticks, 40% in all) [Sir, 2026-11-14]
-			p.effect_id = "Burn"
-			p.effect_s = 5.0
-			p.duration_s = 10.0
-		"firefly":
-			p.title = "Firefly"
-			p.kind = AbilityPage.Kind.SPELL
-			p.description = "Lock on to up to 5 enemies in sight and launch 30 tiny missiles into the sky, which split and rain down on the locked targets."
-			p.mp_cost = 70.0
-			p.cooldown_s = 15.0
-			p.mastery_applies = true
-			p.damage_pct = 0.30 # per missile
-			p.effect_id = "Burn"
-			p.effect_s = 5.0
-		"explosion":
-			p.title = "Explosion"
-			p.kind = AbilityPage.Kind.SPELL
-			p.description = "Aim at a distant area and channel for 20 seconds. Once fully charged, the locked area erupts in a cataclysmic explosion. While charging you cannot move, look around or use abilities, and taking damage breaks the spell."
-			p.mp_cost = 0.0 # needs full MP and spends all of it (spell_service)
-			p.cooldown_s = 300.0
-			p.mastery_applies = true
-			p.damage_pct = 10.0
-			p.effect_id = "Burn"
-			p.effect_s = 5.0
-			p.duration_s = 20.0 # the charge
-		"flight_of_the_phoenix":
-			p.title = "Flight of the Phoenix"
-			p.kind = AbilityPage.Kind.SPELL
-			p.description = "Pull every enemy within 20 metres to you, then rise 30 metres into the sky on wings of flame. Choose a spot inside the burning ring and dive: the higher you climbed, the harder you land."
-			p.mp_cost = 80.0
-			p.cooldown_s = 60.0
-			p.mastery_applies = true
-			p.damage_pct = 1.0 # 100% until 2 s of climb, then up to 500% at the peak (spell_service)
-			p.effect_id = "Burn"
-			p.effect_s = 5.0
-		"call_of_the_phoenix":
-			p.title = "Call of the Phoenix"
-			p.kind = AbilityPage.Kind.SPELL
-			p.description = "Hold still and mark up to three areas on the ground. When the call ends, a phoenix's storm of fireballs rains down on every marked area."
-			p.mp_cost = 50.0
-			p.cooldown_s = 30.0
-			p.mastery_applies = true
-			p.damage_pct = 0.10 # each fireball is a basic Scorch and Burn fireball
-			p.effect_id = "Burn"
-			p.effect_s = 5.0
-			p.duration_s = 5.0
-		"rise_of_the_phoenix":
-			p.title = "Rise of the Phoenix"
-			p.kind = AbilityPage.Kind.PASSIVE
-			p.description = "Every burning enemy you kill feeds the flame: +2% max HP and +2% max MP. After 20 kills the phoenix is ready: the next time you fall, you rise again in a burst of fire."
-			p.damage_pct = 2.0 # the rebirth blast
-			p.effect_id = "Burn"
-			p.effect_s = 5.0
-		"heads_or_tails":
-			p.title = "Heads or Tails"
-			p.kind = AbilityPage.Kind.ATTACK
-			p.rank_req = "D"
-			p.description = "Flick a spinning coin at a single enemy (30 m). An enemy holding Pocket Change passes the coin on: it bounces to another enemy with Pocket Change within 10 m, up to 3 times, hitting harder each bounce."
-			p.special_description = "Throw a giant coin that bursts in a 20 m blast, leaving every enemy it catches with Pocket Change for 10 seconds."
-			p.damage_pct = 0.80
-			p.special_damage_pct = 1.20
-			p.special_cooldown_s = 20.0
-			p.special_effect_s = 10.0
-			p.effect_id = "Pocket Change"
-			p.effect_s = 10.0
-			p.mastery_applies = true # the special's cooldown
-		"where_are_my_coins":
-			p.title = "Where are my Coins?"
-			p.kind = AbilityPage.Kind.PASSIVE
-			p.rank_req = "D"
-			p.description = "Every kill drops a coin into your pocket, up to 10. With 10 coins, the moment you have any buff your pockets spill: every enemy within 30 m gets Heavy Pockets, slowed 80% and recovering over 10 seconds."
-			p.effect_id = "Heavy Pockets"
-			p.effect_s = 10.0
-		"let_it_ride":
-			p.title = "Let it Ride"
-			p.kind = AbilityPage.Kind.SPELL
-			p.rank_req = "D"
-			p.description = "Roll the die. 1-3: lose every buff (next roll comes sooner). 4-5: Gambler's High. 6: the Jackpot. Roll low twice in a row and you're hooked: Gambling Addiction."
-			p.mp_cost = 0.0
-			p.cooldown_s = 5.0
-			p.duration_s = 20.0 # Gambler's High (the Jackpot lasts 10 s)
-		"all_in":
-			p.title = "All In"
-			p.kind = AbilityPage.Kind.SPELL
-			p.rank_req = "D"
-			p.description = "Sacrifice 99% of your current HP and become Invincible for 10 seconds. If any buff is active when the Invincibility ends, every lost HP returns and you gain 200% Magic Pow for 10 seconds; if not, -70% Mov Spd and Atk Spd for 5 seconds."
-			p.mp_cost = 0.0
-			p.cooldown_s = 60.0
-			p.duration_s = 10.0
-		"sage_arts":
-			p.title = "Sage Arts"
-			p.kind = AbilityPage.Kind.PASSIVE
-			p.description = "When out of combat, the player passively regenerates HP and MP over time."
-			p.rank_req = "D"
-		_:
-			return null
-	p.lesson = TEACH[id][0]
-	p.hints = TEACH[id][1]
-	p.concepts = PackedStringArray(TEACH[id][2])
-	p.code_lines = PackedStringArray(CodeAssembly.shown(id).get("lines", [])) # the Tech Spec block (variant 0)
+	p.title = String(r.title)
+	p.kind = AbilityPage.Kind.PASSIVE if r.kind == "PASSIVE" else AbilityPage.Kind.SPELL
+	p.skill_type = String(r.type)
+	p.concept = String(r.concept)
+	p.rank_req = "E"
+	p.description = String(r.description)
+	p.special_description = String(r.get("special", ""))
+	p.lesson = String(r.lesson)
+	p.mp_cost = float(r.get("mp", 0.0))
+	p.cost_text = String(r.get("cost", ""))
+	p.cooldown_s = float(r.get("cd", 0.0))
+	p.mastery_applies = p.cooldown_s > 0.0 # Spell Mastery keeps its job: shorter cooldowns
+	p.damage_pct = float(r.get("damage", 0.0))
+	p.special_damage_pct = float(r.get("special_dmg", 0.0))
+	p.special_cooldown_s = float(r.get("special_cd", 0.0))
+	p.effect_id = String(r.get("effect", ""))
+	p.effect_s = float(r.get("effect_s", 0.0))
+	p.code_lines = PackedStringArray(CodeAssembly.shown(id).get("lines", r.code)) if id in IDS else PackedStringArray(r.code) # a Code Assembly page shows its bank's variant 0
+	p.hints = String(r.get("hint", ""))
+	p.concepts = PackedStringArray([String(r.concept)])
 	return p

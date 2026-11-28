@@ -144,23 +144,23 @@ static func run(check: Callable, c: Node3D) -> void:
 	await tree.physics_frame
 	sh.alert_to(p.global_position)
 	sh.pounce_ready = s.run.time + 30.0
-	c.effects.apply(sh.enemy_id, "Scorched Slow", 2.0, s.run.time, "player")
+	c.effects.apply(sh.enemy_id, "Reveal", 2.0, s.run.time, "player") # COUT's Reveal: -30% speed [S-05]
 	s.step(DT)
 	var a0: Vector3 = sh.global_position
 	for i in 30:
 		put_player(c, Vector3(60, 0, 58))
 		s.step(DT)
 	var slow_d := flat(sh.global_position).distance_to(flat(a0))
-	check.call(slow_d < Sprite.SPEED * 0.5 * 0.1 + 0.05 and slow_d > 0.1, "Scorched Slow: it chases at 10%% speed (%.2f m in 0.5 s)" % slow_d)
+	check.call(slow_d < Sprite.SPEED * 0.5 * 0.7 + 0.05 and slow_d > Sprite.SPEED * 0.5 * 0.6, "Revealed: it chases at 70%% speed (%.2f m in 0.5 s)" % slow_d)
 
 	# ---- status icons [R12] ---------------------------------------------------------------------
 	c.publish(DT)
 	await tree.process_frame
 	var enemy_icons: Array = sh.status_ids
-	check.call(enemy_icons == ["Scorched Slow"] and sh.status_row.visible, "the Sprite shows its effect icons under its HP bar (%s)" % str(enemy_icons))
+	check.call(enemy_icons == ["Reveal"] and sh.status_row.visible, "the Sprite shows its effect icons under its HP bar (%s)" % str(enemy_icons))
 	c.effects.apply(sh.enemy_id, "Burn", 5.0, s.run.time, "player")
 	c.publish(DT)
-	check.call(sh.status_ids == ["Scorched Slow", "Burn"], "two effects: two icons (%s)" % str(sh.status_ids))
+	check.call(sh.status_ids == ["Reveal", "Burn"], "two effects: two icons (%s)" % str(sh.status_ids))
 	var SI = preload("res://scripts/ui/status_icons.gd")
 	var all_tex: bool = SI.ICONS.keys().all(func(k): return SI.texture(k) != null and SI.texture(k).get_width() == 128)
 	var row_tex: bool = sh.status_row.get_children().all(func(n): return n is Sprite3D and n.texture != null)
@@ -170,7 +170,7 @@ static func run(check: Callable, c: Node3D) -> void:
 	check.call(sh.status_ids.is_empty() and not sh.status_row.visible, "effects gone: no icons")
 	var pc: Node3D = c.pcombat
 	pc.ready_at.erase("spell_2")
-	pc.use_slot("spell_2", Vector2.ZERO, s.run.time) # Cultivate
+	c.effects.apply("player", "Amplify", 5.0, s.run.time, "player") # a buff (CHAR's) beside the debuff
 	c.concuss(s.run.time + 1.5, 0.2)
 	c.publish(DT)
 	var ids: Array = c.hud.status_ids()
@@ -179,7 +179,7 @@ static func run(check: Callable, c: Node3D) -> void:
 	var tile: Control = c.hud.status_row.get_child(ids.find("Concuss"))
 	var tile_icon: bool = (tile.get_node("Icon") as TextureRect).texture == SI.texture("Concuss") and (tile.get_node("Glyph") as Label).text == ""
 	var gone: float = tile.get_meta("gone", 0.0)
-	check.call(tile_icon and "Cultivate" in ids and "Concuss" in ids and absf(gone - 0.5) < 0.05, "player buffs and debuffs under the bars %s, each with a time sweep (Concuss %.2f gone half-way)" % [str(ids), gone])
+	check.call(tile_icon and "Amplify" in ids and "Concuss" in ids and absf(gone - 0.5) < 0.05, "player buffs and debuffs under the bars %s, each with a time sweep (Concuss %.2f gone half-way)" % [str(ids), gone])
 	s.stats.modifiers.clear()
 
 	# ---- unequip [R12 bug 2] --------------------------------------------------------------------
@@ -199,9 +199,10 @@ static func run(check: Callable, c: Node3D) -> void:
 	steps(c, 0.5)
 	s.input.mouse_source = saved_m
 	check.call(pc.basic_casts == b0 and pc.special_casts == s0 and c.projectiles.shots.is_empty(), "an empty attack slot: LMB and RMB cast nothing")
-	pc.equip("spell_3", s.grimoire.page("cultivate"))
+	pc.equip("spell_3", s.grimoire.page("cout_revelation"))
 	pc.ready_at.erase("spell_3")
-	var n_cult: int = int(pc.casts.get("cultivate", 0))
+	pc.mp = 100.0
+	var n_cult: int = int(pc.casts.get("cout_revelation", 0))
 	var kq := {KEY_3: true}
 	var saved_k: Callable = s.input.key_source
 	s.input.key_source = func(k: int) -> bool: return kq.get(k, false)
@@ -214,25 +215,24 @@ static func run(check: Callable, c: Node3D) -> void:
 	s.input.mouse_source = saved_m
 	s.input.key_source = saved_k
 	s.step(DT)
-	check.call(int(pc.casts.get("cultivate", 0)) == n_cult + 1, "page 3 + LMB still casts a skill with no attack page equipped")
+	check.call(int(pc.casts.get("cout_revelation", 0)) == n_cult + 1, "page 3 + LMB still casts its spell with no CIN page equipped")
 
 	# ---- New game (wipe progress) [R12] ------------------------------------------------------------
 	s.restart()
 	await tree.physics_frame
-	for id in PageLibrary.IDS: s.meta.unlock(id)
 	s.meta.set_rank("D")
 	s.meta.chant_tier["magic_pow"] = 3
 	var pm: CanvasLayer = c.pause_menu
 	s.handle_action("pause")
 	pm.buttons.restart.pressed.emit()
 	await tree.physics_frame
-	var kept: bool = s.meta.rank == "D" and s.meta.unlocked.size() == PageLibrary.IDS.size() and s.progression.rank == "D"
+	var kept: bool = s.meta.rank == "D" and s.progression.rank == "D" and s.grimoire.listed().size() == 5
 	s.handle_action("pause")
 	pm.buttons.new_game.pressed.emit()
 	var armed: bool = pm.wipe_armed and pm.visible and s.meta.rank == "D" and pm.buttons.new_game.text.begins_with("Confirm")
 	pm.buttons.new_game.pressed.emit()
 	await tree.physics_frame
-	check.call(kept, "Restart run keeps the profile (rank D, every page)")
+	check.call(kept, "Restart run keeps the profile (rank D; the start loadout's five pages)")
 	check.call(armed and s.meta.rank == "E" and s.meta.unlocked == s.meta.START_PAGES and s.meta.chant_tier.is_empty() and s.progression.rank == "E" and s.progression.level == 1 and not s.paused() and not pm.visible, "New game: the first click arms it, the second wipes pages, rank and chant tiers and starts from zero")
 	s.handle_action("pause")
 	pm.buttons.new_game.pressed.emit()

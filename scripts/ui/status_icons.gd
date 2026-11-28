@@ -11,17 +11,15 @@ const ICONS := {
 	"Burn": {"color": Color(0.95, 0.42, 0.1), "glyph": "B", "label": "Burn", "debuff": true, "file": "debuff_shadow_burn.png"},
 	"Scorched Slow": {"color": Color(0.7, 0.2, 0.55), "glyph": "S", "label": "Scorched Slow", "debuff": true, "file": "debuff_slow.png"},
 	"Concuss": {"color": Color(0.9, 0.8, 0.2), "glyph": "!", "label": "Concussed", "debuff": true, "file": "debuff_stun.png"},
-	"Phoenix Concuss": {"color": Color(1.0, 0.55, 0.15), "glyph": "!", "label": "Concussed (Phoenix)", "debuff": true, "file": "debuff_stun.png"},
 	"Cultivate": {"color": Color(0.35, 0.7, 0.35), "glyph": "C", "label": "Cultivate", "debuff": false, "file": "buff_focus.png"},
 	"Sage Arts": {"color": Color(0.85, 0.75, 0.3), "glyph": "+", "label": "Sage Arts", "debuff": false, "file": "buff_regen_potion.png"},
-	"Pocket Change": {"color": Color(0.95, 0.8, 0.25), "glyph": "$", "label": "Pocket Change", "debuff": true, "file": "debuff_curse.png"},
-	"Heavy Pockets": {"color": Color(0.75, 0.6, 0.2), "glyph": "H", "label": "Heavy Pockets", "debuff": true, "file": "debuff_freeze.png"},
-	"Gambler's High": {"color": Color(0.35, 0.85, 0.4), "glyph": "G", "label": "Gambler's High", "debuff": false, "file": "buff_luck.png"},
-	"Jackpot": {"color": Color(1.0, 0.85, 0.2), "glyph": "J", "label": "I JUST HIT THE JACKPOT!", "debuff": false, "file": "buff_strength.png"},
-	"All In": {"color": Color(0.9, 0.9, 1.0), "glyph": "I", "label": "All In: Invincible", "debuff": false, "file": "buff_nature_shield.png"},
-	"All In: Won": {"color": Color(0.9, 0.2, 0.3), "glyph": "W", "label": "All In: Won", "debuff": false, "file": "buff_energy_burst.png"},
-	"All In: Bust": {"color": Color(0.4, 0.4, 0.5), "glyph": "X", "label": "All In: Bust", "debuff": true, "file": "debuff_heartbreak.png"},
-	"Gambling Addiction": {"color": Color(0.55, 0.25, 0.7), "glyph": "A", "label": "Gambling Addiction", "debuff": true, "file": "debuff_confusion.png"},
+	# the E-rank spells [S-06, Sir 2026-11-28]; the Gambler and Phoenix effects are gone with their spells
+	"Reveal": {"color": Color(0.85, 0.85, 0.95), "glyph": "R", "label": "Reveal", "debuff": true, "file": "debuff_heartbreak.png"},
+	"Curse of Ra": {"color": Color(0.9, 0.7, 0.2), "glyph": "C", "label": "Curse of Ra", "debuff": true, "file": "debuff_curse.png"},
+	"Amplify": {"color": Color(0.5, 0.4, 0.95), "glyph": "A", "label": "Amplify", "debuff": false, "file": "buff_magic_orb.png"},
+	"Entry Point": {"color": Color(0.9, 0.3, 0.3), "glyph": "E", "label": "Entry Point", "debuff": false, "file": "buff_strength.png"},
+	"Medical Reserve": {"color": Color(0.4, 0.85, 0.5), "glyph": "+", "label": "Medical Reserve", "debuff": false, "file": "buff_guardian_spirit.png"},
+	"Barrier": {"color": Color(0.45, 0.85, 1.0), "glyph": "O", "label": "Barrier", "debuff": false, "file": "buff_nature_shield.png"},
 }
 
 static var _tex := {}

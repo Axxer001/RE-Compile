@@ -849,7 +849,7 @@ static func run(check: Callable, c: Node3D) -> void:
 	keys[MOUSE_BUTTON_RIGHT] = true
 	keys[KEY_W] = true
 	steps(c, 30)
-	check.call(absf(p.camera.fov - T.fov) < 0.5 and p.aim_t == 0.0 and absf(p.horizontal_speed() - RUN) < 0.05, "RMB (special attack) neither zooms nor slows: FOV %.0f, %.2f m/s" % [p.camera.fov, p.horizontal_speed()])
+	check.call(absf(p.camera.fov - T.fov) < 0.5 and p.aim_t == 0.0 and absf(p.horizontal_speed() - RUN * 0.5) < 0.1, "RMB on CIN never zooms; charging its Burn halves the run: FOV %.0f, %.2f m/s [S-05]" % [p.camera.fov, p.horizontal_speed()])
 	keys.erase(MOUSE_BUTTON_RIGHT); keys.erase(KEY_W)
 	steps(c, 30)
 

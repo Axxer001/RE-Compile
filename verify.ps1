@@ -10,7 +10,7 @@ Evidence (logs, captures, source hashes, summary.json) goes to evidence\<timesta
 -Fixture fail|missing-pass|hang is forwarded to suites to prove the wrapper detects failure.
 #>
 param(
-    [ValidateSet('Content', 'Simulation', 'Render', 'Mobile', 'Playthrough', 'Performance', 'All')]
+    [ValidateSet('Content', 'Simulation', 'SimArena', 'SimForest', 'Render', 'Mobile', 'Playthrough', 'Performance', 'All')]
     [string]$Suite = 'All',
     [ValidateSet('', 'fail', 'missing-pass', 'hang')]
     [string]$Fixture = '',
@@ -72,6 +72,9 @@ if ($Fixture) { $fixtureArgs = @('--', "--fixture=$Fixture") }
 $suites = @{
     Content     = { Invoke-Stage 'content' (@('--headless', '--path', '.', '-s', 'res://tools/validate_content.gd') + $fixtureArgs) 60 $true }
     Simulation  = { Invoke-Stage 'simulation' (@('--headless', '--path', '.', '-s', 'res://tests/simulation/run_simulation.gd') + $fixtureArgs) 60 $true }
+    # Q-01: Simulation split in two halves, each budgeted 50 s (40 s timed out SimArena in test_roster on 2 of 4 runs, 2026-11-27).
+    SimArena    = { Invoke-Stage 'sim-arena' (@('--headless', '--path', '.', '-s', 'res://tests/simulation/run_simulation.gd', '--', '--part=arena') + $fixtureArgs.Where({ $_ -ne '--' })) 50 $true }
+    SimForest   = { Invoke-Stage 'sim-forest' (@('--headless', '--path', '.', '-s', 'res://tests/simulation/run_simulation.gd', '--', '--part=forest') + $fixtureArgs.Where({ $_ -ne '--' })) 50 $true }
     Render      = {
         $captureDir = Join-Path $evidence 'captures'
         New-Item -ItemType Directory -Force $captureDir | Out-Null
@@ -98,7 +101,7 @@ $suites = @{
         Invoke-Stage 'performance' $perfArgs 120 $true
     }
 }
-$order = if ($Suite -eq 'All') { 'Content', 'Simulation', 'Render', 'Mobile', 'Playthrough', 'Performance' } else { @($Suite) }
+$order = if ($Suite -eq 'All') { 'Content', 'SimArena', 'SimForest', 'Render', 'Mobile', 'Playthrough', 'Performance' } else { @($Suite) }
 
 $results = @(Invoke-Stage 'import' @('--headless', '--path', '.', '--editor', '--quit') 120 $false)
 if ($results[0].status -eq 'PASS') { foreach ($s in $order) { $results += & $suites[$s] } }

@@ -57,7 +57,7 @@ const ZONE_MIN_APART := 8.0      # [design]
 const ZONE_COUNT := 24
 # Which clearings each page may lie in: Quick Step the nearest beyond the camp
 # ("near the start" [§7], still >= 25 m [R11]); the others deeper in.
-const PAGE_CLEARINGS := {"quick_step": [1], "ring_of_fire": [2, 4, 5], "sage_arts": [3, 4, 6]}
+const PAGE_CLEARINGS := {"variable_medical_reserve": [1], "double_initialized_strike": [2, 4, 5], "char_rune_amplification": [3, 4, 6]} # the first three Code Assembly pages [S-05]
 const LEDGE_TOPS := [1.0, 2.0, 3.0] # always one each: mantle tech [§7]
 const AGENT_MARGIN := 0.6        # a walker's radius plus a little, round every obstacle
 
@@ -215,7 +215,7 @@ static func _draw(rng: RandomNumberGenerator, seed: int) -> Dictionary:
 			layout.rocks.append([at.x, at.y, w, d, rng.randf_range(0.6, 1.2), rng.randf_range(-60.0, 60.0)])
 			obs.append([at, _reach(w, d)])
 	# Pages, from candidate spots in their clearings.
-	for id in ["quick_step", "ring_of_fire", "sage_arts"] + page_ids().filter(func(id): return not PAGE_CLEARINGS.has(id)):
+	for id in ["variable_medical_reserve", "double_initialized_strike", "char_rune_amplification"] + page_ids().filter(func(id): return not PAGE_CLEARINGS.has(id)):
 		var opts: Array = PAGE_CLEARINGS.get(id, wild).duplicate()
 		for tries in 300:
 			var ci: int = opts[rng.randi() % opts.size()]

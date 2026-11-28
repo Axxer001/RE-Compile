@@ -26,20 +26,16 @@ const AbilityPage = preload("res://scripts/core/ability_page.gd")
 const CodeAssembly = preload("res://scripts/core/code_assembly.gd")
 const Validator = preload("res://scripts/core/code_order_validator.gd")
 const ChantEngine = preload("res://scripts/core/chant_engine.gd")
-const ProjectileService = preload("res://scripts/combat/projectile_service.gd")
-const SpellService = preload("res://scripts/combat/spell_service.gd")
-const GamblerService = preload("res://scripts/combat/gambler_service.gd")
 const EffectSystem = preload("res://scripts/core/effect_system.gd")
 const PageLibrary = preload("res://scripts/core/page_library.gd")
-const STAT_LABELS := {"max_hp": "Max HP", "max_mp": "Max MP", "magic_pow": "Magic Pow", "mov_spd": "Mov Spd", "atk_spd": "Atk Spd", "spell_mastery": "Spell Mastery"}
+const STAT_LABELS := {"max_hp": "Max HP", "max_mp": "Max MP", "magic_pow": "Magic Pow", "mov_spd": "Mov Spd", "spell_mastery": "Spell Mastery"}
 const SLOT_LABELS := {"spell_1": "[1] Page 1", "spell_2": "[2] Page 2", "spell_3": "[3] Page 3", "spell_4": "[4] Page 4", "passive": "[5] Passive"} # held grimoire [2026-11-20]
 const SLOT_KEYS := {"spell_1": "1", "spell_2": "2", "spell_3": "3", "spell_4": "4", "passive": "5"}
 const LOADOUT_ROWS := [["I", "Spells", ["spell_1", "spell_2", "spell_3", "spell_4"]], ["II", "Passive", ["passive"]]] # attack and skill pages go in spell slots [Sir, 2026-11-20]
-const KIND_SECTIONS := [[0, "Attacks"], [1, "Skills"], [2, "Spells"], [3, "Passives"]] # AbilityPage.Kind order
-const PAGE_ICONS := {"scorch_and_burn": "debuff_shadow_burn.png", "cultivate": "buff_focus.png", "ring_of_fire": "buff_magic_orb.png", "quick_step": "buff_speed.png", "sage_arts": "buff_regen_potion.png",
-	"dragons_breath": "buff_energy_burst.png", "firefly": "buff_luck.png", "explosion": "buff_strength.png",
-	"flight_of_the_phoenix": "buff_levelup.png", "call_of_the_phoenix": "debuff_poison_cloud.png", "rise_of_the_phoenix": "buff_guardian_spirit.png",
-	"heads_or_tails": "buff_luck.png", "where_are_my_coins": "debuff_curse.png", "let_it_ride": "debuff_confusion.png", "all_in": "buff_nature_shield.png"}
+const PAGE_ICONS := { # the E-rank spells [S-06]; MAIN FUNCTION, CIN and INT use their S-03 framed art (E_FRAMED)
+	"cout_revelation": "debuff_sleep.png", "variable_medical_reserve": "buff_regen_potion.png", "double_initialized_strike": "buff_energy_burst.png",
+	"bool_barrier": "buff_nature_shield.png", "char_rune_amplification": "buff_magic_orb.png", "string_curse_of_ra": "debuff_curse.png", "const_life_drain": "debuff_bleed.png"}
+const E_FRAMED := {"main_function": 1, "scorch_and_burn": 3, "int_initialized_blast": 5} # page id -> its S-03 icon number
 const ICON_DIR := "res://assets/akami/buff_debuff_vol1/"
 const HINT_S := 10.0           # a chant's hint unlocks after this long [Sir]
 const WIDTH := 1500.0          # the book
@@ -107,6 +103,7 @@ var chant_started := 0.0       # session time this chant's problem was drawn
 var hint_shown := false
 var hint_was_ready := false
 var reset_armed := false       # Reset stats asks for a second press
+var assembly_kept := false     # an unfinished Code Assembly set aside while the Player ID shows [Sir, 2026-11-25]
 
 var panel: PanelContainer
 var body: VBoxContainer
@@ -159,7 +156,6 @@ func _studio() -> void:
 		_size_view()
 	studio_layer.show()
 	stage.wake()
-
 
 # The View (view_mode.gd), made once beside the panel.
 func _view() -> Node:
@@ -243,7 +239,6 @@ func _stat_feedback(stat: String, ok: bool) -> void:
 	else:
 		target.rotation = -0.025
 		t.tween_property(target,"rotation",0.0,0.38).set_trans(Tween.TRANS_ELASTIC).set_ease(Tween.EASE_OUT)
-
 
 ## A raised stat's sparkle [Sir, 2026-11-21]: a few gold diamonds rise from the
 ## value and fade over SPARKLE_S, then are freed. UI only. Sized for the card's
@@ -349,6 +344,7 @@ func grimoire() -> RefCounted:
 func open(which := "grimoire") -> void:
 	tab = which if which in VIEWS else "grimoire"
 	mode = "browse"
+	assembly_kept = false
 	card_side = "front"
 	selected = "" # always opens on the unnumbered Table of Contents [Sir]
 	toc_query = ""
@@ -366,6 +362,7 @@ func close() -> void:
 	if view != null: view.close() # down, then the held book back into the hand
 	visible = false
 	mode = "browse"
+	assembly_kept = false
 	attempt = {}
 	picked = -1
 	wrong = []
@@ -451,8 +448,7 @@ static func short_info(pg: Resource) -> String:
 func handle_key(code: int) -> bool:
 	if not visible: return false
 	match code:
-		KEY_A, KEY_D: # a chant may visit the Grimoire to study its hint [Sir]
-			if mode == "assembly": return false
+		KEY_A, KEY_D: # a chant or an unfinished Code Assembly may visit the other tab [Sir]
 			show_tab(VIEWS[(VIEWS.find(tab) + (1 if code == KEY_D else -1) + VIEWS.size()) % VIEWS.size()])
 			return true
 		KEY_SPACE:
@@ -507,12 +503,6 @@ func start_assembly(id: String) -> Dictionary:
 	status_text = "Put the lines in order: click one, then the line to swap it with."
 	refresh()
 	return attempt
-
-func restart_assembly(note := "") -> void:
-	if mode != "assembly": return
-	_draw_attempt()
-	status_text = note
-	refresh()
 
 func _draw_attempt() -> void:
 	attempt = CodeAssembly.draw(selected, rng, int(last_index.get(selected, -1)))
@@ -675,7 +665,7 @@ func submit_chant(answers: Array) -> Dictionary:
 		session().meta.note_chant()
 		session().meta.save()
 		var gain: float = session().stats.gain_for(chant_stat, tier)
-		var gain_text := ("+%.2f%%" % (gain * 100.0)) if chant_stat == "spell_mastery" else ("+%.2f" % gain if chant_stat in ["mov_spd", "atk_spd"] else "+%.2f" % gain).trim_suffix(".00")
+		var gain_text := ("+%.2f%%" % (gain * 100.0)) if chant_stat == "spell_mastery" else ("+%.2f" % gain if chant_stat == "mov_spd" else "+%.2f" % gain).trim_suffix(".00")
 		status_text = "The chant takes hold: %s %s." % [STAT_LABELS.get(chant_stat, chant_stat), gain_text]
 		if world.has_method("show_notice"): world.show_notice("Chant: %s %s" % [STAT_LABELS.get(chant_stat, chant_stat), gain_text], 2.0)
 		mode = "browse"
@@ -805,11 +795,19 @@ func cancel_chant() -> void:
 func show_tab(which: String) -> void:
 	if not which in VIEWS: return # effects live on the held book's page 5
 	var switching: bool = which != tab
+	var back_to_assembly: bool = switching and which == "grimoire" and assembly_kept and attempt.has("page")
 	if switching:
 		status_text = ""
 		if which == "grimoire": selected = ""
 	tab = which
-	if which == "player_id" and mode == "assembly": mode = "browse"
+	if which == "player_id" and mode == "assembly": # the card needs the panel out of assembly; the attempt waits
+		assembly_kept = true
+		mode = "browse"
+	elif back_to_assembly:
+		assembly_kept = false
+		selected = String(attempt.page) # back on its page, the same arrangement [Sir, 2026-11-25]
+		mode = "assembly"
+		status_text = "Put the lines in order: click one, then the line to swap it with."
 	# Grimoire <-> Player ID [Sir, 2026-11-20]: the outgoing one goes down to the
 	# bottom middle, then the other comes up from there. The card keeps its own
 	# look while it goes (the ink is about to draw the Grimoire: the black card).
@@ -846,118 +844,35 @@ static func _n(x: float) -> String:
 	return str(roundi(x)) if absf(x - roundf(x)) < 0.05 else "%.1f" % x
 
 # An ability's numbers at the player's current stats [Sir]: [[label, value]].
+## A page's cost as its strip shows it [S-06]: the page's own `cost_text` when it
+## has one ("5 MP per second"), else its flat MP cost; "" for a page with neither.
+static func cost_text(pg: Resource) -> String:
+	var own = pg.get("cost_text")
+	if own != null and String(own) != "": return String(own)
+	if pg.mp_cost <= 0.0: return "none" if int(pg.kind) == 3 or String(pg.get("concept")) != "" else ""
+	match String(pg.get("concept")):
+		"bool": return "%d MP per second" % roundi(pg.mp_cost) # the Barrier drains while it is up
+		"double": return "%d MP and up, by level" % roundi(pg.mp_cost) # level 1's price; each click adds more
+		"cin": return "Burn (RMB): %d MP" % roundi(pg.mp_cost) # Scorch is free
+	return "%d MP" % roundi(pg.mp_cost)
+
 func page_stats(id: String) -> Array:
+	# The E-rank spells [S-06]: every row from the page's own fields, so a page
+	# never names a constant the gameplay may drop. Legacy pages read the same way.
 	var pg: Resource = grimoire().page(id)
 	if pg == null: return []
 	var st: RefCounted = session().stats
 	var now: float = session().run.time
 	var pow: float = st.value("magic_pow", now)
-	var burn_dps: float = pow * float(EffectSystem.DEFS.Burn.dps_pct)
-	var K: Dictionary = ProjectileService.KINDS
-	var pc: Node3D = world.pcombat
 	var rows := []
-	match id:
-		"scorch_and_burn":
-			rows.append(["Basic fireball", "%s damage (%d%% of Magic Pow)" % [_n(pow * pg.damage_pct), roundi(pg.damage_pct * 100.0)]])
-			rows.append(["Blast radius", "%s m" % _n(K.basic.aoe)])
-			rows.append(["Casts per second", "%s (Atk Spd)" % _n(1.0 / st.attack_interval(now))])
-			rows.append(["Burn", "%s damage/s for %s s (%s in all)" % [_n(burn_dps), _n(pg.effect_s), _n(burn_dps * pg.effect_s)]])
-			rows.append(["Special (RMB)", "%s damage (%d%% of Magic Pow)" % [_n(pow * pg.special_damage_pct), roundi(pg.special_damage_pct * 100.0)]])
-			rows.append(["Special blast", "%s x %s m, Burn %s s" % [_n(K.special.aoe * 2.0), _n(K.special.aoe * 2.0), _n(pg.special_effect_s)]])
-			rows.append(["Special cooldown", "%.1f s" % st.cooldown(pg.special_cooldown_s, pg.mastery_applies, now)])
-		"cultivate":
-			rows.append(["Magic Pow", "+%d%% (to %s)" % [roundi((pc.CULTIVATE.magic_pow[0] - 1.0) * 100.0), _n(pow * pc.CULTIVATE.magic_pow[0])]])
-			rows.append(["Spell Mastery", "+%d%%" % roundi(pc.CULTIVATE.spell_mastery[1] * 100.0)])
-			rows.append(["Atk Spd", "+%d%%" % roundi((pc.CULTIVATE.atk_spd[0] - 1.0) * 100.0)])
-			rows.append(["Duration", "%s s" % _n(pg.duration_s)])
-			rows.append(["Cooldown", "%.1f s" % st.cooldown(pg.cooldown_s, false, now)])
-		"ring_of_fire":
-			var O: Dictionary = ProjectileService.ORBIT
-			var S: Dictionary = ProjectileService.SCORCHED_SLOW
-			rows.append(["Orbs", "%d at %s m, for %s s" % [O.count, _n(O.radius), _n(pg.duration_s)]])
-			rows.append(["Damage per hit", "%s (%d%% of Magic Pow), each orb every %s s" % [_n(pow * pg.damage_pct), roundi(pg.damage_pct * 100.0), _n(O.rehit_s)]])
-			rows.append(["Scorched Slow", "-%d%% Mov Spd for %s s" % [roundi((1.0 - S.mult) * 100.0), _n(S.s)]])
-			rows.append(["MP cost", "%d" % roundi(pg.mp_cost)])
-			rows.append(["Cooldown", "%.1f s" % st.cooldown(pg.cooldown_s, pg.mastery_applies, now)])
-		"quick_step":
-			rows.append(["Distance", "%s m, never into a wall" % _n(pc.QUICK_STEP_M)])
-			rows.append(["Cooldown", "%.1f s" % st.cooldown(pg.cooldown_s, false, now)])
-		"sage_arts":
-			rows.append(["Healing", "%s HP/s (%d%% of Max HP)" % [_n(st.value("max_hp", now) * pc.SAGE_HP), roundi(pc.SAGE_HP * 100.0)]])
-			rows.append(["Mana", "%s MP/s (%d%% of Max MP)" % [_n(st.value("max_mp", now) * pc.SAGE_MP), roundi(pc.SAGE_MP * 100.0)]])
-			rows.append(["When", "out of combat (%s s after the last aggro)" % _n(world.director.OUT_OF_COMBAT_S)])
-		"dragons_breath":
-			var B: Dictionary = SpellService.BREATH
-			rows.append(["Damage per tick", "%s (%d%% of Magic Pow), every %s s for %s s (%d ticks)" % [_n(pow * pg.damage_pct), roundi(pg.damage_pct * 100.0), _n(B.tick_s), _n(B.s), B.ticks]])
-			rows.append(["Cone", "%s m long, widening to %s m; trees and walls block it" % [_n(B.length), _n(B.end_radius * 2.0)]])
-			rows.append(["Burn", "%s s" % _n(B.burn_s)])
-			rows.append(["While breathing", "move and look freely; no other attack, skill or spell"])
-			rows.append(["MP cost", "%d" % roundi(pg.mp_cost)])
-			rows.append(["Cooldown", "%.1f s" % st.cooldown(pg.cooldown_s, pg.mastery_applies, now)])
-		"firefly":
-			var F: Dictionary = SpellService.FIREFLY
-			rows.append(["Missiles", "%d, split over up to %d locked enemies (5: 6 each, 1: 30)" % [F.missiles, F.max_targets]])
-			rows.append(["Damage per missile", "%s (%d%% of Magic Pow), Burn %s s" % [_n(pow * pg.damage_pct), roundi(pg.damage_pct * 100.0), _n(F.burn_s)]])
-			rows.append(["Lock-on", "within %s m, in view and line of sight; none: nothing is spent" % _n(F.range)])
-			rows.append(["MP cost", "%d" % roundi(pg.mp_cost)])
-			rows.append(["Cooldown", "%.1f s" % st.cooldown(pg.cooldown_s, pg.mastery_applies, now)])
-		"explosion":
-			var X: Dictionary = SpellService.EXPLOSION
-			rows.append(["Damage", "%s (%d%% of Magic Pow), Burn %s s" % [_n(pow * pg.damage_pct), roundi(pg.damage_pct * 100.0), _n(X.burn_s)]])
-			rows.append(["Blast", "%s m circle at the crosshair point (up to %s m)" % [_n(X.radius * 2.0), _n(X.reach)]])
-			rows.append(["Charge", "%s s: no moving, looking or acting; any hit breaks it" % _n(X.charge_s)])
-			rows.append(["MP cost", "all of it (needs full MP)"])
-			rows.append(["Cooldown", "%.1f s, from when the charge ends" % st.cooldown(pg.cooldown_s, pg.mastery_applies, now)])
-		"flight_of_the_phoenix":
-			var F2: Dictionary = SpellService.FLIGHT
-			rows.append(["Pull", "enemies within %s m to you, Concussed %s s (-80%% move and attack speed)" % [_n(F2.pull_r), _n(F2.concuss_s)]])
-			rows.append(["Climb", "%s m over %s s, then %s s at the peak to choose" % [_n(F2.height), _n(F2.climb_s), _n(F2.window_s)]])
-			rows.append(["Dive damage", "%s (100%%) up to 2 s of climb, rising to %s (500%%) at the peak" % [_n(pow), _n(pow * 5.0)]])
-			rows.append(["Impact", "%s m radius, Burn %s s, knocks back to %s m" % [_n(F2.impact_r), _n(F2.burn_s), _n(F2.knock_to)]])
-			rows.append(["Landing", "LMB on ground inside the %s m ring; none chosen: back to the start" % _n(F2.ring_r)])
-			rows.append(["MP cost", "%d" % roundi(pg.mp_cost)])
-			rows.append(["Cooldown", "%.1f s" % st.cooldown(pg.cooldown_s, pg.mastery_applies, now)])
-		"call_of_the_phoenix":
-			var C2: Dictionary = SpellService.CALL
-			rows.append(["Areas", "up to %d, %s m across, on the ground within %s m (LMB)" % [C2.areas, _n(C2.area_r * 2.0), _n(C2.reach)]])
-			rows.append(["Rain", "%d fireballs per area over %s s" % [C2.per_area, _n(C2.rain_s)]])
-			rows.append(["Each fireball", "%s damage (%d%% of Magic Pow), %s m blast, Burn %s s" % [_n(pow * pg.damage_pct), roundi(pg.damage_pct * 100.0), _n(ProjectileService.KINDS.basic.aoe), _n(C2.burn_s)]])
-			rows.append(["Casting", "%s s, held in place; ends early at the third area" % _n(C2.cast_s)])
-			rows.append(["MP cost", "%d" % roundi(pg.mp_cost)])
-			rows.append(["Cooldown", "%.1f s" % st.cooldown(pg.cooldown_s, pg.mastery_applies, now)])
-		"rise_of_the_phoenix":
-			var R2: Dictionary = pc.RISE
-			rows.append(["Burning kill", "+%d%% max HP and +%d%% max MP" % [roundi(R2.heal * 100.0), roundi(R2.heal * 100.0)]])
-			rows.append(["Rebirth", "after %d kills this run (now %s)" % [R2.arm_kills, pc.rise_label()]])
-			rows.append(["On rising", "full HP, %s s invulnerable, a %s (200%%) blast that knocks back to %s m" % [_n(R2.invuln_s), _n(pow * pg.damage_pct), _n(R2.blast_r)]])
-		"heads_or_tails":
-			var GC: Dictionary = GamblerService.COIN
-			var GG: Dictionary = GamblerService.GIANT
-			rows.append(["Heads (LMB)", "%s damage (%d%% of Magic Pow) to one enemy, %s m at %s m/s" % [_n(pow * pg.damage_pct), roundi(pg.damage_pct * 100.0), _n(GC.range), _n(GC.speed)]])
-			rows.append(["Tails (RMB)", "%s damage (%d%%) in a %s m radius, Pocket Change %s s" % [_n(pow * pg.special_damage_pct), roundi(pg.special_damage_pct * 100.0), _n(GG.aoe), _n(pg.special_effect_s)]])
-			rows.append(["Pocket Change", "Heads bounces to another marked enemy within %s m, up to %d times, +%d%% each (110/120/130%%)" % [_n(GC.bounce_r), GC.bounces, roundi(GC.bounce_step * 100.0)]])
-			rows.append(["Fire rate", "%.1f coins/s (Atk Spd)" % st.value("atk_spd", now)])
-			rows.append(["Tails cooldown", "%.1f s" % st.cooldown(pg.special_cooldown_s, pg.mastery_applies, now)])
-		"where_are_my_coins":
-			var GP: Dictionary = GamblerService.PURSE
-			rows.append(["Coins", "+1 a kill, %d at most (now %d); none while any enemy has Heavy Pockets" % [GP.max, world.gambler.purse]])
-			rows.append(["Spill", "at %d coins, any buff spends them all" % GP.max])
-			rows.append(["Heavy Pockets", "every enemy within %s m: -%d%% Mov Spd, easing to 0 over %s s" % [_n(GP.spill_r), roundi(GP.slow * 100.0), _n(GP.heavy_s)]])
-		"let_it_ride":
-			var GL: Dictionary = GamblerService.LET
-			rows.append(["1-3", "every buff ends; the next cooldown is %s s. Two in a row: Gambling Addiction" % _n(GL.cd_low)])
-			rows.append(["4-5", "Gambler's High %s s: +100%% Pow, +30%% Atk Spd and Mov Spd, +20%% Mastery" % _n(GL.high_s)])
-			rows.append(["6", "the Jackpot %s s: +500%% Pow, +100%% Atk Spd, Mov Spd and Mastery" % _n(GL.jackpot_s)])
-			rows.append(["Addiction", "only Let it Ride (no cooldown, no stats); Pow x0.1, Mov Spd +50%%; ends after %d rolls above 3" % GL.addict_rolls])
-			rows.append(["MP cost", "0"])
-			rows.append(["Cooldown", "%s s" % _n(GL.cd)])
-		"all_in":
-			var GA: Dictionary = GamblerService.ALL_IN
-			rows.append(["Stake", "%d%% of your current HP; Invincible for %s s" % [roundi(GA.hp_cost * 100.0), _n(GA.invuln_s)]])
-			rows.append(["Win (a buff active as it ends)", "every lost HP back, +200%% Magic Pow (to %s) for %s s" % [_n(pow * GA.win_pow), _n(GA.win_s)]])
-			rows.append(["Bust (no buff)", "-%d%% Mov Spd and Atk Spd for %s s" % [roundi((1.0 - GA.bust_mult) * 100.0), _n(GA.bust_s)]])
-			rows.append(["MP cost", "0"])
-			rows.append(["Cooldown", "%s s" % _n(pg.cooldown_s)])
+	if pg.damage_pct > 0.0: rows.append(["Damage", "%s (%d%% of Magic Pow)" % [_n(pow * pg.damage_pct), roundi(pg.damage_pct * 100.0)]])
+	if pg.special_damage_pct > 0.0: rows.append(["RMB damage", "%s (%d%% of Magic Pow)" % [_n(pow * pg.special_damage_pct), roundi(pg.special_damage_pct * 100.0)]])
+	if pg.effect_id != "" and pg.effect_s > 0.0: rows.append([pg.effect_id, "%s s" % _n(pg.effect_s)])
+	if pg.duration_s > 0.0: rows.append(["Duration", "%s s" % _n(pg.duration_s)])
+	var cost := cost_text(pg)
+	if cost != "" and cost != "none": rows.append(["MP cost", cost])
+	if pg.cooldown_s > 0.0: rows.append(["Cooldown", "%.1f s" % st.cooldown(pg.cooldown_s, pg.mastery_applies, now)])
+	if pg.special_cooldown_s > 0.0: rows.append(["RMB cooldown", "%.1f s" % st.cooldown(pg.special_cooldown_s, pg.mastery_applies, now)])
 	return rows
 
 func assembly_lines() -> Array:
@@ -978,7 +893,7 @@ func player_id_text() -> String:
 	return "\n".join(lines)
 
 static func _stat_text(stat: String, v: float) -> String:
-	return ("%.1f%%" % (v * 100.0)) if stat == "spell_mastery" else ("%.2f" % v if stat in ["mov_spd", "atk_spd"] else "%d" % roundi(v))
+	return ("%.1f%%" % (v * 100.0)) if stat == "spell_mastery" else ("%.2f" % v if stat == "mov_spd" else "%d" % roundi(v))
 
 # The card front's records: [[label, value]].
 func card_records() -> Array:
@@ -1011,7 +926,26 @@ func _icon(file: String) -> Texture2D:
 	return t
 
 func page_icon(id: String) -> Texture2D:
+	var pg: Resource = grimoire().page(id) if world != null else null
+	if pg != null and int(pg.roster_no) > 0: return roster_icon(int(pg.roster_no))
+	if E_FRAMED.has(id): return roster_icon(int(E_FRAMED[id]))
 	return _icon(String(PAGE_ICONS.get(id, "")))
+
+## A roster page's framed icon (S-03: assets/ui/skill_icons/<NN>_<name>_framed.png,
+## element rim and rank letter), or null when there is none. Pixel art: the
+## Controls that draw it use nearest filtering.
+static func roster_icon(no: int) -> Texture2D:
+	if not _roster_icons.has(no):
+		var path := ""
+		var dir := DirAccess.open(SKILL_ICON_DIR)
+		if dir != null:
+			for f in dir.get_files():
+				var fname := f.trim_suffix(".import").trim_suffix(".remap")
+				if fname.begins_with("%02d_" % no) and fname.ends_with("_framed.png"): path = SKILL_ICON_DIR + fname
+		_roster_icons[no] = load(path) if path != "" and ResourceLoader.exists(path) else null
+	return _roster_icons[no]
+const SKILL_ICON_DIR := "res://assets/ui/skill_icons/"
+static var _roster_icons := {}
 
 static func _box(bg: Color, border := Color(0, 0, 0, 0), bw := 0, radius := 0, margin := 0) -> StyleBoxFlat:
 	var s := StyleBoxFlat.new()

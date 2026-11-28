@@ -67,9 +67,6 @@ func pick_kind() -> String:
 		if r < 0.0: return e[0]
 	return MIX[MIX.size() - 1][0]
 
-func pathway_length() -> float:
-	return rng.randf_range(T.pathway_m.x, T.pathway_m.y)
-
 # ---- the player's whereabouts (the world calls these) ----------------------------------
 
 ## The player stepped into a pathway (Pathway #0 from the camp, or an exit).

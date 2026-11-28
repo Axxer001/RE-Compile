@@ -99,11 +99,14 @@ func validate_pages() -> void:
 				if RegEx.create_from_string("^\\s*(case\\s.+|default):\\s*$").search(String(l)) != null: continue # C++ switch labels end in a colon
 				if RegEx.create_from_string("^\\s*(def|class|elif|import)\\b|:\\s*$|\\bprint\\(").search(String(l)) != null: py_left.append(l)
 		check(cpp_ok and py_left.is_empty(), "page %s: every variant is a C++ program (#include ... int main() { ... return 0; }), no Python %s" % [id, str(py_left.slice(0, 2))])
-	# One beginner C++ lesson per page, in course order.
-	var order_ok := true
-	for i in Lib.IDS.size():
-		if not String(Lib.TEACH[Lib.IDS[i]][0]).begins_with(Lib.LESSONS[i] + ":"): order_ok = false
-	check(order_ok and Lib.LESSONS == ["C++ Intro", "C++ Get Started", "C++ Syntax", "C++ Output", "C++ Comments", "C++ Variables", "C++ User Input", "C++ Data Types", "C++ Operators", "C++ Strings", "C++ Math", "C++ Booleans", "C++ If...Else", "C++ Switch", "C++ While Loop"], "pages teach C++ in course order: %s" % ", ".join(Lib.LESSONS))
+	# Each Code Assembly page teaches its own concept [S-05]: its bank's topic names it,
+	# and every page of the ten has its lesson text.
+	var concept_ok := true
+	for id in Lib.IDS:
+		var p2: Resource = Lib.make(id)
+		if not String(CA.topic(id)).to_lower().contains(String(p2.concept).to_lower()): concept_ok = false
+	check(concept_ok, "each Code Assembly page's puzzles teach its own concept (%s)" % ", ".join(Lib.IDS))
+	check(Lib.E_IDS.size() == 10 and Lib.E_IDS.all(func(id): return Lib.make(id) != null and String(Lib.make(id).lesson) != ""), "the ten E-rank pages each have a lesson")
 
 func validate_project() -> void:
 	check(ProjectSettings.get_setting("application/run/main_scene") == "res://scenes/main.tscn", "main scene is scenes/main.tscn")

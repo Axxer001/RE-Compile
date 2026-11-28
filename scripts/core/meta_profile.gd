@@ -7,7 +7,7 @@ extends RefCounted
 # Saved to user://profile.cfg by the real game; path "" (tests) saves nothing.
 
 const PATH := "user://profile.cfg"
-const START_PAGES := ["scorch_and_burn", "cultivate"]
+const START_PAGES := ["main_function", "cout_revelation", "scorch_and_burn", "int_initialized_blast", "bool_barrier"] # the start loadout [S-05]
 
 signal save_failed(error: int)
 

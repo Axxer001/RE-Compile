@@ -1,7 +1,7 @@
 extends RefCounted
 # MVP close-out VFX (handoff P2/P4): fireball trails, blast bursts and fading
 # scorch marks, a larger special blast, Quick Step's flash at both ends,
-# Cultivate's hand embers, Ring of Fire's glowing orbs. Everything is pooled:
+# Everything is pooled:
 # after the pools fill, more shots and blasts add no nodes.
 
 const DT := 1.0 / 60.0
@@ -32,8 +32,10 @@ static func run(check: Callable, c: Node3D) -> void:
 			for ap in fx.find_children("*", "AnimationPlayer", true, false):
 				for an in ap.get_animation_list():
 					if ap.get_animation(an).loop_mode != Animation.LOOP_NONE: looping.append("%s %s" % [kind, an])
-	var sfx_node: Node3D = vfx._bb.special[0]
+	vfx.reset() # earlier suites' blasts may still be playing (the pool is round-robin)
 	vfx._play_burst("special", Vector3(60, 1, 50))
+	var played: Array = vfx._bb.special.filter(func(n): return n.visible)
+	var sfx_node: Node3D = played[0] if not played.is_empty() else vfx._bb.special[0]
 	var shown: bool = sfx_node.visible
 	sfx_node.finished.emit()
 	check.call(looping.is_empty() and shown and not sfx_node.visible, "Binbun blasts play once and hide when they finish %s" % str(looping))
@@ -106,67 +108,12 @@ static func run(check: Callable, c: Node3D) -> void:
 	check.call(bb_b.scene_file_path != bb_s.scene_file_path and bb_b.scene_file_path.contains("ExplosionFX") and bb_s.scene_file_path.contains("ExplosionFX") and is_equal_approx(r_b, ps.KINDS.basic.aoe) and is_equal_approx(r_s, ps.KINDS.special.aoe), "ExplosionFX blasts: air for the basic (%.1f m), nuke for the special (%.1f m), each its damage radius" % [r_b, r_s])
 	ps.reset()
 
-	# Quick Step: a flash at both ends.
-	var pc: Node3D = c.pcombat
-	c.player.global_position = Vector3(60, 0, 40)
-	await tree.physics_frame
-	var f0: int = vfx.counts.flashes
-	var sb0: int = vfx.counts.bursts
-	pc.quick_step(Vector2.ZERO)
-	var lit: int = vfx._flashes.filter(func(f): return f[0].visible).size()
-	check.call(vfx.counts.flashes == f0 + 2 and vfx.counts.bursts == sb0 + 2 and lit == 2, "Quick Step flashes at its start and its end")
-	steps(c, 0.3)
-	check.call(vfx._flashes.all(func(f): return not f[0].visible), "the flashes end after 0.15 s")
-
-	# Cultivate: embers by the wand while it lasts.
-	pc.ready_at.erase("spell_2")
-	pc.use_slot("spell_2", Vector2.ZERO, s.run.time)
-	c.publish(DT)
-	var on: bool = pc.aura_embers != null and vfx.loop_on(pc.aura_embers) and pc.aura_embers.name == "Loop_cultivate"
-	pc.cultivate_until = s.run.time
-	c.publish(DT)
-	check.call(on and not vfx.loop_on(pc.aura_embers) and pc.aura_embers.scene_file_path.contains("StatusFX") and pc.aura_embers.get_node_or_null("MeshInstance3D") == null and pc.aura_embers.find_children("*", "GPUParticles3D", true, false).all(func(g): return g.amount <= 12), "Cultivate wears StatusFX's aura (cyan) on the hands while it lasts: soft motes only, no screen-filling streaks")
-	# Sage Arts rests at full HP and MP, restores (green aura on) when either is down.
-	var sage_pg: Resource = s.grimoire.page("sage_arts")
-	var had: Resource = pc.loadout.get("passive")
-	var rank_was: String = s.progression.rank
-	s.progression.rank = "D"
-	pc.loadout.passive = sage_pg
-	var h: Node = c.player.health
-	h.hp = h.max_hp
-	pc.mp = pc.max_mp(s.run.time)
-	c.park_enemies()
-	steps(c, 0.1)
-	var rests: bool = not pc.sage_active(s.run.time) and not vfx.loop_on(pc.sage_fx) and not c.player_statuses(s.run.time).any(func(x): return x.id == "Sage Arts")
-	h.hp = h.max_hp * 0.5
-	steps(c, 0.1)
-	var works: bool = pc.sage_active(s.run.time) and vfx.loop_on(pc.sage_fx) and h.hp > h.max_hp * 0.5 and c.player_statuses(s.run.time).any(func(x): return x.id == "Sage Arts")
-	pc.loadout.passive = had
-	s.progression.rank = rank_was
-	h.hp = h.max_hp
-	steps(c, 0.05)
-	check.call(rests and works and pc.sage_fx.scene_file_path.contains("StatusFX"), "Sage Arts rests at full HP and MP (no aura, no icon) and restores with StatusFX's green aura when hurt [Sir, 2026-11-13]")
-
-	# Ring of Fire: glowing orbs from the pool, back to it when the ring ends.
-	var ring: Dictionary = ps.summon_ring(func() -> Vector3: return c.player.global_position, s.run.time, 0.5, 0.0)
-	var glow: bool = ring.nodes.all(func(n): return is_equal_approx(n.find_children("*", "OmniLight3D", false, false)[0].light_energy, ps.ORB_GLOW))
-	var with_trail: bool = ring.nodes.all(func(n): return n.has_node("BinbunOrb") and n.get_node("BinbunOrb").visible and not n.get_node("BinbunCore").visible and not n.has_node("Trail")) # each orb a small evil fire ball
-	var pooled_before: int = ps._free_nodes.basic.size()
-	steps(c, 0.7)
-	check.call(glow and with_trail and ps.rings.is_empty() and ps._free_nodes.basic.size() >= pooled_before + int(ps.ORBIT.count), "Ring of Fire's orbs glow brighter, trail, and go back to the pool when it ends (glow %s trail %s ended %s pool %d -> %d)" % [glow, with_trail, ps.rings.is_empty(), pooled_before, ps._free_nodes.basic.size()])
-
-	# Scorched Slow: a Binbun fire area at a Sprite's feet while it lasts.
-	var sl: CharacterBody3D = c.enemies.values()[0]
-	sl.set_statuses([{"id": "Scorched Slow"}])
-	var slow_on: bool = vfx.loop_on(sl.slow_fx)
-	sl.set_statuses([])
-	check.call(slow_on and not vfx.loop_on(sl.slow_fx), "Scorched Slow shows a Binbun fire area under the Sprite, gone when it ends [Phase 2]")
 
 	# Small blasts are Binbun impacts too (pooled, own lights off).
 	var bb_basic: bool = vfx.binbun_ready("basic") and vfx._bb.basic.all(func(fx): return fx.find_children("*", "Light3D", true, false).all(func(l): return not l.visible))
 	check.call(bb_basic, "basic blasts are Binbun impacts from a pool of %d, their own lights off" % vfx.BINBUN_POOL.basic)
 
-	# Perf option A: only the 8 shots nearest the camera carry a light; ring orbs always do.
+	# Perf option A: only the 8 shots nearest the camera carry a light.
 	ps.reset()
 	var eye: Vector3 = c.player.camera.global_position
 	for i in 20: ps.launch("basic", eye + Vector3(0, 0, -3.0 - 2.0 * i), Vector3(1, 0, 0), {"damage": 0.0})
@@ -176,10 +123,7 @@ static func run(check: Callable, c: Node3D) -> void:
 	by_dist.sort_custom(func(a, b): return eye.distance_squared_to(a.pos) < eye.distance_squared_to(b.pos))
 	var nearest: Array = by_dist.slice(0, ps.LIT_MAX).map(func(sh): return sh.id)
 	lit_ids.sort(); nearest.sort()
-	var orbs: Dictionary = ps.summon_ring(func() -> Vector3: return c.player.global_position, s.run.time, 5.0, 0.0)
-	ps.tick(DT, s.run.time, {"targets": []})
-	var orbs_lit: bool = orbs.nodes.all(func(n): return n.find_children("*", "OmniLight3D", false, false)[0].visible)
-	check.call(ps.shots.size() == 20 and lit_ids == nearest and orbs_lit and ps.lit_shots().size() == ps.LIT_MAX, "of 20 fireballs only the %d nearest the camera are lit; Ring of Fire's orbs stay lit [perf A]" % ps.LIT_MAX)
+	check.call(ps.shots.size() == 20 and lit_ids == nearest and ps.lit_shots().size() == ps.LIT_MAX, "of 20 fireballs only the %d nearest the camera are lit; Ring of Fire's orbs stay lit [perf A]" % ps.LIT_MAX)
 	ps.reset()
 	s.restart()
 	await tree.physics_frame

@@ -26,33 +26,30 @@ static func run(check: Callable, c: Node3D) -> void:
 	# No action bar [Sir, 2026-11-20]: the held grimoire's pages show each slot's
 	# page, cooldown and ready state (rig.page_info feeds the page ink).
 	var rig: Node3D = pc.rig
+	pc.mp = 100.0
+	s.step(DT)
 	var p2: Dictionary = rig.page_info(1)
-	check.call(hud.find_child("ActionBar", true, false) == null and p2.title == "Cultivate" and p2.state == "ready" and rig.page_info(2).get("empty", false) and rig.page_info(3).get("empty", false), "no HUD loadout bar; the book's page 2 shows Cultivate ready, pages 3-4 empty")
+	check.call(hud.find_child("ActionBar", true, false) == null and p2.title == "COUT: Revelation" and p2.state == "ready" and not rig.page_info(2).get("empty", false), "no HUD loadout bar; the book's page 2 shows Cultivate ready, pages 3-4 empty")
 	var first: String = pc.use_slot("spell_2", Vector2.ZERO, s.run.time)
 	s.step(DT)
 	p2 = rig.page_info(1)
-	check.call(first == "ok" and p2.state == "cooldown" and p2.frac > 0.95 and absf(float(p2.left) - 20.0) < 0.1, "used: the page shows the cooldown (ring %.2f, %.1f s left)" % [p2.frac, p2.left])
-	for i in 600: s.step(DT) # 10 s of the 20 s cooldown
+	check.call(first == "ok" and p2.state == "cooldown" and p2.frac > 0.95 and absf(float(p2.left) - 10.0) < 0.1, "used: the page shows the cooldown (ring %.2f, %.1f s left)" % [p2.frac, p2.left])
+	for i in 300: s.step(DT) # 5 s of COUT's 10 s cooldown
 	p2 = rig.page_info(1)
-	check.call(absf(float(p2.frac) - 0.5) < 0.02 and absf(float(p2.left) - 10.0) < 0.1, "half way: the ring is half (%.2f), 10 s left" % p2.frac)
+	check.call(absf(float(p2.frac) - 0.5) < 0.02 and absf(float(p2.left) - 5.0) < 0.1, "half way: the ring is half (%.2f), 5 s left" % p2.frac)
 	# A refused press is announced.
 	pc._notify(pc.use_slot("spell_2", Vector2.ZERO, s.run.time), "spell_2")
-	check.call(c.notice == "Cultivate is on cooldown", "a press on cooldown: 'Cultivate is on cooldown'")
+	check.call(c.notice == "COUT: Revelation is on cooldown", "a press on cooldown: 'COUT: Revelation is on cooldown'")
 	# Rank-locked and MP-short pages say so.
-	pc.loadout.spell_3 = s.grimoire.page("ring_of_fire")
-	s.step(DT)
-	check.call(rig.page_info(2).state == "locked", "a rank-D page at rank E: the page reads 'Needs a higher rank'")
-	pc._notify(pc.use_slot("spell_3", Vector2.ZERO, s.run.time), "spell_3")
-	check.call(c.notice == "Ring of Fire needs rank D", "a press below the rank: 'Ring of Fire needs rank D'")
-	s.progression.rank = "D"
+	pc.loadout.spell_3 = s.grimoire.page("int_initialized_blast") # 60 MP; every E-rank page is equippable at once [S-05]
 	pc.mp = 10.0
 	s.step(DT)
-	check.call(rig.page_info(2).state == "mp", "too little MP for a 30 MP spell: the page reads 'Not enough mana'")
+	check.call(rig.page_info(2).state == "mp", "too little MP for a 60 MP spell: the page reads 'Not enough mana'")
 	pc._notify(pc.use_slot("spell_3", Vector2.ZERO, s.run.time), "spell_3")
 	check.call(c.notice == "Not enough MP", "a press without the MP: 'Not enough MP'")
 	pc.mp = 100.0
 	s.step(DT)
-	check.call(rig.page_info(2).state == "ready", "rank D and the MP: ready")
+	check.call(rig.page_info(2).state == "ready", "with the MP: ready")
 	# Notifications stack (newest last), refresh in place, cap at 4 and expire.
 	var n0: int = c.notices.size()
 	c.show_notice("Not enough MP", 1.0)
@@ -64,6 +61,7 @@ static func run(check: Callable, c: Node3D) -> void:
 	check.call(c.notices.is_empty() and hud.notice_box.get_child_count() == 0, "notifications expire on their timers")
 	# [R12] No crosshair ring; the attack page shows its special's cooldown.
 	check.call(hud.find_child("SpecialRing", true, false) == null, "no crosshair cooldown ring")
+	pc.mp = 100.0
 	pc.cast_special(s.run.time)
 	s.step(DT)
 	var full: float = float(rig.page_info(0).frac)

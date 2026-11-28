@@ -63,7 +63,7 @@ static func run(check: Callable, c: Node3D) -> void:
 	s.step(DT)
 	var first: String = b.text()
 	var waiting: Array = b.queue.map(func(q): return q.kind)
-	check.call(pr.rank == "D" and first.begins_with("ADVENTURER RANK UP|E  ->  D|+5 stat points   +300 EXP") and first.contains("Now equippable: Ring of Fire, Sage Arts") and waiting == ["level"], "the 20th kill: the gold rank banner (E -> D, +5 points, +300 EXP, Ring of Fire and Sage Arts) plays first, the level-up waits (%s)" % first)
+	check.call(pr.rank == "D" and first.begins_with("ADVENTURER RANK UP|E  ->  D|+5 stat points   +300 EXP") and not first.contains("Now equippable") and waiting == ["level"], "the 20th kill: the gold rank banner (E -> D, +5 points, +300 EXP; every E-rank page is already equippable [S-05], ring of Fire and Sage Arts) plays first, the level-up waits (%s)" % first)
 	check.call(b.title.get_theme_font_size("font_size") > 30, "the rank banner is the bigger variant")
 	steps(c, 0.3 + 3.3)
 	var still_rank: bool = b.text().begins_with("ADVENTURER RANK UP")

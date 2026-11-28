@@ -34,7 +34,6 @@ var _player_pos := Vector3.ZERO # the player as last seen (front check)
 
 func _init() -> void:
 	kind = "mortus"
-	eye_color = Color(1.0, 0.25, 0.15) # ember red
 	hp_max = MORTUS.hp
 	move_speed = MORTUS.speed
 	aggro_r = MORTUS.detect
@@ -64,12 +63,6 @@ func _build_model() -> void:
 	model = built.model
 	anim = built.anim
 	_use_skins(built.skins)
-	var aura: Node3D = Vfx.make_loop("addiction") # DarkMagicFX void aura, purple
-	if aura:
-		aura.name = "VoidAura"
-		aura.scale *= 1.4
-		add_child(aura)
-		Vfx.set_loop(aura, true)
 
 # 50% less damage from the front: the attacker (the player) inside its front 180 degrees.
 func front_mult(_packet: RefCounted) -> float:
@@ -109,7 +102,7 @@ func think(delta: float, now: float, ctx: Dictionary) -> void:
 				facing = charge_dir
 				charge_left = float(MORTUS.charge_len)
 				charges += 1
-				charge_ready = now + float(MORTUS.charge_cd)
+				charge_ready = now + float(MORTUS.charge_cd) * cd_mult
 				_strike_serial += 1
 				dive_hit = false
 				_go(State.DIVE)

@@ -158,7 +158,7 @@ static func run(check: Callable, c: Node3D) -> void:
 	check.call(chased > 3.8 and chased <= Sprite.SPEED * 0.5 + 0.05 and sh.state == Sprite.State.CHASE, "chases at 9 m/s, below the player's 10 (%.2f m in 0.5 s)" % chased)
 
 	# Pounce [Sir, 2026-11-15b; ranges Map 1 spec §4]: within 15 m (not under 10), in sight, a 2 s crouch, then a straight
-	# jump-dash at 20 m/s: 60 damage and Concuss (-80% Mov Spd and Atk Spd for 1.5 s); 15 s cooldown.
+	# jump-dash at 20 m/s: 60 damage and Concuss (-80% Mov Spd for 1.5 s); 15 s cooldown.
 	check.call(Sprite.POUNCE_MIN == 10.0 and Sprite.POUNCE_R == 15.0 and Sprite.CHARGE_S == 2.0 and Sprite.DIVE_SPEED == 20.0 and Sprite.POUNCE_DAMAGE == 60.0 and Sprite.POUNCE_COOLDOWN_S == 15.0, "pounce tuning: from 10-15 m, a 2 s crouch, a 20 m/s jump-dash, 60 damage, 15 s cooldown")
 	c.player.health.reset()
 	s.stats.modifiers.clear()
@@ -187,7 +187,7 @@ static func run(check: Callable, c: Node3D) -> void:
 	check.call(hit_t > 0.0 and c.player.health.hp == 940.0 and sh.pounces == 1 and sh.pounce_hits == 1, "the dash lands: exactly 60 damage (hp %.0f)" % c.player.health.hp)
 	var run_c: float = c.player.run_top()
 	var atk_c: float = s.stats.attack_interval(s.run.time)
-	check.call(absf(run_c - 2.0) < 0.01 and absf(atk_c - 1.0) < 0.01, "Concuss: run %.2f m/s, one attack per %.2f s (-80%%)" % [run_c, atk_c])
+	check.call(absf(run_c - 2.0) < 0.01 and absf(atk_c - 0.2) < 0.01, "Concuss: run %.2f m/s (-80%%); attacks keep the fixed 0.2 s (%.2f s) [S-02]" % [run_c, atk_c])
 	put_player(c, Vector3(20, 0, 20)) # far away while it wears off
 	await tree.physics_frame
 	while s.run.time - hit_t < 1.55: s.step(DT)

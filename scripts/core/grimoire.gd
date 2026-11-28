@@ -15,21 +15,23 @@ var found := {}     # id -> true
 
 func _init(meta_profile: RefCounted) -> void:
 	meta = meta_profile
-	for id in PageLibrary.IDS: pages[id] = PageLibrary.make(id)
+	for id in PageLibrary.E_IDS: pages[id] = PageLibrary.make(id)
 	for id in meta.unlocked: found[id] = true
 
 func page(id: String) -> Resource:
 	return pages.get(id)
 
+# The start loadout's pages are always found and unlocked [S-05]: no Code Assembly,
+# no forest drop, nothing saved to the meta profile.
 func is_found(id: String) -> bool:
-	return found.has(id)
+	return found.has(id) or id in PageLibrary.ROSTER_IDS
 
 func is_unlocked(id: String) -> bool:
-	return id in meta.unlocked
+	return id in meta.unlocked or id in PageLibrary.ROSTER_IDS
 
 # Listed pages in library order (unfound pages never appear).
 func listed() -> Array:
-	return PageLibrary.IDS.filter(func(id): return found.has(id))
+	return PageLibrary.E_IDS.filter(func(id): return is_found(id)) # the sheet's order
 
 func find(id: String) -> bool:
 	if not pages.has(id) or found.has(id): return false

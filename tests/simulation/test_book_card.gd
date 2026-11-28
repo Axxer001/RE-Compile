@@ -23,7 +23,7 @@ static func run(check: Callable, c: Node3D) -> void:
 	await tree.physics_frame
 	c.park_enemies(["sprite_1"])
 	var gp: CanvasLayer = c.grimoire_panel
-	var all5 := ["scorch_and_burn", "cultivate", "ring_of_fire", "quick_step", "sage_arts"]
+	var all5: Array = preload("res://scripts/core/page_library.gd").E_IDS # all ten [S-05]
 
 	# ---- chant blanks are syntax, never numbers --------------------------------------------------
 	var rng := RandomNumberGenerator.new()
@@ -44,15 +44,15 @@ static func run(check: Callable, c: Node3D) -> void:
 	check.call(numeric == 0 and unreadable == 0 and Chant.TIER_NAMES[1] == "program structure", "400 chants: no blank is a number; a blanked variable always appears again in its code [Sir]")
 
 	# ---- the book: one ability per page, live numbers -------------------------------------------
-	for id in ["quick_step", "ring_of_fire", "sage_arts"]: s.grimoire.find(id)
+	for id in preload("res://scripts/core/page_library.gd").IDS: s.grimoire.find(id)
 	for id in all5: s.meta.unlock(id)
 	s.handle_action("grimoire")
 	var order: Array = [""] + s.grimoire.listed() # the contents precede page 1
 	check.call(gp.selected == "" and gp.page_control("Contents") != null and gp.page_control("Search") != null, "the Grimoire opens on the unnumbered Table of Contents, with a search bar [Sir]")
 	var v: Node = gp.view
 	for i in int(v.OPEN_TOTAL_S / DT) + 2: v.step(DT) # tuck, rise, open: the book is open
-	gp.page_control("toc_sage_arts").pressed.emit()
-	check.call(is_equal_approx(float(v.flip.n) * float(v.flip.each), 1.0) and int(v.flip.n) == gp.page_number("sage_arts") and int(v.flip.dir) == 1, "a contents jump flips one leaf per page between, 1.0 s in all")
+	gp.page_control("toc_int_initialized_blast").pressed.emit()
+	check.call(is_equal_approx(float(v.flip.n) * float(v.flip.each), 1.0) and int(v.flip.n) == gp.page_number("int_initialized_blast") and int(v.flip.dir) == 1, "a contents jump flips one leaf per page between, 1.0 s in all")
 	v.step(1.2)
 	gp.flip(-1)
 	check.call(int(v.flip.n) == 1 and is_equal_approx(float(v.flip.each), 0.5) and int(v.flip.dir) == -1, "a manual backward turn takes half a second")
@@ -73,7 +73,7 @@ static func run(check: Callable, c: Node3D) -> void:
 	var nx: Rect2 = gp.page_control("NextPage").get_global_rect()
 	check.call(pv.size.x > 0.0 and nx.position.x > pv.position.x + 300.0 and absf(pv.position.y - nx.position.y) < 2.0, "Previous page bottom-left, Next page bottom-right")
 	# The loadout is always the left page.
-	gp.select_page("ring_of_fire")
+	gp.select_page("int_initialized_blast")
 	var on_page: bool = gp.page_control("slot_spell_1") != null and gp.page_control("ToContents") != null
 	gp.show_contents()
 	check.call(on_page and gp.page_control("slot_spell_1") != null, "the loadout stays on the left page on every page; an ability page's footer has the Contents link")
@@ -81,19 +81,24 @@ static func run(check: Callable, c: Node3D) -> void:
 	var rows: Array = gp.toc_list.get_children()
 	var r0: Control = gp.toc_list.find_child("toc_scorch_and_burn", false, false)
 	check.call(rows.size() == s.grimoire.listed().size() and r0 != null and r0.find_child("Info", true, false) != null and (r0.find_child("PageNo", true, false) as Label).text == "p. %d" % gp.page_number("scorch_and_burn"), "the contents: one row per ability with its icon, name, short line and page number")
-	s.grimoire.meta.unlocked.erase("ring_of_fire")
+	s.grimoire.meta.unlocked.erase("double_initialized_strike")
+	s.grimoire.find("double_initialized_strike") # found in the world, not yet solved: listed, locked
 	gp.show_contents()
-	var locked_row: Control = gp.toc_list.find_child("toc_ring_of_fire", false, false)
-	check.call(locked_row.find_child("Info", true, false) == null and locked_row.find_child("Lock", true, false) != null, "a locked ability: a locked icon and no description")
-	s.grimoire.meta.unlock("ring_of_fire")
-	gp.set_search("ring")
+	var locked_row: Control = gp.toc_list.find_child("toc_double_initialized_strike", false, false)
+	check.call(locked_row != null and locked_row.find_child("Info", true, false) == null and locked_row.find_child("Lock", true, false) != null, "a locked ability: a locked icon and no description")
+	s.grimoire.meta.unlock("double_initialized_strike")
+	gp.set_search("double")
 	var hits: Array = gp.toc_list.get_children().map(func(n): return String(n.name))
+	gp.set_search("blast")
+	var blasts: Array = gp.toc_list.get_children().map(func(n): return String(n.name))
 	gp.set_search("")
-	check.call(hits == ["toc_ring_of_fire"] and gp.toc_list.get_child_count() == s.grimoire.listed().size(), "the search narrows the contents (%s)" % str(hits))
-	gp.toc_list.find_child("toc_sage_arts", false, false).pressed.emit()
-	check.call(gp.selected == "sage_arts", "clicking a row jumps to its page")
+	check.call(hits == ["toc_double_initialized_strike"] and gp.toc_list.get_child_count() == s.grimoire.listed().size(), "the search narrows the contents (%s)" % str(hits))
+	check.call(blasts == ["toc_int_initialized_blast"], "the search finds a page by its title (%s)" % str(blasts))
+	gp.toc_list.find_child("toc_bool_barrier", false, false).pressed.emit()
+	check.call(gp.selected == "bool_barrier", "clicking a row jumps to its page")
 	gp.show_contents()
-	check.call(gp.equip_selected("spell_4") == "no_page" and c.pcombat.loadout.spell_4 == null, "on the contents a slot click equips nothing (no page open)")
+	var had4: Resource = c.pcombat.loadout.spell_4
+	check.call(gp.equip_selected("spell_4") == "no_page" and c.pcombat.loadout.spell_4 == had4, "on the contents a slot click equips nothing (no page open)")
 	# A / D switch the two views; equal heights [Sir].
 	await tree.process_frame
 	await tree.process_frame
@@ -112,8 +117,8 @@ static func run(check: Callable, c: Node3D) -> void:
 			if hit.is_empty() or bool(hit.left) != side or (hit.px as Vector2).distance_to(px) > 0.5: map_ok = false
 	v.alive_tilt = Vector2.ZERO
 	check.call(map_ok, "the tilted 3D page maps a projected click back to its page pixel (both pages, leaning or not)")
-	var sc_win: Vector2 = v.window_point_of(gp.page_control("toc_sage_arts"), false)
-	check.call(sc_win == gp.get_viewport().get_screen_transform() * v.screen_of(false, gp.page_control("toc_sage_arts").get_global_rect().get_center()), "synthetic clicks go through the window's screen transform (the stretch fix)")
+	var sc_win: Vector2 = v.window_point_of(gp.page_control("toc_bool_barrier"), false)
+	check.call(sc_win == gp.get_viewport().get_screen_transform() * v.screen_of(false, gp.page_control("toc_bool_barrier").get_global_rect().get_center()), "synthetic clicks go through the window's screen transform (the stretch fix)")
 	gp.handle_key(KEY_D)
 	await tree.process_frame
 	check.call(gp.tab == "player_id" and (gp.page_control("ViewTitle") as Label).text == "Player ID" and v.mode == "sink", "D switches to the Player ID; the book goes down first")
@@ -126,12 +131,12 @@ static func run(check: Callable, c: Node3D) -> void:
 		else: gp.select_page(pid)
 		var root: Control = v.right_vp.get_child(0) if v.right_vp.get_child_count() > 0 else null
 		if root == null or root.size != Vector2(v.PAGE_PX): odd_pages.append(pid)
-	s.grimoire.meta.unlocked.erase("quick_step")
-	gp.start_assembly("quick_step")
+	s.grimoire.meta.unlocked.erase("const_life_drain")
+	gp.start_assembly("const_life_drain")
 	var aroot: Control = v.right_vp.get_child(0)
 	if aroot.size != Vector2(v.PAGE_PX) or gp.page_control("line_0") == null: odd_pages.append("assembly")
 	gp.cancel_assembly()
-	s.grimoire.meta.unlock("quick_step")
+	s.grimoire.meta.unlock("const_life_drain")
 	check.call(odd_pages.is_empty(), "every page of the book, the Code Assembly too, is the same page %s" % str(odd_pages))
 	# The switcher is centred on the title; Close sits under the book [Sir].
 	await tree.process_frame
@@ -147,18 +152,14 @@ static func run(check: Callable, c: Node3D) -> void:
 	var row := func(rows: Array, k: String) -> String:
 		for r in rows: if r[0] == k: return r[1]
 		return ""
-	check.call(row.call(sc, "Basic fireball").begins_with("%d damage" % roundi(pow * 0.10)) and row.call(sc, "Special (RMB)").begins_with("%d damage" % roundi(pow * 0.5)) and row.call(sc, "Burn").begins_with("20 damage/s for 5 s"), "Scorch and Burn's page: its damage from Magic Pow (%s; %s)" % [row.call(sc, "Basic fireball"), row.call(sc, "Burn")])
+	var any_row := func(rows: Array, prefix: String) -> bool: return rows.any(func(r): return String(r[1]).begins_with(prefix))
+	check.call(any_row.call(sc, "%d (" % roundi(pow * 0.20)) and any_row.call(sc, "%d (" % roundi(pow * 1.80)), "CIN's page: Scorch's 20%% and the full Burn's 180%% of Pow as damage %s" % str(sc))
 	s.stats.points.magic_pow = 4 # +200 Pow: the numbers follow
 	var sc2: Array = gp.page_stats("scorch_and_burn")
-	check.call(row.call(sc2, "Basic fireball").begins_with("120 damage"), "the numbers are live: +200 Magic Pow -> %s" % row.call(sc2, "Basic fireball"))
+	check.call(any_row.call(sc2, "240 ("), "the numbers are live: +200 Magic Pow -> %s" % str(sc2))
 	s.stats.points.magic_pow = 0
-	var sage: Array = gp.page_stats("sage_arts")
-	var ring: Array = gp.page_stats("ring_of_fire")
-	check.call(row.call(sage, "Healing").begins_with("30 HP/s") and row.call(sage, "Mana").begins_with("5 MP/s") and row.call(ring, "Orbs").begins_with("6 at 3 m") and row.call(ring, "Scorched Slow").begins_with("-90%"), "Sage Arts heals 30 HP/s and 5 MP/s; Ring of Fire: 6 orbs, Scorched Slow -90%")
-	gp.select_page("ring_of_fire")
-	var stats_box: Control = gp.page_control("PageStats")
-	var labels: Array = stats_box.find_children("*", "Label", true, false).map(func(l): return l.text) if stats_box else []
-	check.call(labels.has("Damage per hit") and gp.page_text("ring_of_fire").contains("Damage per hit: 150"), "the page shows its numbers as a ledger, and page_text carries them")
+	gp.select_page("int_initialized_blast")
+	check.call(gp.page_control("PageStats") != null and gp.page_text("int_initialized_blast").contains("60"), "the page shows its numbers as a ledger (INT's 60 MP), and page_text carries them")
 	var slots := ["spell_1", "spell_2", "spell_3", "spell_4", "passive"]
 	check.call(slots.all(func(sl): return gp.page_control("slot_" + sl) != null) and gp.page_control("slot_attack") == null, "the loadout: I Spells (4 pages), II Passive as slot circles [2026-11-20]")
 	s.handle_action("grimoire")

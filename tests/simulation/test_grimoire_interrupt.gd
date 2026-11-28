@@ -25,10 +25,10 @@ func run() -> void:
 		for mode in ["browse", "player_id", "assembly", "chant"]:
 			s.restart()
 			c.park_enemies()
-			s.grimoire.find("quick_step")
+			s.grimoire.find("const_life_drain")
 			s.handle_action("grimoire")
 			if mode == "player_id": gp.show_tab("player_id")
-			elif mode == "assembly": gp.start_assembly("quick_step")
+			elif mode == "assembly": gp.start_assembly("const_life_drain")
 			elif mode == "chant": gp.start_chant("magic_pow")
 			var unlocked: Array = s.meta.unlocked.duplicate()
 			var points: Dictionary = s.stats.chant_points.duplicate()
@@ -55,9 +55,9 @@ func run() -> void:
 		c.player.position = Vector3(12 if kind == "ghoul" else 7,0,row)
 		c.player.velocity = Vector3.ZERO
 		await physics_frame
-		s.grimoire.find("quick_step")
+		s.grimoire.find("const_life_drain")
 		s.handle_action("grimoire")
-		gp.start_assembly("quick_step")
+		gp.start_assembly("const_life_drain")
 		var hp: float = c.player.health.hp
 		if kind == "sprite": foe._strike(c.player,c.player.health,0.0,c.clear_line)
 		elif kind == "ghoul":
@@ -75,7 +75,7 @@ func run() -> void:
 		if gp.visible: s.handle_action("grimoire")
 	c.player.health.reset()
 	s.handle_action("grimoire")
-	gp.start_assembly("quick_step")
+	gp.start_assembly("const_life_drain")
 	c.player.health.grant_immunity(1.0,["*"],0.0)
 	check(c.player.health.apply(Packet.new(990001,"test","infected",5.0,"melee"),0.0) == "immune" and gp.visible and gp.mode == "assembly", "immune hit preserves the open attempt")
 	c.player.health.reset()

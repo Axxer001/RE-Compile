@@ -14,7 +14,7 @@ static func run(check: Callable, c: Node3D) -> void:
 	ps.root = root
 	ps.prewarm_visuals()
 	var created: int = ps.visuals_created
-	check.call(created == 26 and ps.pooled_visuals() == 26 and ps.shots.is_empty() and ps.rings.is_empty(), "prewarm creates visuals only, no live shots or rings")
+	check.call(created == 26 and ps.pooled_visuals() == 26 and ps.shots.is_empty(), "prewarm creates visuals only, no live shots")
 	check.call(root.get_children().all(func(n): return not n.visible), "all prewarmed visuals are hidden")
 	ps.prewarm_visuals()
 	check.call(ps.visuals_created == created, "prewarm is idempotent")

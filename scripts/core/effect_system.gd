@@ -1,45 +1,30 @@
 extends RefCounted
 # Timed status effects (GDD §3.3). Rules: different effects coexist; re-applying
-# the same effect to the same target refreshes its duration, potency unchanged;
+# the same effect to the same target refreshes its duration, the stronger potency kept;
 # every effect keeps its own timer. Damage-over-time ticks are returned as
 # events for the world to turn into DamagePackets (so health dedup still works).
 
 const DEFS := {
 	# id: {name, kind (buff/debuff), text (describe() fills {placeholders}),
-	#      dps_pct (of the source's Magic Pow at apply time), tick_s}
-	# Cultivate, Concuss and Sage Arts are not timed here (stat modifiers and a
-	# passive) but share the same descriptions for the Effects tab [R14].
+	#      dps_pct (of the pow given at apply time), tick_s}
+	# The E-rank spells' effects [S-05, production/skills/e_rank_spells.md]. A Burn's
+	# strength is the pow it was applied with (CIN passes the pow that makes its rate).
 	"Burn": {"name": "Burn", "kind": "debuff", "dps_pct": 0.02, "tick_s": 1.0,
-		"text": "Takes {dps} fire damage every second (2% of the caster's Magic Pow)."},
-	"Scorched Slow": {"name": "Scorched Slow", "kind": "debuff",
-		"text": "Moves {slow}% slower. A new hit refreshes it; it does not stack."},
-	"Cultivate": {"name": "Cultivate", "kind": "buff",
-		"text": "+{pow}% Magic Pow, +{mastery}% Spell Mastery, +{atk}% Atk Spd."},
+		"text": "Takes {dps} fire damage every second. A stronger Burn replaces a weaker one."},
 	"Concuss": {"name": "Concussed", "kind": "debuff",
-		"text": "Mov Spd and Atk Spd -{pct}% (a Blighted Sprite's pounce)."},
-	"Phoenix Concuss": {"name": "Concussed", "kind": "debuff",
-		"text": "Pulled down by the Phoenix: Mov Spd and Atk Spd -80%."},
-	"Rise of the Phoenix": {"name": "Rise of the Phoenix", "kind": "buff",
-		"text": "Burning kills restore 2% max HP and MP. Rebirth: {state}."},
-	# The Gambler set [2026-11-14]
-	"Pocket Change": {"name": "Pocket Change", "kind": "debuff",
-		"text": "A Heads coin that hits this enemy bounces on to another with Pocket Change within 10 m."},
-	"Heavy Pockets": {"name": "Heavy Pockets", "kind": "debuff",
-		"text": "Weighed down by spilled coins: Mov Spd -{slow}%, easing off over 10 seconds."},
-	"Gambler's High": {"name": "Gambler's High", "kind": "buff",
-		"text": "+100% Magic Pow, +30% Atk Spd, +30% Mov Spd, +20% Spell Mastery."},
-	"Jackpot": {"name": "I JUST HIT THE JACKPOT!", "kind": "buff",
-		"text": "+500% Magic Pow, +100% Atk Spd, +100% Mov Spd, +100% Spell Mastery."},
-	"All In": {"name": "All In", "kind": "buff",
-		"text": "Invincible. When it ends: with any buff active, every lost HP returns and +200% Magic Pow for 10 s; without, -70% Mov Spd and Atk Spd for 5 s."},
-	"All In: Won": {"name": "All In: Won", "kind": "buff", "text": "+200% Magic Pow."},
-	"All In: Bust": {"name": "All In: Bust", "kind": "debuff", "text": "-70% Mov Spd and Atk Spd."},
-	"Gambling Addiction": {"name": "Gambling Addiction", "kind": "debuff",
-		"text": "Only Let it Ride works: no other attack, skill, spell or passive. Magic Pow x0.1, Mov Spd +50%. Roll above 3 twice to break free ({state})."},
-	"Where are my Coins?": {"name": "Where are my Coins?", "kind": "buff",
-		"text": "Coins: {coins}/10. At 10, any buff spills them: enemies within 30 m get Heavy Pockets."},
-	"Sage Arts": {"name": "Sage Arts", "kind": "buff",
-		"text": "Out of combat: +{hp}% max HP and +{mp}% max MP every second."},
+		"text": "Mov Spd -{pct}% (a Blighted Sprite's pounce)."},
+	"Reveal": {"name": "Revealed", "kind": "debuff",
+		"text": "Deals 30% less damage, moves 30% slower and takes 30% more damage."},
+	"Curse of Ra": {"name": "Curse of Ra", "kind": "debuff",
+		"text": "Deals less damage, moves slower and waits longer for its skills: 2% per letter of its name, up to 40%."},
+	"Entry Point": {"name": "Entry Point", "kind": "buff",
+		"text": "In combat: +{pow}% Magic Pow, {hp} extra HP and {mp} extra MP, used first."},
+	"Amplify": {"name": "Amplify", "kind": "buff",
+		"text": "Rune '{letter}': +{pow}% Magic Pow, +{mp}% Max MP, +{mov}% Mov Spd, +{mastery}% Spell Mastery."},
+	"Medical Reserve": {"name": "Medical Reserve", "kind": "buff",
+		"text": "{pct}% of your max HP and MP stored; it fills in 5 s after your last kill."},
+	"Barrier": {"name": "Barrier", "kind": "buff",
+		"text": "Blocks enemy bodies and projectiles: {hp} / {max} HP. 5 MP per second."},
 }
 
 # Plain-words description with live numbers [R14]: `vals` fills the
@@ -73,8 +58,9 @@ func apply(target_id: String, effect_id: String, duration_s: float, now: float, 
 	active[target_id] = per
 	if per.has(effect_id):
 		var e: Dictionary = per[effect_id]
-		# Refresh: never shorten, keep potency and tick phase.
+		# Refresh: never shorten; the stronger one wins (CIN's Burns) and the tick phase is kept [S-05].
 		e.until = maxf(e.until, now + duration_s)
+		e.pow = maxf(float(e.pow), magic_pow)
 		return "refreshed"
 	_serial += 1
 	var tick: float = DEFS.get(effect_id, {}).get("tick_s", 1.0)

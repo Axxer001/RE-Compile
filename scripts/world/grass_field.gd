@@ -115,12 +115,6 @@ func update(budget: int) -> int:
 				chunks.erase(key)
 	return built
 
-func blade_count() -> int:
-	var n := 0
-	for key in chunks:
-		if chunks[key].visible: n += (chunks[key] as MultiMeshInstance3D).multimesh.instance_count
-	return n
-
 func _build(key: Vector2i) -> MultiMeshInstance3D:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash(Vector3i(seed, key.x, key.y))

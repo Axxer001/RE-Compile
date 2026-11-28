@@ -10,8 +10,10 @@ const DarkForest = preload("res://scripts/world/dark_forest.gd") # the forest's 
 const Map1World = preload("res://scripts/world/map1_world.gd")   # the game world: Map 1, the Dark Forest [Sir, 2026-11-20]
 const Map1Rules = preload("res://scripts/core/map1_rules.gd")
 const GrassFieldScript = preload("res://scripts/world/grass_field.gd")
-const SpellService = preload("res://scripts/combat/spell_service.gd")
-const GamblerService = preload("res://scripts/combat/gambler_service.gd")
+const ESpells = preload("res://scripts/combat/e_spells.gd") # the ten E-rank spells [S-05]
+## A cast's code trace [S-01/S-02 contract]: one line per step, tone step|true|false|error;
+## lines with the same cast_id update it in place (the HUD's trace line reads them).
+signal code_traced(cast_id: int, text: String, tone: StringName)
 const TrainingField = preload("res://scripts/world/training_field.gd")
 const NoiseService = preload("res://scripts/world/noise_service.gd")
 const PlayerScene = preload("res://scenes/player/player.tscn")
@@ -40,6 +42,7 @@ const GROUND_MAT := "res://assets/BinbunGrass/src/materials/grass_01/grass_groun
 const GROUND_SHADER := "res://assets/BinbunGrass/src/shader/ground_lit.gdshader"
 const LOFI_SHRINK := 1        # native resolution [Sir, 2026-11-20: the pixel look is removed]; the view's SubViewport stays for the camera kicks
 const ArtDirection = preload("res://scripts/render/art_direction.gd")
+const Map1Presentation = preload("res://scripts/render/map1_presentation.gd")
 const PauseMenu = preload("res://scripts/ui/pause_menu.gd")
 const GrimoirePanel = preload("res://scripts/ui/grimoire_panel.gd")
 const AudioMix = preload("res://scripts/audio/audio_mix.gd")
@@ -91,6 +94,7 @@ var nav := NavigationGrid.new()
 var nav_climb := NavigationGrid.new() # the Sprites' grid: ledges they can climb are passable [R12]
 var static_solids: Array = []  # level solids (navigation)
 var nav_dirty := false
+var presentation := Map1Presentation.new() # Map 1's resolved visibility (fog begin/end/curve, far, grass)
 var enemies := {}              # id -> BlightedSprite
 var director := CombatDirector.new() # in/out of combat (AggroTracker)
 var dead_at := {}              # enemy id -> sim time it died (respawn clock)
@@ -101,7 +105,6 @@ const RESPAWN_S := 12.0        # [design] a dead Sprite returns to the pool afte
 # so the 20-kill mission stays reachable.
 const MAX_ALIVE := 20          # [Sir R6]
 const TARGET_ALIVE := 8        # [design] how many the spawner keeps in play
-const FOREST_CAPACITY := 64
 const FOREST_POPULATION := 64
 const FOREST_SPAWN_EVERY_S := 8.0
 const SPAWN_EVERY_S := 4.0     # movement arena
@@ -127,11 +130,9 @@ var _burn_ticking := false      # set while effect ticks land (their numbers are
 var _grim_fx_t := 0.0
 var audio: Node                # music in combat, forest ambience [Sir R7]
 var pcombat: Node3D            # PlayerCombat: the casting layer (action clock, arms)
-var died_at_run := -1         # run id of the last death (for the panel)
 var hazards := Hazards.new()   # blasts and fire zones (the base for fireball AOE and Burn)
 var projectiles := ProjectileService.new() # fireballs in flight and their detonations (P2)
-var spells := SpellService.new() # Dragon's Breath, Firefly, Explosion [2026-11-14]
-var gambler := GamblerService.new() # the Gambler set: the die, coins, the coin purse [2026-11-14]
+var espells := ESpells.new() # the ten E-rank spells' rules [S-05]
 var training: Node3D # the Training Field, through the portal beside the camp [2026-11-14]
 var effects := EffectSystem.new() # timed effects on actors (Burn)
 var arrows := EnemyArrows.new()   # the Forest Ghouls' arrows [2026-11-15]
@@ -255,12 +256,8 @@ func _ready() -> void:
 	pcombat.name = "PlayerCombat"
 	add_child(pcombat)
 	pcombat.setup(self)
-	spells.root = spell_root
-	spells.setup(self)
-	gambler.root = spell_root
-	gambler.setup(self)
-	player.health.damaged.connect(func(_pk, applied: float) -> void: spells.on_player_hurt(applied, session.run.time)) # a hit breaks Explosion's charge
-	player.health.death_guard = pcombat.rise_guard # Rise of the Phoenix
+	espells.setup(self)
+	player.health.incoming_mult = espells.player_incoming # Reveal / Curse cuts, the Barrier, MAIN FUNCTION's extra HP [S-05]
 	_build_interactables()
 	death_panel = DeathPanel.new()
 	add_child(death_panel)
@@ -424,10 +421,8 @@ func simulate(intent: Dictionary, delta: float) -> void:
 	if player.health.dead: return
 	player.carry_factor = pcombat.combat.movement_factor()
 	player.stats = session.stats # Mov Spd drives the run speed
-	spells.on_input(bool(intent.get("attack", false)), session.run.time) # Flight's spot / Call's areas
 	intent = frozen_intent(intent)
 	player.simulate(intent, delta, session.run.time)
-	hold_for_charge()
 	if training: training.check_portals(session.run.time)
 	_landing_kick()
 	pcombat.simulate(intent, delta, session.run.time)
@@ -438,22 +433,14 @@ func simulate(intent: Dictionary, delta: float) -> void:
 	for n in notices: n[1] -= delta
 	notices = notices.filter(func(n): return n[1] > 0.0)
 
-# Explosion's charge: no movement, look or action, held where it began (in the air too).
+# DOUBLE's Strike [S-05]: no moving, and the camera stays on the beam (no looking).
 func frozen_intent(intent: Dictionary) -> Dictionary:
-	if spells.move_locked(): return {"move": Vector2.ZERO} # Flight / Call: no moving, looking is free
-	if not spells.frozen(): return intent
+	if not espells.move_locked(): return intent
 	player._look_queue = Vector2.ZERO
-	return {"move": Vector2.ZERO}
-
-func hold_for_charge() -> void:
-	if not spells.flight.is_empty():
-		player.global_position = spells.flight_position(session.run.time)
-		player.velocity = Vector3.ZERO
-		fall_speed = 0.0 # no landing kick or fall stun from the dive
-		return
-	if not (spells.frozen() or not spells.calling.is_empty()): return
-	player.global_position = spells.hold_position()
-	player.velocity = Vector3.ZERO
+	var out := intent.duplicate()
+	out.move = Vector2.ZERO
+	out.erase("jump")
+	return out
 
 # What the crosshair is on: {kind: "page"|"", target}.
 # A page pickup within PAGE_PICKUP_R of the player counts without looking at it
@@ -559,13 +546,11 @@ func hide_overlays() -> void:
 	if not external_driver and not session.paused(): Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 # Tab (the router opened the "grimoire" overlay): the world keeps running [Sir].
-# Why the Grimoire may not open right now ("" = it may). Gambling Addiction
-# keeps it shut, chants included [Sir, 2026-11-15].
-const ADDICTION_GRIMOIRE := "Gambling Addiction: the Grimoire won't open"
+# Why the Grimoire may not open right now ("" = it may). Nothing blocks it since
+# the Gambler set went [S-05]; the panel still asks.
 func grimoire_blocked() -> String:
-	return ADDICTION_GRIMOIRE if gambler.addicted else ""
+	return ""
 
-# Addiction begins with the Grimoire open: it shuts.
 func close_grimoire() -> void:
 	if grimoire_panel != null and grimoire_panel.visible: session.handle_action("grimoire")
 
@@ -575,7 +560,6 @@ func show_grimoire() -> void:
 	if not external_driver: Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 # Where the player is, for the Player ID card: the clearing's name in the forest.
-const CLEARING_NAMES := ["Camp Ember", "The Crossing", "West Hollow", "East Hollow", "The Stones", "North-west Glade", "North-east Glade"]
 func location_name() -> String:
 	if world_kind != "forest": return "Training Arena"
 	var reg: Dictionary = map1.region_of(player.global_position) if map1 else {"kind": ""}
@@ -602,28 +586,24 @@ func effect_rows(now: float) -> Array:
 		var vals := {}
 		var until_text := ""
 		match id:
-			"Cultivate":
-				vals = {"pow": _num((pcombat.CULTIVATE.magic_pow[0] - 1.0) * 100.0), "mastery": _num(pcombat.CULTIVATE.spell_mastery[1] * 100.0), "atk": _num((pcombat.CULTIVATE.atk_spd[0] - 1.0) * 100.0)}
 			"Concuss":
 				vals = {"pct": _num((1.0 - BlightedSprite.CONCUSS_MULT) * 100.0)}
-			"Sage Arts":
-				vals = {"hp": _num(pcombat.SAGE_HP * 100.0), "mp": _num(pcombat.SAGE_MP * 100.0)}
-				until_text = "while out of combat"
 			"Burn":
 				var e: Dictionary = effects.active.get("player", {}).get("Burn", {})
 				vals = {"dps": _num(float(e.get("pow", 100.0)) * float(EffectSystem.DEFS.Burn.dps_pct))}
-			"Scorched Slow":
-				vals = {"slow": _num((1.0 - projectiles.SCORCHED_SLOW.mult) * 100.0)}
-			"Rise of the Phoenix":
-				vals = {"state": pcombat.rise_label()}
-				until_text = "Rise " + pcombat.rise_label()
-			"Gambling Addiction":
-				vals = {"state": gambler.addiction_label()}
-				until_text = "until 2 rolls above 3 (%s)" % gambler.addiction_label()
-			"Where are my Coins?":
-				vals = {"coins": gambler.purse}
-				until_text = "Coins %d/%d" % [gambler.purse, gambler.PURSE.max]
-		out.append({"id": id, "name": EffectSystem.display_name(id), "kind": EffectSystem.kind_of(id), "text": EffectSystem.describe(id, vals), "s": st.s, "until_text": until_text})
+			"Entry Point":
+				vals = {"pow": _num((ESpells.MAIN.pow - 1.0) * 100.0), "hp": _num(espells.extra_hp), "mp": _num(espells.extra_mp)}
+				until_text = "while in combat"
+			"Amplify":
+				var v: Array = ESpells.amplify_for(espells.amp_letter)
+				vals = {"letter": espells.amp_letter, "pow": _num(v[0] * 100.0), "mp": _num(v[1] * 100.0), "mov": _num(v[2] * 100.0), "mastery": _num(v[3] * 100.0)}
+			"Medical Reserve":
+				vals = {"pct": _num(espells.reserve_pct * 100.0)}
+			"Barrier":
+				vals = {"hp": _num(espells.barrier_hp), "max": _num(espells.barrier_max(now))}
+				until_text = "while up"
+		var detail: String = espells.amp_letter if id == "Amplify" else ("%d%%" % roundi(espells.curse(id, now) * 100.0) if id == "Curse of Ra" else "")
+		out.append({"detail": detail, "id": id, "name": EffectSystem.display_name(id), "kind": EffectSystem.kind_of(id), "text": EffectSystem.describe(id, vals), "s": st.s, "until_text": until_text, "stacks": int(st.get("stacks", 1))}) # page 5's ×N badge [U-01]; nothing on the player stacks yet (each refreshes)
 	return out
 
 # Footstep noise: running and dashing/sliding are heard, crouching is silent.
@@ -641,17 +621,39 @@ func level_solids() -> Array:
 
 # Walkers' grid (every solid) and the Sprites' climb grid: a solid whose top a
 # Sprite can climb to (<= CLIMB_MAX) is passable there [R12].
-func _rebuild_navs() -> void:
+const NAV_DEFER_US := 4000 # a frame the map spent this long building leaves its nav rebuild to the next [M-07]
+## `split` (Map 1 at run time): the walkers' grid now, the climbers' the next frame, so no
+## frame pays for both [M-07]. A load, a restart or a test rebuilds both at once.
+var _climb_job := {}
+var _nav_next := false # a nav rebuild asked for next frame (at its start, before the map builds anything)
+func _rebuild_navs(split := false) -> void:
+	if map1: map1.hold_frame = true # and that frame builds nothing more [M-07]
+	var _prof_t := Time.get_ticks_usec()
+	var b: Array = []
 	if map1:
-		var b: Array = map1.nav_bounds()
+		b = map1.nav_bounds()
 		nav.setup(b[0], b[1], 1.0)
-		nav_climb.setup(b[0], b[1], 1.0)
 		nav.surface = map1
-		nav_climb.surface = map1
 		static_solids = map1.solids() + (_fixed_solids if map1.camp_loaded else [])
 	var all := level_solids()
-	nav.rebuild(all)
-	nav_climb.rebuild(all.filter(func(b: AABB) -> bool: return b.end.y > (nav.surface.height_at(Vector2(b.get_center().x,b.get_center().z)) if nav.surface else 0.0) + BlightedSprite.CLIMB_MAX + 0.01))
+	var heights := {}
+	nav.rebuild(all, heights)
+	_climb_job = {"bounds": b, "all": all, "heights": heights}
+	if not (split and map1): _rebuild_climb()
+	Map1World.mark("nav_rebuild", _prof_t) # diagnostics only (tests/render/map1_transitions.gd)
+
+## The Sprites' climb grid from the walkers' rebuild (its solids and heights).
+func _rebuild_climb() -> void:
+	if _climb_job.is_empty(): return
+	var _prof_t := Time.get_ticks_usec()
+	var job := _climb_job
+	_climb_job = {}
+	if map1:
+		map1.hold_frame = true
+		nav_climb.setup(job.bounds[0], job.bounds[1], 1.0)
+		nav_climb.surface = map1
+	nav_climb.rebuild((job.all as Array).filter(func(bb: AABB) -> bool: return bb.end.y > (nav.surface.height_at(Vector2(bb.get_center().x,bb.get_center().z)) if nav.surface else 0.0) + BlightedSprite.CLIMB_MAX + 0.01), job.heights)
+	Map1World.mark("nav_climb", _prof_t)
 
 # Line of sight for enemies: nothing on the world layer between the points.
 func clear_line(from: Vector3, to: Vector3) -> bool:
@@ -689,8 +691,7 @@ func hazard_targets() -> Array:
 func effects_step(delta: float) -> void:
 	hazards.tick(delta, session.run.time, {"targets": hazard_targets(), "los": clear_line, "noise": noise})
 	projectiles.tick(delta, session.run.time, {"targets": combat_targets(), "ray": world_ray, "los": clear_line, "noise": noise})
-	spells.tick(delta, session.run.time)
-	gambler.tick(delta, session.run.time)
+	espells.tick(delta, session.run.time)
 	arrows.tick(delta, session.run.time, {"player": player, "player_health": player.health, "ray": world_ray})
 	if training: training.tick(delta, session.run.time)
 	vfx.tick(session.run.time)
@@ -714,10 +715,16 @@ func world_ray(from: Vector3, to: Vector3) -> Dictionary:
 	return get_world_3d().direct_space_state.intersect_ray(q)
 
 # Session hook: enemies think and move after the player each tick.
-func actors_step(delta: float, now: float) -> void:
-	if nav_dirty:
-		_rebuild_navs()
+## The frame start's navigation: a pending rebuild, else the climb half of last frame's [M-07].
+func nav_step() -> void:
+	if nav_dirty or _nav_next:
+		_rebuild_navs(map1 != null)
 		nav_dirty = false
+		_nav_next = false
+	elif not _climb_job.is_empty(): _rebuild_climb()
+
+func actors_step(delta: float, now: float) -> void:
+	nav_step()
 	if map1: _map1_step(delta, now)
 	var ctx := {"player": player, "player_health": player.health, "noise": noise.events, "nav": nav_climb, "los": clear_line, "concuss": concuss, "ray": world_ray}
 	var any_aggro := false
@@ -732,11 +739,9 @@ func actors_step(delta: float, now: float) -> void:
 		# Distant idle residents keep their identity and health; combat always runs at full rate.
 		foe.set_dormant(world_kind == "forest" and not foe.reserve and not foe.inert and not foe.health.dead and foe.state == BlightedSprite.State.IDLE_ROAM and foe.distance_to_player(player) > 64.0 and not effects.has(id, "Burn", now))
 		if foe.dormant: continue
-		enemies[id].speed_mult = projectiles.SCORCHED_SLOW.mult if effects.has(id, projectiles.SCORCHED_SLOW.id, now) else 1.0
-		var concussed: bool = effects.has(id, spells.CONCUSS_ID, now)
-		if concussed: enemies[id].speed_mult = minf(enemies[id].speed_mult, spells.FLIGHT.concuss_mult)
-		enemies[id].atk_mult = spells.FLIGHT.concuss_mult if concussed else 1.0
-		enemies[id].speed_mult = minf(enemies[id].speed_mult, gambler.heavy_mult(id, now)) # Heavy Pockets
+		enemies[id].speed_mult = espells.enemy_speed_mult(id, now) # Reveal, Curse of Ra [S-05]
+		enemies[id].atk_mult = 1.0
+		enemies[id].cd_mult = espells.enemy_cd_mult(id, now) # Curse of Ra: longer skill cooldowns
 		var rs: float = float(foe.resist)
 		if rs < 1.0: # Kostas Mortus: every stat reduction halved
 			foe.speed_mult = 1.0 - (1.0 - foe.speed_mult) * rs
@@ -847,6 +852,12 @@ func _add_enemy(enemy_root: Node3D, id: String, foe: CharacterBody3D, spec: Dict
 	_wire_enemy(foe)
 
 func _wire_enemy(foe: CharacterBody3D) -> void:
+	foe.health.damaged.connect(func(pk, applied: float) -> void: # damage dealt keeps the player in combat [S-05]
+		if pk.source_faction == "player" and applied > 0.0: espells.mark_combat(session.run.time))
+	var base_mult: Callable = foe.health.incoming_mult # Kostas Mortus: half from the front
+	var eid := String(foe.enemy_id)
+	foe.health.incoming_mult = func(pk) -> float: # Reveal: +30% taken (Life Drain ignores it)
+		return (float(base_mult.call(pk)) if base_mult.is_valid() else 1.0) * espells.enemy_taken_mult(eid, pk, session.run.time)
 	if foe.kind == "mortus": foe.hit_fx = func(at: Vector3) -> void: if vfx: vfx.mortus_impact(at, session.run.time)
 	else: foe.hit_fx = func(at: Vector3) -> void: if vfx: vfx.enemy_hit(at, session.run.time)
 	if foe.kind == "ghoul": foe.arrows = arrows
@@ -872,16 +883,16 @@ func _push_player(delta: float) -> void:
 	player_knock.left = float(player_knock.left) - step
 	if col != null or float(player_knock.left) <= 0.001: player_knock = {} # a tree or rock stops the push
 
-# Concuss [Sir R8]: Mov Spd and Atk Spd x0.2 until `until`; re-applying refreshes (same id).
+# Concuss [Sir R8]: Mov Spd x0.2 until `until`; re-applying refreshes (same id). The
+# player has no Atk Spd any more [S-02]: the basic attack keeps its fixed rate.
 func concuss(until: float, mult: float) -> void:
-	for stat in ["mov_spd", "atk_spd"]: session.stats.add_modifier("concuss", stat, mult, 0.0, until)
+	session.stats.add_modifier("concuss", "mov_spd", mult, 0.0, until)
 	show_notice("CONCUSSED", 1.0)
 
 # A kill: EXP and the kill count go straight to Progression [Sir: no orbs]; the
 # Sprite's effects end; its respawn clock starts.
 func on_enemy_died(id: String) -> void:
-	pcombat.on_enemy_killed(effects.has(id, "Burn", session.run.time), session.run.time) # Rise of the Phoenix
-	gambler.on_kill(session.run.time) # Where are my Coins?
+	espells.on_kill(session.run.time) # VARIABLE's Medical Reserve
 	effects.clear_target(id)
 	dead_at[id] = session.run.time
 	session.progression.on_kill(int(enemies[id].kill_exp)) # Sprite 25, Ghoul 35, Mortus 200 [Sir, 2026-11-15]
@@ -1048,14 +1059,22 @@ func _process(delta: float) -> void:
 			var base: float = lamp.get_meta("base_energy", 0.7)
 			lamp.light_energy = base * 0.2 if k > 1.6 else base
 
+const TRAINING_LINE := "Training Field · the portal leads back"
+## The HUD's zone line: Map 1's rules, or the Training Field while the player is in it
+## (the rules stay at "camp" there) [M-05, Sir 2026-11-27].
+func zone_line() -> String:
+	if training and training.active: return TRAINING_LINE
+	return rules.hud_line(alive_count())
+
 func publish(_delta: float) -> void:
 	if lofi: lofi.sync()
 	pcombat.publish()
 	var now := session.run.time
+	espells.present(now) # the beams, the Barrier, the fields (presentation) [S-05]
 	var pr: RefCounted = session.progression
 	var m: Dictionary = pr.mission()
 	var mission := ("Mission: %s (%d/%d)" % [m.text, m.progress, m.target]) if not m.is_empty() else "Rank %s" % pr.rank
-	if map1: mission = rules.hud_line(alive_count()) + "\n" + mission # Map 1's objectives line [spec §5]
+	if map1: mission = zone_line() + "\n" + mission # Map 1's objectives line [spec §5]
 	if director.in_combat: mission += "\nIN COMBAT" + ("" if director.countdown(now) >= director.OUT_OF_COMBAT_S - 0.01 else "  (%.0f s)" % director.countdown(now))
 	if audio: audio.tick(_delta, director.in_combat)
 	var lines := []
@@ -1064,7 +1083,7 @@ func publish(_delta: float) -> void:
 	hud.refresh({"level": pr.level, "rank": pr.rank, "hp": player.health.hp, "max_hp": player.health.max_hp,
 		"mp": pcombat.mp, "max_mp": pcombat.max_mp(now), "mission": mission, "slots": pcombat.slot_view(now),
 		"statuses": player_statuses(now), "prompt": "F  Pick up page" if t.kind == "page" else "", "notices": lines, "channel": channel_view(now),
-		"now": now, "die": gambler.last_roll, "coins": gambler.purse if gambler.purse_equipped() else -1, "jackpot_at": gambler.jackpot_at, "addicted": gambler.addicted})
+		"now": now, "espells": espells.ui_state(now)})
 	for id in enemies:
 		var e: CharacterBody3D = enemies[id]
 		if e.visible: e.set_statuses(effect_statuses(id, now))
@@ -1077,7 +1096,6 @@ func publish(_delta: float) -> void:
 			_grim_fx_t = 0.0
 			grimoire_panel.refresh()
 	_show_burning(now)
-	_show_gambler(now)
 	damage_numbers.tick(_delta)
 	banner.tick(_delta)
 
@@ -1099,56 +1117,7 @@ func _show_burning(now: float) -> void:
 		lit[i].set_burning(true, i < vfx.embers_full)
 		lit[i].burn_flicker(now)
 
-# The Gambler set's looks [2026-11-14]: Pocket Change (a loot glow over the head)
-# and Heavy Pockets (a loot ring and a coin pile at the feet) on the nearest
-# vfx.embers_full enemies that have them; Gambler's High, the Jackpot and
-# Gambling Addiction on the player. Each enemy's nodes are made once, on first need.
 var _gfx := {} # player loop kind -> node
-func _show_gambler(now: float) -> void:
-	var near: Array = []
-	for id in enemies:
-		var e: CharacterBody3D = enemies[id]
-		var pocket: bool = e.visible and not e.health.dead and effects.has(id, gambler.POCKET.id, now)
-		var heavy: bool = e.visible and not e.health.dead and effects.has(id, gambler.HEAVY_ID, now)
-		if pocket or heavy: near.append([e, pocket, heavy])
-		else: _enemy_gfx(e, false, false)
-	if training and training.active: # the Training Field's dummies wear the same marks
-		for d in training.dummies:
-			var dp: bool = effects.has(String(d.id), gambler.POCKET.id, now)
-			var dh: bool = effects.has(String(d.id), gambler.HEAVY_ID, now)
-			if dp or dh: near.append([d.body, dp, dh])
-			else: _enemy_gfx(d.body, false, false)
-	if near.size() > vfx.embers_full:
-		var eye: Vector3 = player.global_position
-		near.sort_custom(func(a, b): return eye.distance_squared_to(a[0].global_position) < eye.distance_squared_to(b[0].global_position))
-	for i in near.size():
-		var full: bool = i < vfx.embers_full
-		_enemy_gfx(near[i][0], near[i][1] and full, near[i][2], near[i][2] and full)
-	_player_gfx("gamblers_high", gambler.buff_left(gambler.HIGH_ID, now) > 0.0)
-	_player_gfx("jackpot", gambler.buff_left(gambler.JACKPOT_ID, now) > 0.0)
-	_player_gfx("all_in", not gambler.all_in.is_empty())
-	_player_gfx("all_in_won", gambler.modifier_left(gambler.ALL_IN_WIN_ID, "magic_pow", now) > 0.0)
-	_player_gfx("addiction", gambler.addicted)
-
-func _enemy_gfx(e: Node3D, pocket: bool, pile: bool, ring := false) -> void:
-	for spec in [["pocket_change", pocket], ["heavy_pockets", ring]]:
-		var key: String = "gfx_" + String(spec[0])
-		var fx: Node3D = e.get_meta(key) if e.has_meta(key) else null
-		if fx == null and spec[1]:
-			fx = Vfx.make_loop(spec[0])
-			if fx == null: continue
-			if spec[0] == "pocket_change" and not e is CharacterBody3D: fx.position.y = 3.25 # a dummy: above its total and icons
-			e.add_child(fx)
-			e.set_meta(key, fx)
-		if fx != null: Vfx.set_loop(fx, spec[1])
-	var p: Node3D = e.get_meta("gfx_pile") if e.has_meta("gfx_pile") else null
-	if p == null and pile:
-		p = Vfx.coin_pile()
-		if p == null: return
-		e.add_child(p)
-		e.set_meta("gfx_pile", p)
-	if p != null: p.visible = pile
-
 func _player_gfx(kind: String, on: bool) -> void:
 	var fx: Node3D = _gfx.get(kind)
 	if fx == null and on:
@@ -1168,45 +1137,28 @@ func effect_statuses(target: String, now: float) -> Array:
 		var key := "%s|%s|%d" % [target, eid, e.serial]
 		var left: float = e.until - now
 		if left > float(_effect_full.get(key, 0.0)): _effect_full[key] = left # first seen, or refreshed: the full length
-		out.append({"id": eid, "frac": left / maxf(float(_effect_full[key]), 0.001), "s": left})
+		out.append({"id": eid, "frac": left / maxf(float(_effect_full[key]), 0.001), "s": left, "stacks": int(e.get("stacks", 1))})
 	return out
 
 # The player's buffs and debuffs: Cultivate, Concuss, Sage Arts at work, and any effect on them.
 # The HUD's cast bar: {label, frac} while Dragon's Breath or Explosion runs, else {}.
 func channel_view(now: float) -> Dictionary:
-	if not spells.flight.is_empty():
-		var ph: String = spells.flight_phase()
-		match ph:
-			"climb": return {"label": "Flight of the Phoenix  rising (LMB: dive)", "frac": clampf((now - float(spells.flight.start)) / spells.FLIGHT.climb_s, 0.0, 1.0)}
-			"window": return {"label": "Flight of the Phoenix  choose a spot (LMB)", "frac": 1.0 - clampf((now - float(spells.flight.window_at)) / spells.FLIGHT.window_s, 0.0, 1.0)}
-			_: return {"label": "Flight of the Phoenix  diving", "frac": clampf((now - float(spells.flight.crash_start)) / spells.FLIGHT.crash_s, 0.0, 1.0)}
-	if not spells.calling.is_empty(): return {"label": "Call of the Phoenix  mark areas (LMB) %d/3" % spells.calling.areas.size(), "frac": 1.0 - clampf((now - float(spells.calling.start)) / spells.CALL.cast_s, 0.0, 1.0)}
-	if not spells.charge.is_empty(): return {"label": "Explosion  charging", "frac": spells.charge_fraction(now)}
-	if not spells.breath.is_empty(): return {"label": "Dragon's Breath", "frac": clampf((float(spells.breath.until) - now) / float(spells.BREATH.s), 0.0, 1.0)}
+	var u: Dictionary = espells.ui_state(now)
+	if u.int.phase == "init": return {"label": "INT  initialize: click to add beams %d/5" % int(u.int.beams), "frac": 1.0 - u.int.t_left / ESpells.INT.init_s}
+	if u.int.phase == "blast": return {"label": "INT  beams left %d" % int(u.int.beams_left), "frac": float(u.int.beams_left) / maxf(1.0, float(u.int.beams))}
+	if u.double.phase == "init": return {"label": "DOUBLE  level %d (RMB: fire)" % int(u.double.level), "frac": 1.0 - u.double.t_left / ESpells.DOUBLE.init_s}
+	if u.double.phase == "strike": return {"label": "DOUBLE  Strike x%.2f" % float(u.double.mult), "frac": 1.0}
+	if float(u.cin_charge) >= 0.0: return {"label": "CIN  charging Burn", "frac": float(u.cin_charge)}
 	return {}
 
 func player_statuses(now: float) -> Array:
 	var out := []
-	if now < pcombat.cultivate_until:
-		var full := 10.0
-		for pg in pcombat.loadout.values():
-			if pg != null and String(pg.id) == "cultivate": full = pg.duration_s
-		out.append({"id": "Cultivate", "frac": (pcombat.cultivate_until - now) / maxf(full, 0.001), "s": pcombat.cultivate_until - now})
 	for m in session.stats.modifiers:
 		if m.id == "concuss" and m.stat == "mov_spd" and now < m.until:
 			out.append({"id": "Concuss", "frac": (m.until - now) / BlightedSprite.CONCUSS_S, "s": m.until - now})
-	if pcombat.rise_equipped(): out.append({"id": "Rise of the Phoenix", "frac": 1.0, "s": 0.0, "label": pcombat.rise_label()})
-	for g in [["Gambler's High", gambler.HIGH_ID, gambler.LET.high_s], ["Jackpot", gambler.JACKPOT_ID, gambler.LET.jackpot_s]]:
-		var left: float = gambler.buff_left(g[1], now)
-		if left > 0.0: out.append({"id": g[0], "frac": left / float(g[2]), "s": left})
-	if not gambler.all_in.is_empty(): out.append({"id": "All In", "frac": (float(gambler.all_in.until) - now) / gambler.ALL_IN.invuln_s, "s": float(gambler.all_in.until) - now})
-	for g2 in [["All In: Won", gambler.ALL_IN_WIN_ID, "magic_pow", gambler.ALL_IN.win_s], ["All In: Bust", gambler.ALL_IN_BUST_ID, "mov_spd", gambler.ALL_IN.bust_s]]:
-		var left2: float = gambler.modifier_left(g2[1], g2[2], now)
-		if left2 > 0.0: out.append({"id": g2[0], "frac": left2 / float(g2[3]), "s": left2})
-	if gambler.addicted: out.append({"id": "Gambling Addiction", "frac": 1.0, "s": 0.0, "label": gambler.addiction_label()})
-	if gambler.purse_equipped(): out.append({"id": "Where are my Coins?", "frac": float(gambler.purse) / float(gambler.PURSE.max), "s": 0.0, "label": "%d/%d" % [gambler.purse, gambler.PURSE.max]})
-	if pcombat.sage_active(now): # only while it restores (it rests at full HP and MP)
-		out.append({"id": "Sage Arts", "frac": 1.0, "s": 0.0})
+	if espells.was_in_combat: out.append({"id": "Entry Point", "frac": 1.0, "s": 0.0}) # MAIN FUNCTION: while in combat (no timer)
+	if espells.reserve_pct > 0.0: out.append({"id": "Medical Reserve", "frac": espells.reserve_pct / ESpells.VARIABLE.cap, "s": maxf(0.0, espells.reserve_at - now)})
+	if espells.barrier_on: out.append({"id": "Barrier", "frac": espells.barrier_hp / maxf(1.0, espells.barrier_max(now)), "s": 0.0})
 	out.append_array(effect_statuses("player", now))
 	return out
 
@@ -1228,6 +1180,7 @@ func new_map(seed := -1) -> bool:
 	return true
 
 func reset_run() -> void:
+	session.run.phase_source = rules # code values lock during a fight (run_state.can_edit_code_values) [S-01]
 	if training: training.reset() # a restart or death always returns to the forest, at night
 	if world_kind == "forest":
 		if _map_fresh: _map_fresh = false
@@ -1249,6 +1202,7 @@ func reset_run() -> void:
 	player.reset_movement()
 	_rebuild_navs()
 	nav_dirty = false
+	presentation.reset()
 	var occupied := []
 	_place_roster(occupied)
 	dead_at.clear()
@@ -1269,8 +1223,7 @@ func reset_run() -> void:
 	pcombat.reset()
 	hazards.reset()
 	projectiles.reset()
-	spells.reset()
-	gambler.reset()
+	espells.reset()
 	if vfx: vfx.reset()
 	if audio: audio.reset()
 	effects = EffectSystem.new()
@@ -1376,6 +1329,8 @@ func _m1_spawn_ring(kind: String) -> CharacterBody3D:
 	return null
 
 ## One frame of Map 1 (before the enemies think): the map, the rules, the wrap.
+var map1_zone := "" # diagnostics: the zone _map1_step resolved this frame (tests/render/map1_transitions.gd)
+
 func _map1_step(delta: float, now: float) -> void:
 	var p := player.global_position
 	for ev in map1.update(p, delta):
@@ -1388,7 +1343,7 @@ func _map1_step(delta: float, now: float) -> void:
 				nav_dirty = true
 			"exit_taken":
 				rules.enter_pathway()
-				nav_dirty = true
+				_nav_next = true # next frame, on its own: this one took the exit [M-07]
 			"camp_sealed":
 				if training: training.set_forest_portal(false) # nothing of the camp stays behind
 				nav_dirty = true
@@ -1399,11 +1354,12 @@ func _map1_step(delta: float, now: float) -> void:
 				nav.revision += 1
 				nav_climb.revision += 1
 			_: nav_dirty = true
-	if nav_dirty:
-		_rebuild_navs()
+	if nav_dirty and map1.frame_build_us < NAV_DEFER_US: # not on top of a frame the map spent building [M-07]
+		_rebuild_navs(true)
 		nav_dirty = false
 	# The rules: a fight starts and ends behind a 5 m blackout; the world swaps at its middle [plan-map1-visibility].
-	for ev in rules.step(delta, map1.settled(p), alive_count(), pages_missing()):
+	var rules_delta := 0.0 if map1.chunk.has("exit_job") else delta
+	for ev in rules.step(rules_delta, map1.settled(p), alive_count(), pages_missing()):
 		match String(ev.event):
 			"combat_start":
 				map1.start_combat()
@@ -1419,9 +1375,9 @@ func _map1_step(delta: float, now: float) -> void:
 				player.velocity = Vector3.ZERO
 				fall_speed = 0.0
 				p = player.global_position
-				nav_dirty = true
-	if nav_dirty:
-		_rebuild_navs()
+				# The completed exit geometry requests one navigation rebuild before reveal.
+	if nav_dirty and map1.frame_build_us < NAV_DEFER_US: # not on top of a frame the map spent building [M-07]
+		_rebuild_navs(true)
 		nav_dirty = false
 	var reg: Dictionary = map1.region_of(p)
 	if not map1.chunk.is_empty() and map1.chunk.wrap: _m1_recentre()
@@ -1433,17 +1389,20 @@ func _map1_step(delta: float, now: float) -> void:
 			if n is WorldEnvironment: env = (n as WorldEnvironment).environment
 		var zone: String = String(reg.kind) if String(reg.kind) != "" else "pathway"
 		if zone == "chunk" and not rules.phase in ["starting", "combat", "ending"]: zone = "peace" # a closed field: thin banks for its 60 m view
+		map1_zone = zone
 		var vis: float = map1.visibility_at(p, rules)
 		map1.vis_now = vis
 		var preset := String(session.settings.gfx_value("preset"))
 		var peace_reach: float = maxf(session.settings.grass_distance, float(map1.PEACE_GRASS.get(preset, session.settings.grass_distance)))
-		map1.set_grass_reach(peace_reach if zone == "peace" else session.settings.grass_distance) # farther grass only in a closed field
+		var grass_want: float = peace_reach if zone == "peace" else session.settings.grass_distance
 		var fog_end: float = map1.fog.update(delta, p, player.camera, zone, map1.height_at(Vector2(p.x, p.z)), vis, 0.0)
+		presentation.resolve(delta, fog_end, zone, grass_want) # one resolved state: begin < end, far, grass
+		map1.set_grass_reach(presentation.grass)
 		if env:
-			env.fog_depth_end = fog_end
-			env.fog_depth_begin = ArtDirection.FOG_BEGIN if zone == "camp" else (map1.fog.PEACE_BEGIN if zone == "peace" else map1.fog.HAZE_BEGIN) # the close haze in the forest
-			env.fog_depth_curve = 0.8 if zone == "camp" else (map1.fog.PEACE_CURVE if zone == "peace" else map1.fog.HAZE_CURVE) # a closed field: clear near, the fog gathered toward its 60 m
-		player.camera.far = maxf(ArtDirection.FAR_CLIP, fog_end + 8.0)
+			env.fog_depth_end = presentation.end
+			env.fog_depth_begin = presentation.begin
+			env.fog_depth_curve = presentation.curve
+		player.camera.far = presentation.far
 		if pcombat.wand and pcombat.wand.lamp: pcombat.wand.lamp.light_volumetric_fog_energy = map1.fog.WAND_FOG if zone != "camp" else 1.0 # the wand's cone lights the fog
 
 const NEXT_WAVE_NOTICE := "The field is clear · next wave in %s"

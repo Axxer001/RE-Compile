@@ -3,8 +3,10 @@ extends SceneTree
 #   godot --headless --path . -s res://tests/simulation/run_simulation.gd
 # Emits exactly one `RESULT {json}` line; status PASS only after every check ran.
 # --fixture=fail|missing-pass|hang deliberately breaks the suite (harness self-test).
+# --part=arena|forest runs one half (verify.ps1 SimArena / SimForest); no flag runs both.
 
-const SUITE := "simulation"
+var SUITE := "simulation"
+var part := ""
 var checks := 0
 var failures: Array[String] = []
 var fixture := ""
@@ -19,6 +21,12 @@ func _initialize() -> void:
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--fixture="):
 			fixture = arg.trim_prefix("--fixture=")
+		if arg.begins_with("--part="):
+			part = arg.trim_prefix("--part=")
+			SUITE = "simulation-" + part
+	if part == "forest":
+		run_forest.call_deferred()
+		return
 	var main: Node3D = load("res://scenes/main.tscn").instantiate()
 	main.external_driver = true
 	main.world_kind = "arena" # the rule tests run in the movement arena; the forest has its own checks
@@ -36,9 +44,6 @@ func run(c: Node3D) -> void:
 	await preload("res://tests/simulation/test_r1e.gd").run(check, c)
 	preload("res://tests/simulation/test_health.gd").run(check, c)
 	preload("res://tests/simulation/test_grimoire_core.gd").run(check, c)
-	await preload("res://tests/simulation/test_spellcasting.gd").run(check, c)
-	await preload("res://tests/simulation/test_abilities.gd").run(check, c)
-	await preload("res://tests/simulation/test_grimoire.gd").run(check, c)
 	await preload("res://tests/simulation/test_audio.gd").run(check, c)
 	await preload("res://tests/simulation/test_chant.gd").run(check, c)
 	await preload("res://tests/simulation/test_threat.gd").run(check, c)
@@ -49,33 +54,41 @@ func run(c: Node3D) -> void:
 	await preload("res://tests/simulation/test_r12.gd").run(check, c)
 	await preload("res://tests/simulation/test_r13.gd").run(check, c)
 	await preload("res://tests/simulation/test_r14.gd").run(check, c)
+	await preload("res://tests/simulation/test_e_spells.gd").run(check, c) # S-05: the ten E-rank spells' rules
 	await preload("res://tests/simulation/test_r15.gd").run(check, c)
 	await preload("res://tests/simulation/test_book_card.gd").run(check, c)
 	await preload("res://tests/simulation/test_vfx.gd").run(check, c)
 	await preload("res://tests/simulation/test_held_grimoire.gd").run(check, c)
 	await preload("res://tests/simulation/test_view_mode.gd").run(check, c)
 	preload("res://tests/simulation/test_target_along.gd").run(check, c)
-	await preload("res://tests/simulation/test_spells.gd").run(check, c)
-	await preload("res://tests/simulation/test_phoenix.gd").run(check, c)
-	await preload("res://tests/simulation/test_gambler.gd").run(check, c)
-	await preload("res://tests/simulation/test_status_stack.gd").run(check, c)
 	await preload("res://tests/simulation/test_grimoire_updates.gd").run(check, c)
 	await preload("res://tests/simulation/test_roster.gd").run(check, c)
 	await preload("res://tests/simulation/test_terrain_ready.gd").run(check, c)
+	if part == "arena":
+		finish()
+		return
 	# The Dark Forest: the game world, built as the game builds it.
 	c.queue_free()
 	await physics_frame
+	await run_forest()
+
+func run_forest() -> void:
+	if fixture == "hang":
+		return
 	var forest: Node3D = load("res://scenes/main.tscn").instantiate()
 	forest.external_driver = true
 	root.add_child(forest)
 	await physics_frame
 	await physics_frame
 	await preload("res://tests/simulation/test_map1.gd").run(check, forest) # Map 1 replaces the generated forest [2026-11-20]
+	preload("res://tests/simulation/test_map1_presentation.gd").run(check)
 	await preload("res://tests/simulation/test_training.gd").run(check, forest)
-	await preload("res://tests/simulation/test_status_stack.gd").run_dummies(check, forest)
 	await preload("res://tests/simulation/test_grimoire_updates.gd").run_pages(check, forest)
 	await preload("res://tests/simulation/test_roster.gd").run_forest(check, forest)
 	await preload("res://tests/simulation/test_graphics.gd").run(check, forest)
+	finish()
+
+func finish() -> void:
 	if fixture == "fail":
 		check(false, "injected fixture failure")
 	if fixture == "missing-pass":

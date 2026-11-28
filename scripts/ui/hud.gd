@@ -9,8 +9,10 @@ extends CanvasLayer
 #   (no action bar since 2026-11-20: the held grimoire's pages show the
 #   loadout, cooldowns and ready state)
 #   top-centre    notifications (newest at the bottom), the interaction prompt
+#   bottom-centre the code trace (S-02): the line of code each cast ran, fading
 
 const StatusIcons = preload("res://scripts/ui/status_icons.gd")
+const TraceLine = preload("res://scripts/ui/trace_line.gd")
 const SLOT_PX := 58
 const STATUS_PX := 26
 const BAR_W := 260
@@ -28,45 +30,27 @@ var status_row: HBoxContainer # the player's buffs and debuffs [R12]
 var cross: Label
 var pause_label: Label
 var cast_bar: Dictionary      # {back, fill, label}: Dragon's Breath / Explosion progress [2026-11-14]
-# The Gambler set [2026-11-14]: Let it Ride's die, the coin purse, the Jackpot's
-# gold flash and Gambling Addiction's purple, desaturated view (under the HUD).
-const DiceView = preload("res://scripts/ui/dice_view.gd")
-const JACKPOT_FLASH_S := 0.8
-var die: SubViewportContainer
-var coin_label: Label
-var gold_flash: ColorRect
-var addict_tint: ColorRect
 const CAST_W := 320.0
+const EXTRA_COLOR := Color(1.0, 0.82, 0.35, 0.95)  # MAIN FUNCTION's extra HP / MP band [S-06]
+const BARRIER_COLOR := Color(0.45, 0.85, 1.0)
+const BARRIER_W := 200
+const SPELL_W := 380.0
+const PIP_PX := 26.0
+const CIN_FULL_S := 5.0           # Burn's full charge (ui_state gives 0..1)
+const INIT_S := 3.0               # INT / DOUBLE Initialize (the meter's full width)
+var barrier_bar: Dictionary       # BOOL's Barrier HP: {back, fill, label} [S-06]
+var spell_box: PanelContainer     # the active spell's phase readout: INT / DOUBLE / CIN [S-06]
+var spell_title: Label
+var spell_pips: HBoxContainer
+var spell_meter: ColorRect
+var spell_meter_fill: ColorRect
+var spell_hint: Label
+const TRACE_W := 960.0
+var trace: TraceLine              # the code trace line (S-02), fed by main's code_traced signal
+var _now := 0.0                # the game time of the last refresh: trace events are stamped with it
 
 func _ready() -> void:
 	layer = 1
-	addict_tint = ColorRect.new()
-	addict_tint.name = "AddictionTint"
-	addict_tint.set_anchors_preset(Control.PRESET_FULL_RECT)
-	addict_tint.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var sh := Shader.new()
-	sh.code = """shader_type canvas_item;
-uniform sampler2D screen_tex : hint_screen_texture, filter_nearest;
-uniform float amount = 0.75;
-void fragment() {
-	vec3 c = texture(screen_tex, SCREEN_UV).rgb;
-	float g = dot(c, vec3(0.299, 0.587, 0.114));
-	vec3 p = mix(c, vec3(g) * vec3(0.85, 0.55, 1.15), amount);
-	COLOR = vec4(p, 1.0);
-}
-"""
-	var sm := ShaderMaterial.new()
-	sm.shader = sh
-	addict_tint.material = sm
-	addict_tint.visible = false
-	add_child(addict_tint)
-	gold_flash = ColorRect.new()
-	gold_flash.name = "JackpotFlash"
-	gold_flash.set_anchors_preset(Control.PRESET_FULL_RECT)
-	gold_flash.color = Color(1.0, 0.82, 0.2, 0.0)
-	gold_flash.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	gold_flash.visible = false
-	add_child(gold_flash)
 	cross = Label.new()
 	cross.text = "+"
 	cross.set_anchors_preset(Control.PRESET_CENTER)
@@ -84,19 +68,6 @@ void fragment() {
 	status_row.add_theme_constant_override("separation", 4)
 	status_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(status_row)
-	coin_label = Label.new()
-	coin_label.name = "Coins"
-	coin_label.position = Vector2(24 + BAR_W + 14, 48)
-	coin_label.add_theme_font_size_override("font_size", 18)
-	coin_label.add_theme_color_override("font_color", Color(1.0, 0.82, 0.3))
-	coin_label.add_theme_color_override("font_outline_color", Color(0, 0, 0))
-	coin_label.add_theme_constant_override("outline_size", 4)
-	coin_label.visible = false
-	add_child(coin_label)
-	die = DiceView.new()
-	die.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	die.position += Vector2(DiceView.PX * 0.5 + 250, -SLOT_PX - 40 - DiceView.PX)
-	add_child(die)
 	mission = Label.new()
 	mission.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 	mission.position += Vector2(-340, 20)
@@ -142,12 +113,159 @@ void fragment() {
 	cl.add_theme_constant_override("outline_size", 4)
 	cb.add_child(cl)
 	cast_bar = {"back": cb, "fill": cf, "label": cl}
+	_build_barrier()
+	_build_spell()
 	pause_label = Label.new()
 	pause_label.text = "PAUSED  -  ESC to resume"
 	pause_label.set_anchors_preset(Control.PRESET_CENTER)
 	pause_label.position += Vector2(-120, -60)
 	pause_label.visible = false
 	add_child(pause_label)
+	trace = TraceLine.new()
+	trace.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	trace.position += Vector2(-TRACE_W * 0.5, -SLOT_PX - 112 - TraceLine.MAX_LINES * 38) # above the cast bar and prompt
+	trace.size = Vector2(TRACE_W, TraceLine.MAX_LINES * 38)
+	add_child(trace)
+	_bind_trace.call_deferred()
+
+# Listens to the host's code_traced(cast_id, text, tone) when it has one; until
+# Gameplay & World adds it, the trace stays empty (no error).
+func _bind_trace() -> void:
+	var host := get_parent()
+	if host and host.has_signal("code_traced") and not host.is_connected("code_traced", on_code_traced):
+		host.connect("code_traced", on_code_traced)
+
+func on_code_traced(cast_id: int, text: String, tone: StringName = &"step") -> void:
+	trace.push(cast_id, text, tone, _now)
+
+func _build_barrier() -> void:
+	var back := ColorRect.new()
+	back.name = "BarrierBar"
+	back.color = Color(0.05, 0.05, 0.07, 0.75)
+	back.position = Vector2(24 + BAR_W + 14, 44)
+	back.size = Vector2(BARRIER_W, 22)
+	back.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	back.visible = false
+	add_child(back)
+	var fill := ColorRect.new()
+	fill.color = BARRIER_COLOR
+	fill.position = Vector2(2, 2)
+	fill.size = Vector2(BARRIER_W - 4, 18)
+	fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	back.add_child(fill)
+	var label := Label.new()
+	label.position = Vector2(8, 0)
+	label.size = Vector2(BARRIER_W - 16, 22)
+	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	label.add_theme_font_size_override("font_size", 14)
+	label.add_theme_color_override("font_outline_color", Color(0, 0, 0))
+	label.add_theme_constant_override("outline_size", 3)
+	back.add_child(label)
+	barrier_bar = {"back": back, "fill": fill, "label": label}
+
+## BOOL's Barrier [S-06], from ui_state's {on, hp, max}: shown while it is up or
+## still recharging (hp below max); a down Barrier is drawn dimmed.
+func _set_barrier(b: Dictionary) -> void:
+	var mx := maxf(float(b.get("max", 0.0)), 0.0)
+	var hp := float(b.get("hp", 0.0))
+	var on := bool(b.get("on", false))
+	barrier_bar.back.visible = mx > 0.0 and (on or hp < mx)
+	if not barrier_bar.back.visible: return
+	barrier_bar.fill.size.x = (BARRIER_W - 4) * clampf(hp / mx, 0.0, 1.0)
+	barrier_bar.fill.color = BARRIER_COLOR if on else Color(BARRIER_COLOR, 0.35)
+	barrier_bar.label.text = "Barrier %d/%d%s" % [roundi(hp), roundi(mx), "" if on else "  (down)"]
+
+func _build_spell() -> void:
+	spell_box = PanelContainer.new()
+	spell_box.name = "SpellHud"
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.04, 0.04, 0.06, 0.78)
+	sb.set_corner_radius_all(6)
+	sb.set_content_margin_all(10)
+	spell_box.add_theme_stylebox_override("panel", sb)
+	spell_box.set_anchors_preset(Control.PRESET_CENTER) # just under the crosshair: clear of the held book (bottom left) [S-06]
+	spell_box.position += Vector2(-SPELL_W * 0.5, 36)
+	spell_box.custom_minimum_size = Vector2(SPELL_W, 0)
+	spell_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	spell_box.visible = false
+	add_child(spell_box)
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 6)
+	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	spell_box.add_child(col)
+	spell_title = Label.new()
+	spell_title.name = "SpellTitle"
+	spell_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	spell_title.add_theme_font_size_override("font_size", 18)
+	col.add_child(spell_title)
+	spell_pips = HBoxContainer.new()
+	spell_pips.name = "SpellPips"
+	spell_pips.alignment = BoxContainer.ALIGNMENT_CENTER
+	spell_pips.add_theme_constant_override("separation", 6)
+	spell_pips.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_child(spell_pips)
+	for i in 5:
+		var pip := ColorRect.new()
+		pip.custom_minimum_size = Vector2(PIP_PX, PIP_PX * 0.5)
+		pip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		spell_pips.add_child(pip)
+	spell_meter = ColorRect.new()
+	spell_meter.name = "SpellMeter"
+	spell_meter.color = Color(0.15, 0.15, 0.18)
+	spell_meter.custom_minimum_size = Vector2(SPELL_W - 20, 10)
+	spell_meter.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_child(spell_meter)
+	spell_meter_fill = ColorRect.new()
+	spell_meter_fill.size = Vector2(0, 10)
+	spell_meter_fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	spell_meter.add_child(spell_meter_fill)
+	spell_hint = Label.new()
+	spell_hint.name = "SpellHint"
+	spell_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	spell_hint.add_theme_font_size_override("font_size", 15)
+	spell_hint.add_theme_color_override("font_color", Color(0.8, 0.8, 0.85))
+	col.add_child(spell_hint)
+
+## What the phase readout shows, from ui_state [S-06]; {} when no spell is mid-phase.
+## {title, lit (pips lit of 5, -1: no pips), meter (0..1, -1: none), color, hint}
+static func spell_readout(u: Dictionary) -> Dictionary:
+	var it: Dictionary = u.get("int", {})
+	var db: Dictionary = u.get("double", {})
+	var cin := float(u.get("cin_charge", -1.0))
+	match String(it.get("phase", "")):
+		"init":
+			var n := int(it.get("beams", 0))
+			return {"title": "INITIALIZE  ·  %.1f s  ·  beams %d/5" % [maxf(float(it.get("t_left", 0.0)), 0.0), n], "lit": n,
+				"meter": float(it.get("t_left", 0.0)) / INIT_S, "color": Color(0.55, 0.75, 1.0), "hint": "LMB: add a beam"}
+		"blast":
+			var left := int(it.get("beams_left", 0))
+			return {"title": "BLAST  ·  %d beam%s left" % [left, "" if left == 1 else "s"], "lit": left, "meter": -1.0,
+				"color": Color(0.55, 0.75, 1.0), "hint": "LMB: fire a beam"}
+	if String(db.get("phase", "")) == "init":
+		var lv := int(db.get("level", 0))
+		var next := int(db.get("mp_next", 0))
+		return {"title": "LEVEL %d  ·  %.2f×  ·  next click %d MP" % [lv, float(db.get("mult", 1.0)), next] if lv < 5 else "LEVEL 5  ·  %.2f×" % float(db.get("mult", 2.0)),
+			"lit": lv, "meter": float(db.get("t_left", 0.0)) / INIT_S, "color": Color(1.0, 0.8, 0.3),
+			"hint": "LMB: raise the level    RMB: Strike now"}
+	if cin >= 0.0:
+		var s := clampf(cin, 0.0, 1.0) * CIN_FULL_S
+		return {"title": "BURN CHARGE  ·  %.1f / %d s" % [s, int(CIN_FULL_S)], "lit": -1, "meter": clampf(cin, 0.0, 1.0),
+			"color": Color(1.0, 0.45, 0.15), "hint": "Release RMB to fire"}
+	return {}
+
+func _set_spell(r: Dictionary) -> void:
+	spell_box.visible = not r.is_empty()
+	if r.is_empty(): return
+	spell_title.text = r.title
+	var lit: int = r.lit
+	spell_pips.visible = lit >= 0
+	for i in spell_pips.get_child_count():
+		(spell_pips.get_child(i) as ColorRect).color = r.color if i < lit else Color(0.2, 0.2, 0.24)
+	var meter: float = r.meter
+	spell_meter.visible = meter >= 0.0
+	spell_meter_fill.color = r.color
+	spell_meter_fill.size.x = (SPELL_W - 20) * clampf(meter, 0.0, 1.0)
+	spell_hint.text = r.hint
 
 # A channelled spell's bar: hidden when nothing channels.
 func _set_cast(c: Dictionary) -> void:
@@ -156,9 +274,6 @@ func _set_cast(c: Dictionary) -> void:
 	if c.is_empty(): return
 	cast_bar.fill.size.x = (CAST_W - 4) * clampf(float(c.get("frac", 0.0)), 0.0, 1.0)
 	cast_bar.label.text = String(c.get("label", ""))
-
-func cast_shown() -> bool:
-	return not cast_bar.is_empty() and cast_bar.back.visible
 
 func _bar(at: Vector2, color: Color, nm: String) -> Dictionary:
 	var back := ColorRect.new()
@@ -174,33 +289,47 @@ func _bar(at: Vector2, color: Color, nm: String) -> Dictionary:
 	fill.size = Vector2(BAR_W - 4, 18)
 	fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	back.add_child(fill)
+	var ghost := ColorRect.new() # VARIABLE's stored amount, see-through, just past the fill [S-06]
+	ghost.name = "Reserve"
+	ghost.color = Color(color, 0.38)
+	ghost.position = Vector2(2, 2)
+	ghost.size = Vector2(0, 18)
+	ghost.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	back.add_child(ghost)
+	var extra := ColorRect.new() # MAIN FUNCTION's extra layer, a band on top of the bar [S-06]
+	extra.name = "Extra"
+	extra.color = EXTRA_COLOR
+	extra.position = Vector2(2, 2)
+	extra.size = Vector2(0, 7)
+	extra.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	back.add_child(extra)
 	var label := Label.new()
 	label.position = Vector2(8, 0)
 	label.size = Vector2(BAR_W - 16, 22)
 	label.add_theme_font_size_override("font_size", 14)
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	back.add_child(label)
-	return {"back": back, "fill": fill, "label": label, "name": nm, "frac": 1.0}
+	label.add_theme_color_override("font_outline_color", Color(0, 0, 0))
+	label.add_theme_constant_override("outline_size", 3)
+	return {"back": back, "fill": fill, "ghost": ghost, "extra": extra, "label": label, "name": nm, "frac": 1.0}
 
 # m: {level, rank, hp, max_hp, mp, max_mp, mission, slots (unused since the loadout bar went)
 #     (basic and special included), statuses: [{id, frac, s}], prompt, notices: [String]}
 func refresh(m: Dictionary) -> void:
 	status.text = "Lvl %d | Rank %s" % [m.level, m.rank]
-	_set_bar(hp_bar, m.hp, m.max_hp)
-	_set_bar(mp_bar, m.mp, m.max_mp)
+	var u: Dictionary = m.get("espells", {}) # world.espells.ui_state(now) [S-05 / S-06]
+	var rsv: Dictionary = u.get("reserve", {})
+	_set_bar(hp_bar, m.hp, m.max_hp, float(rsv.get("hp", 0.0)), float(u.get("extra_hp", 0.0)))
+	_set_bar(mp_bar, m.mp, m.max_mp, float(rsv.get("mp", 0.0)), float(u.get("extra_mp", 0.0)))
+	_set_barrier(u.get("barrier", {}))
+	_set_spell(spell_readout(u))
 	mission.text = m.mission
 	prompt.text = m.get("prompt", "")
 	_set_cast(m.get("channel", {}))
 	_set_statuses(m.get("statuses", []))
 	var now: float = float(m.get("now", 0.0))
-	die.update(m.get("die", {}), now)
-	var coins: int = int(m.get("coins", -1))
-	coin_label.visible = coins >= 0
-	if coins >= 0: coin_label.text = "Coins %d/10" % coins
-	var jt: float = now - float(m.get("jackpot_at", -INF))
-	gold_flash.visible = jt >= 0.0 and jt < JACKPOT_FLASH_S
-	if gold_flash.visible: gold_flash.color.a = 0.35 * (1.0 - jt / JACKPOT_FLASH_S)
-	addict_tint.visible = bool(m.get("addicted", false))
+	_now = now
+	trace.tick(now)
 	var lines: Array = m.get("notices", [])
 	while notice_box.get_child_count() > lines.size():
 		var ch := notice_box.get_child(notice_box.get_child_count() - 1)
@@ -215,11 +344,21 @@ func refresh(m: Dictionary) -> void:
 		notice_box.add_child(l)
 	for i in lines.size(): (notice_box.get_child(i) as Label).text = lines[i]
 
-func _set_bar(b: Dictionary, cur: float, mx: float) -> void:
+## `reserve`: VARIABLE's stored amount, drawn see-through past the fill until it
+## fills in; `extra`: MAIN FUNCTION's layer, a gold band across the top of the
+## bar, sized against the same max (+30% Max HP is 30% of the bar) [S-06].
+func _set_bar(b: Dictionary, cur: float, mx: float, reserve := 0.0, extra := 0.0) -> void:
+	var w := float(BAR_W - 4)
 	var f := clampf(cur / maxf(mx, 1.0), 0.0, 1.0)
 	b.frac = f
-	b.fill.size.x = (BAR_W - 4) * f
-	b.label.text = "%s %d/%d" % [b.name, roundi(cur), roundi(mx)]
+	b.fill.size.x = w * f
+	var g := clampf(reserve / maxf(mx, 1.0), 0.0, 1.0 - f)
+	b.ghost.position.x = 2 + w * f
+	b.ghost.size.x = w * g
+	b.ghost.visible = g > 0.0
+	b.extra.size.x = w * clampf(extra / maxf(mx, 1.0), 0.0, 1.0)
+	b.extra.visible = extra > 0.0
+	b.label.text = "%s %d/%d" % [b.name, roundi(cur), roundi(mx)] + ("  +%d" % roundi(extra) if extra > 0.0 else "") + ("  (+%d)" % roundi(reserve) if reserve > 0.0 else "")
 
 # One tile per active effect: its colour and glyph, a dark sweep for the time
 # already gone, the seconds left. frac = time left / full time (1 = fresh).
@@ -263,7 +402,9 @@ func _set_statuses(list: Array) -> void:
 		(tile.get_node("Icon") as TextureRect).texture = tx
 		(tile.get_node("Glyph") as Label).text = "" if tx else def.glyph
 		var sw := tile.get_node("Sweep") as ColorRect
-		var gone := 1.0 - clampf(float(st.get("frac", 1.0)), 0.0, 1.0)
+		var frac := float(st.get("frac", 1.0))
+		if not is_finite(frac): frac = 1.0 # an effect with no length (frac 0/0): drawn full, never a NaN size
+		var gone := 1.0 - clampf(frac, 0.0, 1.0)
 		sw.position = Vector2.ZERO
 		sw.size = Vector2(STATUS_PX, STATUS_PX * gone)
 		tile.set_meta("gone", gone)

@@ -231,13 +231,13 @@ func _build_leaf(idx: int) -> void:
 ## pages as they are. The right page follows the panel unless a turn is drawing.
 func rebuild() -> void:
 	_page_cache = []
-	_build_left()
 	if not flip.is_empty() and gp.page_number(gp.selected) != int(flip.to): # the panel moved on mid-turn: that turn is over
 		flip = {}
 		leaf.visible = false
 	if flip.is_empty():
 		current = gp.page_number(gp.selected)
 		_build_right(current)
+	_build_left() # after `current`: the loadout's hint names the page now open
 
 # ================================================================ the host view_pages.gd reads
 
@@ -272,7 +272,11 @@ func _page_dict(id: String) -> Dictionary:
 	return {"id": id, "title": pg.title, "kind": pg.kind_name(), "kind_i": int(pg.kind), "rank": pg.rank_req,
 		"short": gp.short_info(pg), "description": pg.description, "special": pg.special_description if atk else "",
 		"stats": gp.page_stats(id), "code": pg.code_lines, "lesson": pg.lesson, "tip": pg.hints,
-		"topic": CodeAssembly.topic(id), "icon": gp.page_icon(id)}
+		"topic": CodeAssembly.topic(id), "icon": gp.page_icon(id),
+		# the skill roster's fields [S-01a / S-02]
+		"number": int(pg.roster_no), "cooldown": float(pg.cooldown_s), "type": pg.skill_type if pg.skill_type != "" else pg.kind_name(),
+		"element": pg.element, "concept": pg.concept, "how": Array(pg.how_it_works), "behavior": Array(pg.behavior),
+		"cost": gp.cost_text(pg), "special_cooldown": float(pg.special_cooldown_s), "framed": int(pg.roster_no) > 0 or gp.E_FRAMED.has(id)}
 
 func _pages() -> Array:
 	if _page_cache.is_empty():

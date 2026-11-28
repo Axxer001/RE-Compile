@@ -10,10 +10,7 @@ extends RefCounted
 #                     of the way to the palette (the skins and cloth of enemies)
 #   palette_tint(c)   a colour pulled to the palette's earthy range
 
-const BARK := Color(0.55, 0.49, 0.45)    # the reference oak bark tint
-const LEAF := Color(0.46, 0.43, 0.39)    # the reference leaf tint
 const SOIL := Color(0.44, 0.43, 0.37)
-const STONE := Color(0.47, 0.46, 0.42)   # rocks: between soil and bark
 
 static var _faceted := {}                # source mesh -> flat-normal copy
 

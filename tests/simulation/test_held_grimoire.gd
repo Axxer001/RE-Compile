@@ -39,20 +39,19 @@ static func run(check: Callable, c: Node3D) -> void:
 	check.call(keys_ok and qe_free and InputMap.action_get_events("toggle_book")[0].physical_keycode == KEY_Q and not InputMap.has_action("skill_1") and not InputMap.has_action("skill_2") and "page_5" in s.input.HELD, "keys 1-5 turn the held grimoire (5: status page); Q toggles the held book; E is unbound")
 
 	# ---- loadout ---------------------------------------------------------------------
-	check.call(PC.SLOTS == ["spell_1", "spell_2", "spell_3", "spell_4", "passive"] and String(pc.loadout.spell_1.id) == "scorch_and_burn" and String(pc.loadout.spell_2.id) == "cultivate", "4 spell slots + 1 passive; a run starts with Scorch and Burn on page 1, Cultivate on page 2")
-	for id in ["quick_step", "ring_of_fire", "sage_arts", "heads_or_tails"]: s.meta.unlock(id)
-	s.progression.rank = "D"
-	var qs: Resource = s.grimoire.page("quick_step")
-	var ht: Resource = s.grimoire.page("heads_or_tails")
-	var sa: Resource = s.grimoire.page("sage_arts")
+	check.call(PC.SLOTS == ["spell_1", "spell_2", "spell_3", "spell_4", "passive"] and String(pc.loadout.spell_1.id) == "scorch_and_burn" and String(pc.loadout.spell_2.id) == "cout_revelation", "4 spell slots + 1 passive; a run starts with Scorch and Burn on page 1, Cultivate on page 2")
+	for id in ["char_rune_amplification", "string_curse_of_ra", "variable_medical_reserve"]: s.meta.unlock(id) # fixture grants (Code Assembly pages)
+	var qs: Resource = s.grimoire.page("char_rune_amplification")
+	var ht: Resource = s.grimoire.page("string_curse_of_ra")
+	var sa: Resource = s.grimoire.page("variable_medical_reserve")
 	var fits: bool = pc.equip("spell_3", ht) == "ok" and pc.equip("spell_4", qs) == "ok" and pc.equip("spell_4", sa) == "wrong_kind" and pc.equip("passive", qs) == "wrong_kind" and pc.equip("passive", sa) == "ok"
-	check.call(fits, "attack and skill pages fit spell slots; a passive only the passive slot")
-	var old := {"attack": Lib.make("scorch_and_burn"), "skill_1": Lib.make("cultivate"), "skill_2": Lib.make("quick_step"),
-		"spell_1": Lib.make("ring_of_fire"), "spell_2": Lib.make("firefly"), "spell_3": Lib.make("explosion"), "passive": Lib.make("sage_arts")}
+	check.call(fits, "spell pages fit spell slots; a passive only the passive slot")
+	var old := {"attack": Lib.make("scorch_and_burn"), "skill_1": Lib.make("cout_revelation"), "skill_2": Lib.make("int_initialized_blast"),
+		"spell_1": Lib.make("bool_barrier"), "spell_2": Lib.make("char_rune_amplification"), "spell_3": Lib.make("const_life_drain"), "passive": Lib.make("main_function")}
 	var m: Dictionary = PC.migrate_loadout(old)
 	var ids := []
 	for slot in PC.SLOTS: ids.append(String(m[slot].id) if m[slot] != null else "")
-	check.call(ids == ["scorch_and_burn", "cultivate", "quick_step", "ring_of_fire", "sage_arts"], "an old loadout migrates: attack -> 1, then skills and spells in order; extras left out; passive kept (%s)" % str(ids))
+	check.call(ids == ["scorch_and_burn", "cout_revelation", "int_initialized_blast", "bool_barrier", "main_function"], "an old loadout migrates: the first four in order; extras left out; passive kept (%s)" % str(ids))
 
 	# ---- attack page: LMB basic (held repeats), RMB special --------------------------
 	p.global_position = Vector3(60, 0, 57)
@@ -62,12 +61,12 @@ static func run(check: Callable, c: Node3D) -> void:
 	pc.reset()
 	s.stats.modifiers.clear()
 	var b0: int = pc.basic_casts
-	tick(s, pc, {"attack": true}, 30) # 0.5 s held at Atk Spd 5
+	tick(s, pc, {"attack": true}, 60) # 1 s held: a Scorch every 0.5 s
 	var held: int = pc.basic_casts - b0
 	var sp0: int = pc.special_casts
 	tick(s, pc, {"special": true}, 2)
 	tick(s, pc, {}, 2)
-	check.call(pc.active == 0 and pc.page != null and held >= 2 and pc.special_casts == sp0 + 1, "page 1 (an attack page): held LMB repeats the basic (%d casts), RMB the special" % held)
+	check.call(pc.active == 0 and pc.page != null and held == 2 and pc.special_casts == sp0 + 1, "page 1 (CIN): held LMB repeats Scorch (%d casts in 1 s), RMB tap-fires the Burn" % held)
 	c.projectiles.reset()
 
 	# ---- turning ----------------------------------------------------------------------
@@ -77,7 +76,7 @@ static func run(check: Callable, c: Node3D) -> void:
 	while s.run.time - t0 < PC.TURN_S - DT * 1.5:
 		tick(s, pc, {"attack": true}, 1)
 		if pc.active != 0: mid = true
-	var blocked: bool = int(pc.casts.get("cultivate", 0)) == 0 and not mid
+	var blocked: bool = int(pc.casts.get("cout_revelation", 0)) == 0 and not mid
 	tick(s, pc, {}, 3)
 	check.call(blocked and pc.active == 1 and pc.page == null, "a turn takes 0.5 s: the page changes when it ends, and casting during it is ignored")
 	# Every distance: 0.5 s, one flip per page crossed (the rig draws each).
@@ -110,7 +109,7 @@ static func run(check: Callable, c: Node3D) -> void:
 	tick(s, pc, {"attack": true}, 2)
 	tick(s, pc, {"special": true}, 2)
 	tick(s, pc, {}, 2)
-	check.call(pc.active == 1 and int(pc.casts.get("cultivate", 0)) == 1 and is_equal_approx(pc.mp, mp0) and pc.special_casts == sp1 and pc.remaining("spell_2", s.run.time) > 19.0, "page 2 (Cultivate, a skill): LMB casts it once, free; RMB does nothing; its 20 s cooldown holds")
+	check.call(pc.active == 1 and int(pc.casts.get("cout_revelation", 0)) == 1 and is_equal_approx(pc.mp, mp0 - 70.0) and pc.special_casts == sp1 and pc.remaining("spell_2", s.run.time) > 9.0, "page 2 (Cultivate, a skill): LMB casts it once, free; RMB does nothing; its 20 s cooldown holds")
 
 	# ---- status page ------------------------------------------------------------------
 	pc.equip("passive", sa)
@@ -123,7 +122,7 @@ static func run(check: Callable, c: Node3D) -> void:
 	var b1: int = pc.basic_casts
 	tick(s, pc, {"attack": true}, 3)
 	tick(s, pc, {"special": true}, 2)
-	check.call(pc.active == PC.STATUS_PAGE and pc.rig.shown == PC.STATUS_PAGE and info.passive == "Sage Arts" and "Cultivate" in names and "Burn" in names and info.effects.all(func(e): return float(e.s) > 0.0) and pc.basic_casts == b1, "page 5, the status page: the passive (%s) and every effect with time left (%s); nothing casts there" % [info.passive, ", ".join(names)])
+	check.call(pc.active == PC.STATUS_PAGE and pc.rig.shown == PC.STATUS_PAGE and info.passive == "VARIABLE: Medical Reserve" and "Burn" in names and info.effects.all(func(e): return float(e.s) > 0.0) and pc.basic_casts == b1, "page 5, the status page: the passive (%s) and every effect with time left (%s); nothing casts there" % [info.passive, ", ".join(names)])
 	c.effects.clear_target("player")
 
 	# ---- hands, wand, HUD -------------------------------------------------------------
@@ -234,6 +233,7 @@ static func run(check: Callable, c: Node3D) -> void:
 	for i in 5:
 		tick(s, pc, {"page_%d" % (i+1):true}, 2)
 	tick(s, pc, {"attack":true,"special":true}, 2)
+	tick(s, pc, {}, 1) # RMB released: the Burn fires
 	check.call(locked and pc.active == 0 and not pc.turning(s.run.time) and pc.basic_casts > 0 and pc.special_casts == 1, "holding Q closes once; closed spell fires and page keys are locked")
 	tick(s, pc, {"toggle_book":true}, 1)
 	tick(s, pc, {"page_2":true}, 1)

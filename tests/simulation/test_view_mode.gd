@@ -44,9 +44,9 @@ static func run(check: Callable, c: Node3D) -> void:
 	await tree.physics_frame
 	c.park_enemies()
 	var gp: CanvasLayer = c.grimoire_panel
-	for id in ["quick_step", "ring_of_fire", "sage_arts"]: s.grimoire.find(id)
-	s.meta.unlock("quick_step")
-	s.meta.unlock("ring_of_fire")
+	for id in ["const_life_drain", "double_initialized_strike", "char_rune_amplification"]: s.grimoire.find(id)
+	s.meta.unlock("const_life_drain")
+	s.meta.unlock("double_initialized_strike")
 	if gp.view != null: run_for(gp.view, VM.CLOSE_TOTAL_S + DT) # an earlier test's close finishes: the book is in the hand
 
 	# ---- opening: the held book tucks away, the View's rises from the bottom middle --------------
@@ -72,7 +72,7 @@ static func run(check: Callable, c: Node3D) -> void:
 	run_for(v, VM.OPEN_S + DT)
 	check.call(v.mode == "view" and v.openness > 0.99, "then it opens")
 	check.call(v.mode == "view" and gp.selected == "" and v.current == 0 and v.right_vp.find_child("Contents", true, false) != null and v.left_vp.find_child("slot_spell_1", true, false) != null, "View opens on the Table of Contents; the left page is the loadout")
-	gp.select_page("ring_of_fire")
+	gp.select_page("int_initialized_blast")
 	s.handle_action("grimoire")
 	run_for(v, VM.SHUT_S + DT)
 	var shut_first: bool = v.mode == "sink" and v.openness < 0.02 and rig.tucked
@@ -91,7 +91,7 @@ static func run(check: Callable, c: Node3D) -> void:
 	# ---- turn timings -------------------------------------------------------------------------
 	var timings := []
 	var ok_t := true
-	for target in ["quick_step", "ring_of_fire", "sage_arts"]:
+	for target in ["cout_revelation", "int_initialized_blast", "bool_barrier"]:
 		gp.show_contents()
 		v.flip = {}
 		var n: int = gp.page_number(target)
@@ -113,23 +113,23 @@ static func run(check: Callable, c: Node3D) -> void:
 		back += DT
 	check.call(absf(back - VM.MANUAL_FLIP_S) < DT * 1.5 and v.current == gp.page_number(gp.selected), "a manual turn takes 0.5 s (%.2f s)" % back)
 
-	# ---- real systems: equip from the page, the rank rule, an unlock ---------------------------
-	gp.select_page("ring_of_fire")
+	# ---- real systems: equip from the page, an unlock (no rank gates since S-05) ---------------
+	c.pcombat.equip("spell_3", null)
+	c.pcombat.equip("spell_4", null) # BOOL starts in slot 4: free it (no page twice)
+	gp.select_page("bool_barrier")
 	v.flip = {}
 	v.rebuild()
 	v.on_slot("spell_3")
-	var rank_refused: bool = c.pcombat.loadout.spell_3 == null and gp.status_text.contains("Rank")
-	s.progression.rank = "D"
-	v.on_slot("spell_3")
-	check.call(rank_refused and c.pcombat.loadout.spell_3 != null and String(c.pcombat.loadout.spell_3.id) == "ring_of_fire" and v.left_vp.find_child("unequip_spell_3", true, false) != null, "a slot click equips the open page under the loadout's rules (refused below its rank, then equipped)")
+	check.call(c.pcombat.loadout.spell_3 != null and String(c.pcombat.loadout.spell_3.id) == "bool_barrier" and v.left_vp.find_child("unequip_spell_3", true, false) != null, "a slot click equips the open page")
 	v.on_unequip("spell_3")
 	check.call(c.pcombat.loadout.spell_3 == null, "x unequips")
-	gp.select_page("sage_arts")
-	v.on_start_assembly("sage_arts")
+	s.grimoire.find("variable_medical_reserve") # picked up in the world: listed, sealed
+	gp.select_page("variable_medical_reserve")
+	v.on_start_assembly("variable_medical_reserve")
 	check.call(gp.mode == "assembly" and v.right_vp.find_child("line_0", true, false) != null and v.right_vp.find_child("Submit", true, false) != null, "a sealed page's Solve opens the real Code Assembly on the page")
 	gp.attempt.order = range(gp.attempt.order.size()) # put it right (the variant's own order)
 	v.on_submit()
-	check.call(s.grimoire.is_unlocked("sage_arts") and gp.mode == "browse", "Submit unlocks the page (the session grimoire)")
+	check.call(s.grimoire.is_unlocked("variable_medical_reserve") and gp.mode == "browse", "Submit unlocks the page (the session grimoire)")
 	s.progression.rank = "E"
 
 	# ---- idle inspection ---------------------------------------------------------------------

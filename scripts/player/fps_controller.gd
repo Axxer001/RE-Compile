@@ -43,7 +43,7 @@ var since_surface := INF # coyote time from a steep surface (geo jump, edge cont
 var jump_buffer := -1.0 # seconds left on a buffered jump press
 var dash_charges := 0
 var dash_recharge := 0.0
-var dash_request := false # an ability asks for a dash (request_dash())
+var dash_request := false # a dash was asked for by an ability (unused until the dash is wired)
 var state_t := 0.0      # time in the current dash/slide/climb
 var dash_dir := Vector3.ZERO
 var jump_was := false
@@ -220,10 +220,6 @@ func reset_movement() -> void:
 	floor_stop_on_slope = true
 	camera.fov = tuning.fov
 
-# An ability (or a test) asks for a dash on the next tick; needs a charge.
-func request_dash() -> void:
-	dash_request = true
-
 func horizontal_speed() -> float:
 	return Vector2(velocity.x, velocity.z).length()
 
@@ -257,17 +253,6 @@ func accelerate(wishdir: Vector3, wishspeed: float, accel: float, delta: float, 
 	var add := minf(wishspeed, cap) - current
 	if add <= 0.0: return
 	var amount := minf(accel * wishspeed * delta, add)
-	velocity.x += wishdir.x * amount
-	velocity.z += wishdir.z * amount
-
-# Ground acceleration [spec]: toward the wish velocity at ground_accel (the
-# same rate whatever the top speed). Fall stun scales it down.
-func ground_accelerate(wishdir: Vector3, wishspeed: float, delta: float) -> void:
-	var current := Vector3(velocity.x, 0, velocity.z).dot(wishdir)
-	var add := wishspeed - current
-	if add <= 0.0: return
-	var rate := tuning.ground_accel * (1.0 - stun_q if stun_left > 0.0 else 1.0)
-	var amount := minf(rate * delta, add)
 	velocity.x += wishdir.x * amount
 	velocity.z += wishdir.z * amount
 
@@ -850,12 +835,6 @@ func _start_mantle(ledge: Dictionary, from_climb: bool, now: float) -> void:
 	if crouching: _set_crouch(false)
 	mantles += 1
 	_last_now = now
-
-func _mantle_cancel() -> void:
-	velocity = Vector3(mantle.normal) * 1.5
-	mantle = {}
-	state = Move.AIR
-	mantle_cancels += 1
 
 # Grab (up to the hang point) -> hang (until input) -> pull (up and over) [R13].
 # Any phase: Shift superglides off the ledge toward the held direction

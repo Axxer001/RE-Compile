@@ -18,7 +18,7 @@ static func run(check: Callable, c: Node3D) -> void:
 	await tree.physics_frame
 	c.park_enemies()
 	var gp: CanvasLayer = c.grimoire_panel
-	for id in ["ring_of_fire", "quick_step", "sage_arts"]: s.grimoire.find(id) # a mix of kinds, found in any order
+	for id in ["double_initialized_strike", "const_life_drain", "char_rune_amplification"]: s.grimoire.find(id) # a mix of kinds, found in any order
 	s.handle_action("grimoire")
 	gp.show_tab("grimoire")
 	gp.show_contents()
@@ -35,17 +35,17 @@ static func run(check: Callable, c: Node3D) -> void:
 	for k in [0, 1, 2, 3]:
 		tf.select(k + 1)
 		tf.item_selected.emit(k + 1)
-		var ids: Array = gp.toc_list.get_children().map(func(n): return String(n.name).trim_prefix("toc_"))
-		var kinds_ok: bool = not ids.is_empty() and ids.all(func(id): return int(s.grimoire.page(id).kind) == k)
+		var ids: Array = gp.toc_list.get_children().map(func(n): return String(n.name).trim_prefix("toc_")).filter(func(id): return s.grimoire.page(id) != null) # rows of pages only
 		var want: int = s.grimoire.listed().filter(func(id): return int(s.grimoire.page(id).kind) == k).size()
+		var kinds_ok: bool = (not ids.is_empty() or want == 0) and ids.all(func(id): return int(s.grimoire.page(id).kind) == k) # E-rank pages are spells or passives [S-05]
 		var pn: Array = ids.map(func(id): return gp.page_number(id))
 		var pn_sorted := pn.duplicate()
 		pn_sorted.sort()
 		check.call(kinds_ok and ids.size() == want and pn == pn_sorted, "filter %s: only those pages (%d), still in page order" % [gp.KIND_FILTERS[k + 1][1], ids.size()])
-	gp.set_search("fire")
+	gp.set_search("burn")
 	gp.set_kind_filter(2)
 	var both: Array = gp.toc_list.get_children().map(func(n): return String(n.name).trim_prefix("toc_"))
-	check.call(both.size() >= 1 and both.all(func(id): return int(s.grimoire.page(id).kind) == 2 and s.grimoire.page(id).title.to_lower().contains("fire")), "search and filter combine: %s" % str(both))
+	check.call(both.size() >= 1 and both.all(func(id): return int(s.grimoire.page(id).kind) == 2 and s.grimoire.page(id).title.to_lower().contains("burn")), "search and filter combine: %s" % str(both))
 	gp.set_search("")
 	tf.select(0)
 	tf.item_selected.emit(0)

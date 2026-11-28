@@ -78,9 +78,6 @@ func _ready() -> void:
 		e._go(e.State.CHASE)
 		want[e.kind] = int(want[e.kind]) - 1
 		i += 1
-	# A Ring of Fire on the player for the whole run.
-	var pl: CharacterBody3D = main.player
-	main.projectiles.summon_ring(func() -> Vector3: return pl.global_position, 0.0, 1.0e6, 0.0)
 
 # Camera glides along the path (presentation only: no physics in the loop).
 # Frame times come from the real clock between frames, not `delta`: Godot's
@@ -169,7 +166,6 @@ func report() -> void:
 		"max_shots": max_shots,
 		"max_lit": max_lit,
 		"max_burning": max_burning,
-		"rings": main.projectiles.rings.size(),
 		"map_seed": main.map_seed,
 		"trees": main.map1.chunk.layout.trees.size() * 9, # the 3 x 3 wrapped tiles
 		"actors_ms": snappedf(actors_us / 1000.0 / maxf(1, n), 0.001),
@@ -177,8 +173,8 @@ func report() -> void:
 	}
 	check(n > 300, "sampled enough frames (%d)" % n)
 	check(main.alive_count() == 11, "Map 1's worst case active: 11 enemies chasing (%d)" % main.alive_count())
-	check(max_shots == main.projectiles.POOL and main.projectiles.rings.size() == 1 and max_burning >= BURNING_MIN, "the load: %d fireballs in flight (the pool), a Ring of Fire, up to %d enemies burning" % [max_shots, max_burning])
-	check(metrics.p95_ms <= P95_BUDGET_MS, "Map 1's combat chunk (wrapped) + its worst case of 11 enemies + 64 fireballs + ring + burns: p95 %.2f ms <= %.1f ms" % [metrics.p95_ms, P95_BUDGET_MS])
+	check(max_shots == main.projectiles.POOL and max_burning >= BURNING_MIN, "the load: %d fireballs in flight (the pool), up to %d enemies burning" % [max_shots, max_burning])
+	check(metrics.p95_ms <= P95_BUDGET_MS, "Map 1's combat chunk (wrapped) + its worst case of 11 enemies + 64 fireballs + burns: p95 %.2f ms <= %.1f ms" % [metrics.p95_ms, P95_BUDGET_MS])
 	var f := FileAccess.open(out_dir + "frametimes.csv", FileAccess.WRITE)
 	if f:
 		f.store_line("ms")
