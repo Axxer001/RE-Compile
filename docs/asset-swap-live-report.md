@@ -92,8 +92,10 @@ Hashes — all 284 payload files match their pack source SHA-256 (0 mismatches),
 | `tests/simulation/run_simulation.gd` | **PASS** 992 checks (includes ground-seam, collider-vs-height, bamboo-gap and hostile combat coverage) |
 | `tests/playthrough/run_playthrough.gd` | **PASS** 27 checks, map seed 3380136698 — real loop reaches level 8, takes bullets and bites |
 | `tools/validate_content.gd` | **PASS** 216 checks after the ledger rows were added |
-| `tests/render/baseline.tscn` (GPU) | 169/170 checks, **1 failure**: `grain off: an unchanged view captures identically (16 changed)` |
+| `tests/render/baseline.tscn` (GPU) | **PASS** 170/170 checks (`verify.ps1 -Suite Render`, evidence `20261124-213715`) |
 | `tests/render/map1_joins.tscn` (GPU) | 13 join captures written, no script errors |
+| `verify.ps1 -Suite Mobile` | **PASS** 170/170 checks |
+| `verify.ps1 -Suite Performance` | **FAIL** (pre-existing): p95 8.91 ms vs the 7.7 ms budget. The same budget measured 7.86-11.03 ms on 2026-11-20..22, before the swap, so it is a marginal, load-sensitive limit on this machine rather than a regression from the swap. |
 
 The running actors instantiate their approved visuals: the capture session reported
 `model = res://assets/hostiles/{blighted_sprite,forest_ghoul,kostas_mortus}.glb` for all three, with
@@ -116,15 +118,19 @@ reaching the player (playthrough log), pooled reset, joins of the ground (13 cap
 seam and collider checks ran in Simulation), the original Binbun grass being drawn.
 
 Verified only on disk: the 284-file / 3-GLB hash equality, the backup contents, and the ledger text.
-Not verified: draw-call counts (the harness does not emit them), the grain check above, and human
-art judgement of orientation, foot planting, claw clearance, bow silhouette and the new vista/earth
-look — those need your eyes on the captures.
+Not verified: draw-call counts (the harness does not emit them), and human art judgement of
+orientation, foot planting, claw clearance, bow silhouette and the new vista/earth look — those need
+your eyes on the captures.
 
 ## Known residual
 
-* `grain off: an unchanged view captures identically` — 16 pixels drift between two still frames
-  with grain disabled (baseline tree: 0). It is a tiny temporal difference in the new foliage/vista,
-  not a visible defect; not silenced.
+* `grain off: an unchanged view captures identically` — **fixed.** The cause was the new
+  `assets/shaders/map1/bamboo.gdshader`: its vertex sway is driven by `TIME`, so the camp's culms
+  (and only they; the vista layers and the volumetric fog are frame-stable) moved between the two
+  stills. `tests/render/run_render.gd` now sets the culm materials' `sway_speed` to 0 for the still
+  pair and restores their previous value, the same way it already hides `CampFlames` and clears the
+  campfire's flicker. The shader asset is untouched, the check is unchanged, and the two stills now
+  differ by at most 1/255 (0 of 3600 samples over the 0.025 threshold, was 16).
 * The campfire lighting check now **passes** with the live Binbun grass (it failed by 0.003 in the
   review copy, where the pack's unlit grass shader replaced the Binbun one).
 

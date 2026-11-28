@@ -161,3 +161,13 @@ Moved to `outputs/RECompile-Archive/2026-11-11/` (outside the Godot project, not
 |---|---|---|---|---|---|
 | 2026-11-24 | `assets/hostiles/` = `blighted_sprite.glb`, `forest_ghoul.glb`, `kostas_mortus.glb` and their embedded 64 px textures (imported copies land beside them) | Sir's `Desktop/GAME ASSETS/Finalized Hostiles/{Blighted Sprite - Retro, Forest Ghoul - Ashveil Retro, Kostas Mortus - Iron Ram Retro}` (SHA-256 daf2df24… / 657e8ac5… / c5bdbca2…, byte-identical to the approved files) | Sir's own pack, authored in this project's art direction; the animations are the pack's own (the earlier `assets/infected_hostiles/` set retargeted Left 4 Dead 2 motions and is **not** used by these actors) | None required | Claude (at Sir's instruction, 2026-11-24) |
 | 2026-11-24 | `assets/quaternius/nature/`, `assets/tropical/`, `assets/textures/map1/earth.png`, `assets/map1_vista/` payloads replaced in place (284 files: 68 `.gltf` + 68 `.bin` + textures/impostors/vista) from the approved Dark Forest retro remodel. `assets/BinbunGrass/` deliberately untouched: the project's original Binbun masks, atlas, shaders and materials remain the default | Sir's `Desktop/GAME ASSETS/Dark Forest Retro Remodel/assets_retro` (`manifest.json`, `environment_manifest.json`) | Quaternius Artist License (derivatives of the Quaternius nature packs) + Sir's own tropical and map1 artwork | Quaternius | Claude (2026-11-24) |
+| 2026-11-27 | `assets/map1_vista/` (`highlands.obj`, `woodline.obj`, `valley_layers.tscn`) | Sir's `Desktop/GAME ASSETS/Dark Forest Retro Remodel/assets_retro` (Map 1 vista from the 2026-11-24 swap) | Sir's own Map 1 artwork | None required | Astra (ledger) |
+| 2026-11-27 | `assets/quaternius/village/` and derived `assets/map1_town/` meshes | **Quaternius Medieval Village MegaKit (Standard)**, quaternius.com, from Sir’s download `Medieval Village MegaKit[Standard].zip` | CC0 1.0 (pack’s `License_Standard.txt`) | None required | Astra |
+| 2026-11-27 | `assets/map1_town/batches/` (ten merged-material `.obj` batches plus `EarthenLanes.obj`) | Derived by Astra from the **Quaternius Medieval Village MegaKit (Standard)** glTF meshes above | CC0 1.0 | None required | Astra |
+
+## Map 1 bamboo grove impostors
+
+| Date | Path | Source | Licence | Attribution | Added by |
+|---|---|---|---|---|---|
+| 2026-11-27 | `assets/map1_bamboo/` (eight colour textures, four normal maps and eight materials) | Original orthographic procedural bamboo artwork authored for RE:Compile. No third-party inputs | Original project asset | No third-party attribution | Astra |
+| 2026-11-27 | `assets/ui/skill_icons/*.png` | Sir's own artwork | Original project artwork | Sir | Astra |
