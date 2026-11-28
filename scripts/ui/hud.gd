@@ -36,8 +36,10 @@ const BARRIER_COLOR := Color(0.45, 0.85, 1.0)
 const BARRIER_W := 200
 const SPELL_W := 380.0
 const PIP_PX := 26.0
+const SPELL_ABOVE := 150.0        # the readout's top above screen centre: its ~110 px end clear of the crosshair
 const CIN_FULL_S := 5.0           # Burn's full charge (ui_state gives 0..1)
 const INIT_S := 3.0               # INT / DOUBLE Initialize (the meter's full width)
+const PREP_S := 1.0               # INT / DOUBLE preparation after Initialize [S-08 playtest]
 var barrier_bar: Dictionary       # BOOL's Barrier HP: {back, fill, label} [S-06]
 var spell_box: PanelContainer     # the active spell's phase readout: INT / DOUBLE / CIN [S-06]
 var spell_title: Label
@@ -183,8 +185,8 @@ func _build_spell() -> void:
 	sb.set_corner_radius_all(6)
 	sb.set_content_margin_all(10)
 	spell_box.add_theme_stylebox_override("panel", sb)
-	spell_box.set_anchors_preset(Control.PRESET_CENTER) # just under the crosshair: clear of the held book (bottom left) [S-06]
-	spell_box.position += Vector2(-SPELL_W * 0.5, 36)
+	spell_box.set_anchors_preset(Control.PRESET_CENTER) # just above the crosshair: clear of the held book, even raised [S-06, S-08]
+	spell_box.position += Vector2(-SPELL_W * 0.5, -SPELL_ABOVE)
 	spell_box.custom_minimum_size = Vector2(SPELL_W, 0)
 	spell_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	spell_box.visible = false
@@ -237,16 +239,27 @@ static func spell_readout(u: Dictionary) -> Dictionary:
 			var n := int(it.get("beams", 0))
 			return {"title": "INITIALIZE  ·  %.1f s  ·  beams %d/5" % [maxf(float(it.get("t_left", 0.0)), 0.0), n], "lit": n,
 				"meter": float(it.get("t_left", 0.0)) / INIT_S, "color": Color(0.55, 0.75, 1.0), "hint": "LMB: add a beam"}
+		"prep": # the beams' 1 s preparation [S-08 playtest]
+			var n := int(it.get("beams", 0))
+			return {"title": "PREPARING…  ·  %d beam%s" % [n, "" if n == 1 else "s"], "lit": n,
+				"meter": 1.0 - clampf(float(it.get("prep_left", 0.0)) / PREP_S, 0.0, 1.0), "color": Color(0.55, 0.75, 1.0), "hint": "Beams ready in %.1f s" % maxf(float(it.get("prep_left", 0.0)), 0.0)}
 		"blast":
 			var left := int(it.get("beams_left", 0))
 			return {"title": "BLAST  ·  %d beam%s left" % [left, "" if left == 1 else "s"], "lit": left, "meter": -1.0,
 				"color": Color(0.55, 0.75, 1.0), "hint": "LMB: fire a beam"}
-	if String(db.get("phase", "")) == "init":
-		var lv := int(db.get("level", 0))
-		var next := int(db.get("mp_next", 0))
-		return {"title": "LEVEL %d  ·  %.2f×  ·  next click %d MP" % [lv, float(db.get("mult", 1.0)), next] if lv < 5 else "LEVEL 5  ·  %.2f×" % float(db.get("mult", 2.0)),
-			"lit": lv, "meter": float(db.get("t_left", 0.0)) / INIT_S, "color": Color(1.0, 0.8, 0.3),
-			"hint": "LMB: raise the level    RMB: Strike now"}
+	var lv := int(db.get("level", 0))
+	var lv_text := "LEVEL %d  ·  %.2f×" % [lv, float(db.get("mult", 1.0))]
+	match String(db.get("phase", "")):
+		"init":
+			var next := int(db.get("mp_next", 0))
+			return {"title": lv_text + ("  ·  next click %d MP" % next if lv < 5 else ""),
+				"lit": lv, "meter": float(db.get("t_left", 0.0)) / INIT_S, "color": Color(1.0, 0.8, 0.3),
+				"hint": "LMB: raise the level    RMB: ready the Strike"}
+		"prep": # readying the Strike, 1 s [S-08 playtest]
+			return {"title": "PREPARING…  ·  " + lv_text, "lit": lv,
+				"meter": 1.0 - clampf(float(db.get("prep_left", 0.0)) / PREP_S, 0.0, 1.0), "color": Color(1.0, 0.8, 0.3), "hint": "Strike ready in %.1f s" % maxf(float(db.get("prep_left", 0.0)), 0.0)}
+		"ready":
+			return {"title": "STRIKE READY  ·  " + lv_text, "lit": lv, "meter": 1.0, "color": Color(1.0, 0.8, 0.3), "hint": "LMB: Strike"}
 	if cin >= 0.0:
 		var s := clampf(cin, 0.0, 1.0) * CIN_FULL_S
 		return {"title": "BURN CHARGE  ·  %.1f / %d s" % [s, int(CIN_FULL_S)], "lit": -1, "meter": clampf(cin, 0.0, 1.0),
