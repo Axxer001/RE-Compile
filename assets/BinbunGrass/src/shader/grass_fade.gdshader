@@ -8,8 +8,8 @@ uniform bool billboard = false;
 uniform float fade_start = 18.0;
 uniform float fade_end = 26.0;
 
-uniform sampler2D shape_texture;
-uniform sampler2D shape_atlas;
+uniform sampler2D shape_texture : filter_nearest;
+uniform sampler2D shape_atlas : filter_nearest;
 uniform bool use_atlas = false;
 
 group_uniforms Colors;
@@ -85,7 +85,8 @@ void vertex() {
 void fragment() {
 	float shape_value = texture(shape_texture, UV).r;
 	if(use_atlas){
-		vec2 atlas_uv = atlas_uv(UV, id, 2);
+		vec2 inset = 1.0 / vec2(textureSize(shape_atlas, 0));
+		vec2 atlas_uv = atlas_uv(clamp(UV, inset, vec2(1.0) - inset), id, 2);
 		shape_value = texture(shape_atlas, atlas_uv).r;
 	}
 

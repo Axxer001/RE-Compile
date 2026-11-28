@@ -1,0 +1,156 @@
+[gd_scene load_steps=29 format=3]
+
+[ext_resource type="Shader" path="res://assets/shaders/map1/town_windows.gdshader" id="WindowShader"]
+[ext_resource type="ArrayMesh" path="res://assets/map1_town/batches/MI_WoodTrim.obj" id="Mesh_MI_WoodTrim"]
+[ext_resource type="Texture2D" path="res://assets/quaternius/village/Textures/T_WoodTrim_BaseColor.png" id="Tex_MI_WoodTrim"]
+[ext_resource type="ArrayMesh" path="res://assets/map1_town/batches/MI_Plaster.obj" id="Mesh_MI_Plaster"]
+[ext_resource type="Texture2D" path="res://assets/quaternius/village/Textures/T_Plaster_BaseColor.png" id="Tex_MI_Plaster"]
+[ext_resource type="ArrayMesh" path="res://assets/map1_town/batches/MI_UnevenBrick.obj" id="Mesh_MI_UnevenBrick"]
+[ext_resource type="Texture2D" path="res://assets/quaternius/village/Textures/T_UnevenBrick_BaseColor.png" id="Tex_MI_UnevenBrick"]
+[ext_resource type="ArrayMesh" path="res://assets/map1_town/batches/MI_RockTrim.obj" id="Mesh_MI_RockTrim"]
+[ext_resource type="Texture2D" path="res://assets/quaternius/village/Textures/T_RockTrim_BaseColor.png" id="Tex_MI_RockTrim"]
+[ext_resource type="ArrayMesh" path="res://assets/map1_town/batches/MI_WindowGlass.obj" id="Mesh_MI_WindowGlass"]
+[ext_resource type="ArrayMesh" path="res://assets/map1_town/batches/MI_Brick.obj" id="Mesh_MI_Brick"]
+[ext_resource type="Texture2D" path="res://assets/quaternius/village/Textures/T_Brick_BaseColor.png" id="Tex_MI_Brick"]
+[ext_resource type="ArrayMesh" path="res://assets/map1_town/batches/LitGlass.obj" id="Mesh_LitGlass"]
+[ext_resource type="ArrayMesh" path="res://assets/map1_town/batches/MI_RoundTiles.obj" id="Mesh_MI_RoundTiles"]
+[ext_resource type="Texture2D" path="res://assets/quaternius/village/Textures/T_RoundTiles_BaseColor.png" id="Tex_MI_RoundTiles"]
+[ext_resource type="ArrayMesh" path="res://assets/map1_town/batches/MI_MetalOrnaments.obj" id="Mesh_MI_MetalOrnaments"]
+[ext_resource type="Texture2D" path="res://assets/quaternius/village/Textures/T_MetalOrnaments_BaseColor.png" id="Tex_MI_MetalOrnaments"]
+[ext_resource type="ArrayMesh" path="res://assets/map1_town/batches/EarthenLanes.obj" id="Mesh_EarthenLanes"]
+
+[sub_resource type="StandardMaterial3D" id="Mat_MI_WoodTrim"]
+cull_mode = 2
+albedo_color = Color(0.82, 0.78, 0.9, 1)
+albedo_texture = ExtResource("Tex_MI_WoodTrim")
+roughness = 0.95
+
+[sub_resource type="StandardMaterial3D" id="Mat_MI_Plaster"]
+cull_mode = 2
+albedo_color = Color(0.82, 0.78, 0.9, 1)
+albedo_texture = ExtResource("Tex_MI_Plaster")
+roughness = 0.95
+
+[sub_resource type="StandardMaterial3D" id="Mat_MI_UnevenBrick"]
+cull_mode = 2
+albedo_color = Color(0.82, 0.78, 0.9, 1)
+albedo_texture = ExtResource("Tex_MI_UnevenBrick")
+roughness = 0.95
+
+[sub_resource type="StandardMaterial3D" id="Mat_MI_RockTrim"]
+cull_mode = 2
+albedo_color = Color(0.82, 0.78, 0.9, 1)
+albedo_texture = ExtResource("Tex_MI_RockTrim")
+roughness = 0.95
+
+[sub_resource type="StandardMaterial3D" id="Mat_MI_WindowGlass"]
+cull_mode = 2
+albedo_color = Color(0.11, 0.13, 0.17, 1)
+roughness = 0.95
+
+[sub_resource type="StandardMaterial3D" id="Mat_MI_Brick"]
+cull_mode = 2
+albedo_color = Color(0.82, 0.78, 0.9, 1)
+albedo_texture = ExtResource("Tex_MI_Brick")
+roughness = 0.95
+
+[sub_resource type="ShaderMaterial" id="WindowGlow"]
+resource_local_to_scene = true
+shader = ExtResource("WindowShader")
+shader_parameter/glow = 0.0
+
+[sub_resource type="StandardMaterial3D" id="Mat_MI_RoundTiles"]
+cull_mode = 2
+albedo_color = Color(0.82, 0.78, 0.9, 1)
+albedo_texture = ExtResource("Tex_MI_RoundTiles")
+roughness = 0.95
+
+[sub_resource type="StandardMaterial3D" id="Mat_MI_MetalOrnaments"]
+cull_mode = 2
+albedo_color = Color(0.82, 0.78, 0.9, 1)
+albedo_texture = ExtResource("Tex_MI_MetalOrnaments")
+roughness = 0.95
+
+[sub_resource type="StandardMaterial3D" id="Mat_EarthenLanes"]
+cull_mode = 2
+albedo_color = Color(0.43, 0.40, 0.36, 1)
+roughness = 0.95
+
+[node name="Town" type="Node3D"]
+
+[node name="BuildingsAndStreets" type="Node3D" parent="."]
+
+[node name="Windows" type="Node3D" parent="."]
+
+[node name="Lamps" type="Node3D" parent="."]
+
+[node name="WoodTrim" type="MeshInstance3D" parent="BuildingsAndStreets"]
+cast_shadow = 0
+mesh = ExtResource("Mesh_MI_WoodTrim")
+material_override = SubResource("Mat_MI_WoodTrim")
+
+[node name="Plaster" type="MeshInstance3D" parent="BuildingsAndStreets"]
+cast_shadow = 0
+mesh = ExtResource("Mesh_MI_Plaster")
+material_override = SubResource("Mat_MI_Plaster")
+
+[node name="UnevenBrick" type="MeshInstance3D" parent="BuildingsAndStreets"]
+cast_shadow = 0
+mesh = ExtResource("Mesh_MI_UnevenBrick")
+material_override = SubResource("Mat_MI_UnevenBrick")
+
+[node name="RockTrim" type="MeshInstance3D" parent="BuildingsAndStreets"]
+cast_shadow = 0
+mesh = ExtResource("Mesh_MI_RockTrim")
+material_override = SubResource("Mat_MI_RockTrim")
+
+[node name="WindowGlass" type="MeshInstance3D" parent="BuildingsAndStreets"]
+cast_shadow = 0
+mesh = ExtResource("Mesh_MI_WindowGlass")
+material_override = SubResource("Mat_MI_WindowGlass")
+
+[node name="Brick" type="MeshInstance3D" parent="BuildingsAndStreets"]
+cast_shadow = 0
+mesh = ExtResource("Mesh_MI_Brick")
+material_override = SubResource("Mat_MI_Brick")
+
+[node name="Panes" type="MeshInstance3D" parent="Windows"]
+cast_shadow = 0
+mesh = ExtResource("Mesh_LitGlass")
+material_override = SubResource("WindowGlow")
+
+[node name="RoundTiles" type="MeshInstance3D" parent="BuildingsAndStreets"]
+cast_shadow = 0
+mesh = ExtResource("Mesh_MI_RoundTiles")
+material_override = SubResource("Mat_MI_RoundTiles")
+
+[node name="MetalOrnaments" type="MeshInstance3D" parent="BuildingsAndStreets"]
+cast_shadow = 0
+mesh = ExtResource("Mesh_MI_MetalOrnaments")
+material_override = SubResource("Mat_MI_MetalOrnaments")
+
+[node name="EarthenLanes" type="MeshInstance3D" parent="BuildingsAndStreets"]
+cast_shadow = 0
+mesh = ExtResource("Mesh_EarthenLanes")
+material_override = SubResource("Mat_EarthenLanes")
+
+[node name="Gate" type="OmniLight3D" parent="Lamps"]
+position = Vector3(-1.7, 8.542, -1.29)
+light_color = Color(1, 0.74, 0.42, 1)
+light_energy = 0.85
+omni_range = 7.0
+shadow_enabled = false
+
+[node name="Market" type="OmniLight3D" parent="Lamps"]
+position = Vector3(4.4, 17.47614, 16.71)
+light_color = Color(1, 0.74, 0.42, 1)
+light_energy = 0.85
+omni_range = 7.0
+shadow_enabled = false
+
+[node name="WestLane" type="OmniLight3D" parent="Lamps"]
+position = Vector3(-25.3, 19.38, 20.91)
+light_color = Color(1, 0.74, 0.42, 1)
+light_energy = 0.85
+omni_range = 7.0
+shadow_enabled = false

@@ -1,0 +1,25 @@
+[remap]
+
+importer="wavefront_obj"
+importer_version=1
+type="Mesh"
+uid="uid://dy8d2rja557km"
+path="res://.godot/imported/MI_Plaster.obj-fd842076a0bd517f760eb41c3a88d99c.mesh"
+
+[deps]
+
+files=["res://.godot/imported/MI_Plaster.obj-fd842076a0bd517f760eb41c3a88d99c.mesh"]
+
+source_file="res://assets/map1_town/batches/MI_Plaster.obj"
+dest_files=["res://.godot/imported/MI_Plaster.obj-fd842076a0bd517f760eb41c3a88d99c.mesh", "res://.godot/imported/MI_Plaster.obj-fd842076a0bd517f760eb41c3a88d99c.mesh"]
+
+[params]
+
+generate_tangents=true
+generate_lods=true
+generate_shadow_mesh=true
+generate_lightmap_uv2=false
+generate_lightmap_uv2_texel_size=0.2
+scale_mesh=Vector3(1, 1, 1)
+offset_mesh=Vector3(0, 0, 0)
+force_disable_mesh_compression=false

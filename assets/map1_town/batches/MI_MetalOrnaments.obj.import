@@ -1,0 +1,25 @@
+[remap]
+
+importer="wavefront_obj"
+importer_version=1
+type="Mesh"
+uid="uid://bjk8jpxlid3yq"
+path="res://.godot/imported/MI_MetalOrnaments.obj-51f7a70c47b12df531c4a37a6b818021.mesh"
+
+[deps]
+
+files=["res://.godot/imported/MI_MetalOrnaments.obj-51f7a70c47b12df531c4a37a6b818021.mesh"]
+
+source_file="res://assets/map1_town/batches/MI_MetalOrnaments.obj"
+dest_files=["res://.godot/imported/MI_MetalOrnaments.obj-51f7a70c47b12df531c4a37a6b818021.mesh", "res://.godot/imported/MI_MetalOrnaments.obj-51f7a70c47b12df531c4a37a6b818021.mesh"]
+
+[params]
+
+generate_tangents=true
+generate_lods=true
+generate_shadow_mesh=true
+generate_lightmap_uv2=false
+generate_lightmap_uv2_texel_size=0.2
+scale_mesh=Vector3(1, 1, 1)
+offset_mesh=Vector3(0, 0, 0)
+force_disable_mesh_compression=false

@@ -1,8 +1,8 @@
 [gd_scene format=3 uid="uid://dra0ivq7stx8c"]
 
-[ext_resource type="Script" uid="uid://bwyvxyekjghix" path="res://assets/BinbunVFX_Vol2/FlameFX/script/VFXFireBB.gd" id="1_m3gkq"]
-[ext_resource type="Shader" uid="uid://cxkixql087ysm" path="res://assets/BinbunVFX_Vol2/FlameFX/shader/fire_particle.gdshader" id="2_m3gkq"]
-[ext_resource type="Shader" uid="uid://xvjdbcnjj5rt" path="res://assets/BinbunVFX_Vol2/FlameFX/shader/fire_core.gdshader" id="3_exy6d"]
+[ext_resource type="Script" uid="uid://b0k8gk0x1snif" path="res://assets/BinbunVFX_Vol2/FlameFX/script/VFXFireBB.gd" id="1_m3gkq"]
+[ext_resource type="Shader" uid="uid://cr34ntbjido4n" path="res://assets/BinbunVFX_Vol2/FlameFX/shader/fire_particle.gdshader" id="2_m3gkq"]
+[ext_resource type="Shader" uid="uid://cn1427tlxv5fx" path="res://assets/BinbunVFX_Vol2/FlameFX/shader/fire_core.gdshader" id="3_exy6d"]
 [ext_resource type="Script" uid="uid://bwmucxp58uvvt" path="res://assets/BinbunVFX_Vol2/shared/script/VFXOmniLightBB.gd" id="4_m3gkq"]
 
 [sub_resource type="FastNoiseLite" id="FastNoiseLite_wbfbh"]
