@@ -333,16 +333,16 @@ static func run(check: Callable, c: Node3D) -> void:
 		s.step(DT)
 	var m: Dictionary = pr.mission()
 	check.call(pr.kills == 20 and pr.rank == "D" and m.is_empty() and s.stats.unspent >= unspent0 + 5 and pr.level > level0, "20 kills: Rank D, +5 stat points, levels from the EXP (level %d, %d unspent)" % [pr.level, s.stats.unspent])
-	check.call(c.notice.begins_with("RANK UP: D") or c.mission_hud.text.begins_with("Rank D"), "the rank-up is announced (%s)" % c.notice)
+	check.call(c.notice.begins_with("RANK UP: D") or c.hud.progress_card.rank == "D", "the rank-up is announced (%s)" % c.notice)
 	s.restart()
 	await tree.physics_frame
 	s.step(DT) # the HUD refreshes on publish
-	check.call(s.progression.kills == 0 and s.progression.level == 1 and s.progression.rank == "D" and s.meta.rank == "D" and c.mission_hud.text.begins_with("Rank D"), "restart (death model): kills and level reset, the earned Rank D is kept (%s) [R5]" % c.mission_hud.text)
+	check.call(s.progression.kills == 0 and s.progression.level == 1 and s.progression.rank == "D" and s.meta.rank == "D" and c.hud.progress_card.rank == "D", "restart (death model): kills and level reset, the earned Rank D is kept (%s) [R5]" % c.mission_hud.text)
 	s.meta.reset()
 	s.restart()
 	await tree.physics_frame
 	s.step(DT)
-	check.call(s.progression.rank == "E" and c.mission_hud.text.begins_with("Mission: Defeat 20 enemies (0/20)"), "a fresh profile: rank E, 0/20 on the mission tracker")
+	check.call(s.progression.rank == "E" and c.mission_hud.text.begins_with("Defeat 20 enemies (0/20)"), "a fresh profile: rank E, 0/20 on the mission tracker")
 	sh = c.enemies["sprite_1"]
 	c.park_enemies(["sprite_1"])
 	sh.inert = false
@@ -375,13 +375,13 @@ static func run(check: Callable, c: Node3D) -> void:
 	c.player.health.reset()
 	c.player.health.hp = 12.0
 	steps(c, 0.5)
-	check.call(c.player.health.dead and c.death_panel.visible and s.input.context == InputRouter.Context.DEATH, "lethal strike: death panel takes focus")
-	check.call(c.death_panel.title.text == "YOU DIED" and c.death_panel.button.text == "Return to camp" and c.death_panel.detail.text.contains("Kept: unlocked pages"), "death panel: YOU DIED, what is lost and kept [R5], Return to camp")
+	check.call(c.player.health.dead and c.death_fall.active() and not c.death_panel.visible and s.input.context == InputRouter.Context.DEATH, "lethal strike: the death sequence plays, no YOU DIED panel [Sir, 2026-11-29]")
+	var at0: Vector3 = sh.global_position
 	steps(c, 1.5)
-	check.call(sh.hits == 1 and sh.state in [Sprite.State.DISENGAGE, Sprite.State.IDLE_ROAM], "the Sprite stops striking a dead player and goes home")
-	c.death_panel.button.pressed.emit()
+	check.call(sh.hits == 1 and sh.state == Sprite.State.IDLE_ROAM and not sh.aggroed and flat(sh.global_position).distance_to(flat(at0)) < 0.05, "the player down: the Sprite drops aggro and stands still (moved %.2f m)" % flat(sh.global_position).distance_to(flat(at0)))
+	c.death_fall.finish()
 	await tree.physics_frame
-	check.call(not c.death_panel.visible and not c.player.health.dead and s.input.context == InputRouter.Context.GAMEPLAY, "'Return to camp': panel closed, alive")
+	check.call(not c.death_fall.active() and not c.player.health.dead and s.input.context == InputRouter.Context.GAMEPLAY, "the sequence ends: back at the camp, alive")
 	check.call(flat(sh.global_position).distance_to(Vector2(35, 60)) < 0.01 and sh.state == Sprite.State.IDLE_ROAM and sh.visible and not sh.inert and not sh.reserve and c.alive_count() == 6, "restart: six Sprites back at their zones, live")
 	s.input.key_source = saved_k
 	s.restart()

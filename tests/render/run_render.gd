@@ -101,6 +101,7 @@ func _esc_event() -> InputEventKey:
 	return e
 
 func run(c: Node3D) -> void:
+	c.route_hud.suppressed = true # the world's pixels only; route_hud_captures shows it
 	c.art.set_grain(0.0) # deterministic captures (grain is checked on its own below)
 	var env_r: Environment = (c.find_children("*", "WorldEnvironment", true, false)[0] as WorldEnvironment).environment
 	if env_r.sky and env_r.sky.sky_material is ShaderMaterial: (env_r.sky.sky_material as ShaderMaterial).set_shader_parameter("wind_speed", Vector2.ZERO) # still clouds: deterministic captures
@@ -150,55 +151,343 @@ func run(c: Node3D) -> void:
 	for e in sway_mats: (e[0] as ShaderMaterial).set_shader_parameter("sway_speed", e[1])
 	check(changed_pixels(still1, still2) == 0, "grain off: an unchanged view captures identically (%d changed)" % changed_pixels(still1, still2))
 	check(stats.max - stats.min > 0.15, "first-person view has real contrast (%.2f..%.2f)" % [stats.min, stats.max])
-	# The E-rank spells [S-05]: INT's beam, DOUBLE's Strike, BOOL's Barrier, STRING's field and
-	# COUT's pulse are drawn, and none of them blinds the first-person view.
+	# The E-rank spells with the finalized Rank E effects [S-09]: each page's effect from its own
+	# gameplay hook, the INT and DOUBLE seals by the right shoulder, and a beam that follows the
+	# player (seen from a side camera after a 3 m step). Burn: a tap's blast against a full one's.
 	var pcs: Node3D = c.pcombat
 	var es: RefCounted = c.espells
+	var fxp: RefCounted = es.fx
 	c.park_enemies()
 	place(c, field(c), 0.0)
 	await frame()
 	var calm := shot("fp-spell-calm.png")
 	var now_r: float = c.session.run.time
-	# The beams' origin [playtest, 2026-11-28]: fired for real (ESpells' own origin and aim), shown
-	# mid-sustain. Each leaves the player just under the eye and runs out along the crosshair.
+	var settle := func(n: int) -> void:
+		for i in n:
+			c.publish(1.0 / 60.0)
+			await frame()
+	# A Sprite 9 m ahead to aim at (COUT, CIN, CHAR, CONST, VARIABLE).
+	var foe: CharacterBody3D = c.enemies["sprite_1"]
+	c.park_enemies(["sprite_1"])
+	foe.reset_to(c.player.global_position + pcs.aim_dir() * 9.0, 180.0)
+	foe.inert = true
+	foe.visible = true
+	await settle.call(2)
+	var ref := shot("fp-rank-e-ref.png") # the target in view, no effect: each effect is judged against this
+	var shots := {}
+	# CH-01: each character's wand in first person [Sir, 2026-11-29]. Mounted directly: a settings
+	# change would re-apply the graphics this runner set up (the setting's path is a Simulation check).
+	for who in ["wizard", "wizardess"]:
+		pcs.wand.set_character(who)
+		await settle.call(3)
+		shot("fp-wand-%s.png" % who)
+	check(pcs.wand.character == "wizardess" and pcs.wand.mounted.find_child("Violet pearl", true, false) != null, "each character's wand renders in first person")
+	pcs.wand.set_character(c.session.settings.character)
+	await settle.call(2)
+	# CH-01 stage 3: the pause menu's Switch, live and greyed out with the reason; the Character tab.
+	var swm: CanvasLayer = c.pause_menu
+	swm.open()
+	await frame()
+	shot("ui-pause-switch.png")
+	c.director.in_combat = true
+	swm.refresh_switch()
+	await frame()
+	shot("ui-pause-switch-blocked.png")
+	swm._on("settings")
+	swm.panel.show_tab("character")
+	await frame()
+	shot("ui-settings-character-blocked.png")
+	check(swm.buttons.switch.disabled and swm.panel.switch_button.disabled, "the Switch options render greyed out in combat")
+	c.director.reset()
+	swm.panel.close()
+	swm.close()
+	await frame()
+	# MAIN FUNCTION: rings and spires rise round the player's feet on combat entry (looking down at them).
+	c.player.pitch = deg_to_rad(-50.0)
+	c.player.apply_look()
+	await settle.call(2)
+	var ref_down := shot("fp-rank-e-ref-down.png")
+	fxp.main_enter()
+	await settle.call(30)
+	shots["main_function"] = shot("fp-rank-e-main.png")
+	var main_drawn: bool = distinct(ref_down, shots["main_function"])
+	c.player.pitch = 0.0
+	c.player.apply_look()
+	await settle.call(2)
+	# COUT: the pulse rides the real shot, then the eye opens where it lands.
+	es._cout(pcs.loadout.spell_2, "spell_2", {"lmb": true, "rmb": false, "lmb_edge": true, "rmb_edge": false, "lmb_up": false, "rmb_up": false}, now_r)
+	for i in 50:
+		c.projectiles.tick(1.0 / 60.0, now_r + i / 60.0, {"targets": c.combat_targets(), "ray": c.world_ray, "los": c.clear_line})
+		c.publish(1.0 / 60.0)
+		await frame()
+	shots["cout_revelation"] = shot("fp-rank-e-cout.png")
+	# CIN: a Scorch in flight, held on its projectile.
+	var sc: Dictionary = es.scorch(now_r)
+	for i in 30:
+		c.projectiles.tick(1.0 / 60.0, now_r + i / 60.0, {"targets": [], "ray": c.world_ray, "los": c.clear_line})
+		c.publish(1.0 / 60.0)
+		await frame()
+	shots["scorch_and_burn"] = shot("fp-rank-e-cin.png")
+	c.projectiles.reset()
+	# Retro VFX Phase 1 [2026-11-29]: the Scorch and the charged Burn hitting the Sprite in the fog,
+	# every frame captured (retro-cin-###.png, made into the GIF), real-time so hitstop shows.
+	var tg := func() -> Dictionary: return {"targets": c.combat_targets(), "ray": c.world_ray, "los": c.clear_line}
+	var rseq := {"n": 0} # a dict: lambdas capture ints by value
+	var rgrab := func(n: int, fly: bool) -> void:
+		for i in n:
+			var t: float = c.session.run.time
+			if fly: c.projectiles.tick(1.0 / 60.0, t, tg.call())
+			c.session.run.time = t + 1.0 / 60.0 * Engine.time_scale
+			c.publish(1.0 / 60.0)
+			await frame()
+			rseq.f = int(rseq.get("f", 0)) + 1
+			if rseq.f % 2 == 0: # every other frame: the Render suite's 120 s budget
+				shot("retro-cin-%03d.png" % rseq.n)
+				rseq.n += 1
+	c.retro.reset() # COUT's earlier pulse (its sigil and scan dome) does not linger into this capture
+	c.retro.counts.clear()
+	foe.inert = true
+	var foe_hp0: float = foe.health.max_hp
+	foe.health.max_hp = 1e6 # it stands through both blasts and the Burn
+	foe.health.reset()
+	es.scorch(c.session.run.time)
+	await rgrab.call(50, true)
+	es.cin_charge_start = c.session.run.time - 0.6 * float(es.CIN.charge_s) # a 60% charge building at the tip
+	await rgrab.call(16, false)
+	es.cin_charge_start = c.session.run.time - float(es.CIN.charge_s)
+	await rgrab.call(4, false)
+	pcs.mp = 100.0
+	pcs.special_ready = 0.0
+	es.burn_release("spell_1", c.session.run.time)
+	await rgrab.call(70, true)
+	var rcnt: Dictionary = c.retro.counts
+	check(int(rcnt.get("impact", 0)) == 2 and int(rcnt.get("charge", 0)) == 1 and int(rcnt.get("hit_flash", 0)) >= 1, "retro Scorch and Burn in the fog: both hit, the charge shown, the Sprite flashes %s (%d frames)" % [str(rcnt), rseq.n])
+	c.retro.reset()
+	c.projectiles.reset()
+	c.vfx.reset() # its scorch decals would sit in the later shots
+	foe.health.max_hp = foe_hp0
+	foe.health.reset()
+	if c.effects.has_method("clear_target"): c.effects.clear_target("sprite_1")
+	# Retro VFX Phase 2 [2026-11-29]: COUT, INT (clicks 1-5, the lock-in, the ready-up, a beam),
+	# DOUBLE (levels 1-5, the Strike) and CONST (the tether, then the latch snapping), driven through
+	# ESpells.drive frame by frame in the fog; every frame captured as retro2-<spell>-###.png.
+	var gpages = c.session.grimoire
+	var unlocked_was: Array = c.session.meta.unlocked.duplicate() # restored after: later checks read the locks
+	for id in ["double_initialized_strike", "const_life_drain"]: c.session.meta.unlock(id)
+	var st2: RefCounted = c.session.settings
+	var inf_was: bool = st2.infinite_mana
+	st2.infinite_mana = true # no MP or cooldown gates between the captures
+	var hp2: float = foe.health.max_hp
+	foe.health.max_hp = 1e7
+	foe.health.reset()
+	foe.inert = true
+	c.retro.reset()
+	c.retro.counts.clear()
+	var seq2 := {"n": 0, "tag": ""}
+	# The seals sit off to the side [Sir, 2026-11-29]: the crosshair (the screen centre) stays outside
+	# each circle in every phase. margins: "<kind>:<phase>" -> the smallest gap in px (circle edge to centre).
+	var margins := {}
+	var probe := func() -> void:
+		var cam: Camera3D = c.player.camera
+		var mid: Vector2 = cam.get_viewport().get_visible_rect().size * 0.5
+		for page in ["int_initialized_blast", "double_initialized_strike"]:
+			var sn: Node3D = fxp._one.get(page)
+			if sn == null or not bool(sn.playing) or sn.last_center == Vector3.INF or cam.is_position_behind(sn.last_center): continue
+			var spx: Vector2 = cam.unproject_position(sn.last_center)
+			var rpx: float = spx.distance_to(cam.unproject_position(sn.last_center + cam.global_basis.x * float(sn.last_radius)))
+			var ph: String = String(es.int_state.get("phase", "")) if page.begins_with("int") else String(es.dbl.get("phase", ""))
+			var key := "%s:%s" % [page.substr(0, 3), ph if ph != "" else "outro"]
+			margins[key] = minf(float(margins.get(key, INF)), spx.distance_to(mid) - rpx)
+	var inp := func(l: bool, edge: bool) -> Dictionary: return {"lmb": l, "rmb": false, "lmb_edge": edge, "rmb_edge": false, "lmb_up": false, "rmb_up": false}
+	var drive := func(slot: String, n: int, press: Callable, every := 1) -> void:
+		for i in n:
+			var t: float = c.session.run.time
+			var pr: Array = press.call(i)
+			es.drive(pcs.loadout.get(slot), slot, inp.call(bool(pr[0]), bool(pr[1])), t, 1.0 / 60.0)
+			es.tick(1.0 / 60.0, t)
+			c.projectiles.tick(1.0 / 60.0, t, tg.call())
+			c.session.run.time = t + 1.0 / 60.0
+			c.publish(1.0 / 60.0)
+			await frame()
+			probe.call()
+			if i % every == 0:
+				shot("retro2-%s-%03d.png" % [seq2.tag, seq2.n])
+				seq2.n += 1
+	var open := func(slot: String, id: String) -> void:
+		pcs.equip(slot, gpages.page(id))
+		pcs.active = ["spell_1", "spell_2", "spell_3", "spell_4"].find(slot)
+		pcs._sync_page()
+	# COUT: the pulse to the Sprite, the 4 m reveal and its marker.
+	open.call("spell_2", "cout_revelation")
+	seq2.tag = "cout"; seq2.n = 0
+	await drive.call("spell_2", 60, func(i): return [i == 0, i == 0], 2)
+	# INT: the opening click, five beam clicks (8 frames apart), the 1 s ready-up, then one beam.
+	open.call("spell_3", "int_initialized_blast")
+	seq2.tag = "int"; seq2.n = 0
+	await drive.call("spell_3", 104, func(i): return [i % 8 == 0 and i <= 40, i % 8 == 0 and i <= 40], 2)
+	await drive.call("spell_3", 130, func(i): return [i < 6, i == 0], 3)
+	es.int_state = {}
+	fxp.seal_close("int_initialized_blast")
+	await settle.call(30)
+	# DOUBLE: levels 1-5, the ready-up, the Strike (every 2nd frame of its 6 s).
+	open.call("spell_4", "double_initialized_strike")
+	seq2.tag = "double"; seq2.n = 0
+	await drive.call("spell_4", 104, func(i): return [i % 8 == 0 and i <= 32, i % 8 == 0 and i <= 32], 2)
+	await drive.call("spell_4", 380, func(i): return [i < 6, i == 0], 4)
+	es.dbl = {}
+	fxp.seal_close("double_initialized_strike")
+	await settle.call(30)
+	# CONST: the drain held on the Sprite, then the Sprite pulled out of range: the latch snaps.
+	var clear := ["int:init", "int:prep", "int:blast", "dou:init", "dou:prep", "dou:ready", "dou:strike"].all(func(k): return margins.has(k) and float(margins[k]) > 0.0)
+	check(clear, "the INT and DOUBLE circles never cover the crosshair: smallest gap per phase (px) %s" % str(margins))
+	open.call("spell_4", "const_life_drain")
+	var foe_home: Vector3 = foe.global_position
+	foe.global_position = c.player.global_position + pcs.aim_dir() * 11.5 # CONST must read at 12 m in the fog [Sir]
+	await settle.call(2)
+	seq2.tag = "const"; seq2.n = 0
+	await drive.call("spell_4", 80, func(i): return [true, i == 0], 2)
+	# The vein reaches the enemy's chest at 12 m, at least 4 px wide on screen [Sir, 2026-11-29].
+	var cfx: Node = c.retro.code
+	var chest: Vector3 = foe.global_position + Vector3(0, 1.0, 0)
+	var cam3: Camera3D = c.player.camera
+	var cdist: float = chest.distance_to(cam3.global_position)
+	var px_per_m: float = cam3.get_viewport().get_visible_rect().size.y / (2.0 * cdist * tan(deg_to_rad(cam3.fov) * 0.5))
+	var vein_px: float = 2.0 * float(cfx.CONST_FX.width) * cdist * px_per_m
+	check(bool(cfx._tether.latch.visible) and (cfx._tether.latch.global_position as Vector3).distance_to(chest) < 0.05 and vein_px >= 4.0 and cdist > 10.5, "CONST vein runs wand to chest at %.1f m, %.1f px wide at the enemy, with the latch glow on its chest" % [cdist, vein_px])
+	var foe_at: Vector3 = foe.global_position
+	foe.global_position = foe_at + pcs.aim_dir() * 20.0 # out of CONST's 12 m: the latch breaks
+	await drive.call("spell_4", 24, func(i): return [true, false], 2)
+	foe.global_position = foe_home
+	var rc2: Dictionary = c.retro.counts
+	check(int(rc2.get("cout_burst", 0)) == 1 and int(rc2.get("reveal_marker", 0)) >= 1 and int(rc2.get("click", 0)) == 10 and int(rc2.get("lock_in", 0)) == 2 and int(rc2.get("beam_int", 0)) >= 1 and int(rc2.get("beam_double", 0)) == 1 and int(rc2.get("end_cap", 0)) >= 2 and int(rc2.get("double_tick", 0)) == 6 and int(rc2.get("pierce", 0)) >= 2 and int(rc2.get("heal_pulse", 0)) >= 4 and int(rc2.get("snap", 0)) == 1,
+		"retro Phase 2 in the fog: COUT's reveal and marker, 10 clicks and 2 lock-ins, the INT beam and the Strike (6 pulses) with end caps and pierce sparks, CONST's heal pulses and snap %s" % str(rc2))
+	es.drain_target = ""
+	es.drain_mode = ""
+	open.call("spell_2", "cout_revelation")
+	open.call("spell_3", "int_initialized_blast")
+	pcs.equip("spell_4", null)
+	pcs.active = 0
+	pcs._sync_page()
+	st2.infinite_mana = inf_was
+	c.session.meta.unlocked = unlocked_was
+	c.session.meta.save()
+	foe.health.max_hp = hp2
+	foe.health.reset()
+	c.retro.reset()
+	c.projectiles.reset()
+	c.vfx.reset()
+	if c.effects.has_method("clear_target"): c.effects.clear_target("sprite_1")
+	# VARIABLE: motes from the fallen hostile to the player.
+	fxp.variable_bank(foe.global_position)
+	await settle.call(25)
+	shots["variable_medical_reserve"] = shot("fp-rank-e-variable.png")
+	# BOOL: the lattice dome round the player.
+	es.barrier_hp = es.barrier_max(now_r)
+	es.barrier_on = true
+	fxp.barrier(true)
+	await settle.call(20)
+	shots["bool_barrier"] = shot("fp-rank-e-bool.png")
+	es.barrier_on = false
+	fxp.barrier(false)
+	# CHAR: the rune with the target's initial.
+	fxp.rune("sprite_1", "B")
+	await settle.call(50)
+	shots["char_rune_amplification"] = shot("fp-rank-e-char.png")
+	# STRING: the chain round the field's 6 m.
+	es._field_ids += 1
+	es.fields.append({"id": es._field_ids, "pos": c.player.global_position, "until": now_r + 60.0, "cursed": {}})
+	fxp.field_start(es.fields[-1])
+	await settle.call(30)
+	shots["string_curse_of_ra"] = shot("fp-rank-e-string.png")
+	# [playtest S-09] the field is centred on the player and moves with them: 5 m to the right, looking down at it.
+	var go_r: Vector3 = pcs.aim_dir().cross(Vector3.UP).normalized()
+	var p_before: Vector3 = c.player.global_position
+	c.player.global_position += go_r * 5.0
+	c.player.pitch = deg_to_rad(-55.0)
+	c.player.apply_look()
+	es._tick_string(now_r)
+	await settle.call(10)
+	var moved_shot := shot("fp-string-moved.png")
+	check((es.fields[0].pos as Vector3).distance_to(c.player.global_position) < 0.01 and distinct(shots["string_curse_of_ra"], moved_shot), "the Curse of Ra field moved with the player (captured 5 m on)")
+	c.player.global_position = p_before
+	c.player.pitch = 0.0
+	c.player.apply_look()
+	es.fields.clear()
+	# CONST: the tether from the target to the wand.
+	es.drain_mode = "drain" # the latch the presenter follows
+	es.drain_target = "sprite_1"
+	fxp.drain("drain", "sprite_1")
+	await settle.call(20)
+	shots["const_life_drain"] = shot("fp-rank-e-const.png")
+	es.drain_mode = ""
+	es.drain_target = ""
+	fxp.drain("", "")
+	await settle.call(2)
+	var drawn: Array = shots.keys().filter(func(k): return (main_drawn if k == "main_function" else distinct(ref, shots[k])))
+	check(drawn.size() == 8, "all eight base Rank E effects are drawn from their gameplay hooks (%d of 8: %s)" % [drawn.size(), str(shots.keys().filter(func(k): return not k in drawn))])
+
+	# INT and DOUBLE: the seal forms by the right shoulder (0.55 s), then the beam.
+	c.park_enemies()
+	await frame()
+	fxp.seal_form("int_initialized_blast")
+	await settle.call(10)
+	var formed := func(page: String) -> void: # the seal takes 0.55 s of its own clock to form; a release before that is ignored
+		for i in 240:
+			var sn: Node3D = fxp._one.get(page)
+			if sn == null or float(sn.age) >= 0.65: return
+			await settle.call(1)
+	await formed.call("int_initialized_blast")
+	var int_seal := shot("fp-int-seal.png")
 	es.int_state = {"phase": "blast", "slot": "spell_3", "page": pcs.loadout.spell_3, "start": now_r, "beams": 3, "left": 3, "ready_at": now_r, "blast_start": now_r, "beam": {}}
 	es._fire_beam(now_r)
-	es.int_state.beam.start = now_r - 1.0 # 0.5 s wind-up + half the 1 s hold
-	c.publish(0.0)
-	await frame()
+	fxp.seal_release("int_initialized_blast")
+	await settle.call(4)
 	var int_shot := shot("fp-int-beam.png")
 	var int_o: Vector3 = es.int_state.beam.origin
 	es.int_state = {}
+	fxp.seal_close("int_initialized_blast")
+	await settle.call(25)
 	es.dbl = {"phase": "ready", "slot": "spell_4", "page": pcs.loadout.spell_3, "start": now_r, "level": 5, "spent": 90.0}
+	fxp.seal_form("double_initialized_strike")
+	await formed.call("double_initialized_strike")
+	var dbl_seal := shot("fp-double-seal.png")
 	es._double_fire(now_r)
-	es.dbl.fire_at = now_r - 2.0
-	c.publish(0.0)
-	await frame()
+	await settle.call(10)
 	var dbl_shot := shot("fp-double-strike.png")
-	var eye_b: Vector3 = c.player.camera.global_position
-	check(int_o.distance_to(eye_b + Vector3(0, -es.BEAM_DROP, 0)) < 0.01 and (es.dbl.origin as Vector3).distance_to(eye_b + Vector3(0, -es.BEAM_DROP, 0)) < 0.01, "INT's beam and DOUBLE's Strike leave the player under the eye, along the aim (captured)")
+	var sh_o: Vector3 = c.player.camera.global_transform * es.BEAM_SHOULDER
+	check(int_o.distance_to(sh_o) < 0.01 and (es.dbl.origin as Vector3).distance_to(sh_o) < 0.01, "INT's beam and DOUBLE's Strike leave beside the right shoulder along the aim (captured)")
+	check(distinct(calm, int_seal) and distinct(int_seal, int_shot) and distinct(calm, dbl_seal) and distinct(dbl_seal, dbl_shot), "the INT and DOUBLE seals form by the shoulder and their beams fire")
+	# The beam follows the player [Sir's playtest]: step 3 m right mid-Strike; a side camera sees it.
+	var side: Vector3 = pcs.aim_dir().cross(Vector3.UP).normalized()
+	c.player.global_position += side * 3.0
+	es._follow(es.dbl, float(es.DOUBLE.length))
+	await settle.call(3)
+	# The game draws through a low-res layer that copies the player camera each frame, so the side
+	# view moves the player camera itself for this one shot (the beam keeps the shoulder ray it had).
+	var side_cam: Camera3D = c.player.camera
+	var side_local: Transform3D = side_cam.transform
+	var keep_o: Vector3 = es.dbl.origin
+	var keep_d: Vector3 = es.dbl.dir
+	var from_side: Vector3 = c.player.global_position + side * 9.0 + pcs.aim_dir() * 6.0 + Vector3(0, 3.0, 0)
+	side_cam.global_transform = Transform3D(Basis.looking_at((c.player.global_position + pcs.aim_dir() * 6.0 + Vector3(0, 1.4, 0)) - from_side, Vector3.UP), from_side)
+	var seal_n: Node3D = fxp._one.get("double_initialized_strike")
+	if seal_n: seal_n.auto_tick = false # held as it was: its centre follows the aim camera, which is moved for the view
+	es.dbl.origin = keep_o
+	es.dbl.dir = keep_d
+	await frame()
+	await frame()
+	var follow_shot := shot("fp-beam-follow-side.png")
+	side_cam.transform = side_local
+	if seal_n: seal_n.auto_tick = true
+	check((es.dbl.origin as Vector3).distance_to(sh_o + side * 3.0) < 0.05 and distinct(dbl_shot, follow_shot), "after a 3 m step the Strike leaves the new shoulder position (side view)")
 	es.dbl = {}
-	es.barrier_hp = es.barrier_max(now_r)
-	es.barrier_on = true
-	c.publish(0.0)
-	await frame()
-	var bar_shot := shot("fp-bool-barrier.png")
-	es.barrier_absorb(35.0) # an arrow lands on it: it flashes
-	c.publish(0.0)
-	await frame()
-	var bar_hit := shot("fp-bool-barrier-hit.png")
-	check(distinct(bar_shot, bar_hit) and luma(bar_hit) > luma(bar_shot), "the Barrier flashes when it is hit (%.3f -> %.3f)" % [luma(bar_shot), luma(bar_hit)])
-	es.barrier_on = false
-	es.fields.append({"pos": c.player.global_position + Vector3(0, 0, -8), "until": now_r + 6.0, "cursed": {}})
-	c.publish(0.0)
-	await frame()
-	var field_shot := shot("fp-string-field.png")
-	es.fields.clear()
-	c.projectiles.launch("pulse", pcs.hand_origin(), pcs.aim_dir(), {"damage": 0.0, "effect": "Reveal", "effect_s": 5.0})
-	await frame()
-	var pulse_shot := shot("fp-cout-pulse.png")
-	c.projectiles.reset()
-	c.publish(0.0)
+	fxp.seal_close("double_initialized_strike")
+	c.player.global_position -= side * 3.0
+	await settle.call(25)
+	for i in 90: # the seal's outro (0.5 s, beam polish) plays out before the Burn shots
+		if seal_n == null or not is_instance_valid(seal_n) or not bool(seal_n.playing): break
+		await settle.call(1)
+
 	# CIN's Burn [playtest, 2026-11-28]: a tap's blast (3 m) against a full charge's (6 m), 20 m ahead.
 	var ahead: Vector3 = c.player.global_position + pcs.aim_dir() * 20.0 + Vector3(0, 1.0, 0)
 	c.projectiles._burst(ahead, "special", c.session.run.time, 3.0)
@@ -215,9 +504,7 @@ func run(c: Node3D) -> void:
 	c.projectiles.reset()
 	c.publish(0.0)
 	check(changed_pixels(calm, full_shot) > changed_pixels(calm, tap_shot), "a full Burn's blast is drawn bigger than a tap's (%d vs %d samples change)" % [changed_pixels(calm, full_shot), changed_pixels(calm, tap_shot)])
-	var total_e: int = (calm.get_width() / 16) * (calm.get_height() / 16)
-	check(distinct(calm, int_shot) and distinct(calm, dbl_shot) and distinct(calm, bar_shot) and distinct(calm, field_shot) and distinct(calm, pulse_shot), "INT's beam, DOUBLE's Strike, the Barrier, Curse of Ra's field and COUT's pulse are drawn")
-	check(changed_pixels(calm, bar_shot) < total_e * 0.98 and changed_pixels(calm, int_shot) < total_e * 0.5, "the Barrier and the beams leave the view readable (%d / %d of %d samples change)" % [changed_pixels(calm, bar_shot), changed_pixels(calm, int_shot), total_e])
+	c.park_enemies()
 
 	# The Training Field [2026-11-14]: the portal beside the camp, then the daytime field.
 	var tfield: Node3D = c.training
@@ -243,7 +530,7 @@ func run(c: Node3D) -> void:
 	c.park_enemies()
 	check(day_l > night_l + 0.1, "the Training Field is in daylight (view luma %.3f, the forest at night %.3f)" % [day_l, night_l])
 
-	# Phase 4: a lost page is a Fantasy Props scroll, glowing on the forest floor (Map 1: dropped by an enemy).
+	# Phase 4: a lost page is a Fantasy Props scroll, glowing on the forest floor (Map 1: lying in its chunk).
 	var qs: Vector3 = field(c) + Vector3(0, 0, -6)
 	var dropped_id: String = c.drop_page(qs)
 	place(c, qs + Vector3(0, 0, 1.6), 0.0, -30.0)
@@ -255,7 +542,7 @@ func run(c: Node3D) -> void:
 	var no_page := shot("fp-page-hidden.png")
 	pg_node.visible = true
 	check(distinct(page_shot, no_page), "a lost page (the scroll) is visible on the forest floor")
-	c.notices.clear() # "A page fell!": the sky check below reads the screen
+	c.notices.clear() # the sky check below reads the screen
 	# The Silent Hill 2 night [graphics direction 2026-11-20]: no sky; looking up shows
 	# only the fog's colour (no void, no band, no stars).
 	place(c, field(c), 0.0, 80.0)
@@ -431,8 +718,10 @@ func run(c: Node3D) -> void:
 	# The sharpest seeded bend of Pathway #0: no sky through the bamboo, no stems in the lane.
 	var bend_i := 1
 	var bend_x := 0.0
+	var in_fog: float = c.map1.CAMP_FOG_BLEND_M + 3.0 # past the camp's long view: in the pathway's own 20 m fog
 	for i in range(1, pw0.pts.size()):
 		var dl: Vector3 = pw0.pts[i] - pw0.pts[i - 1]
+		if float(c.map1.path_project(pw0.pts, pw0.pts[i - 1]).along) < in_fog: continue
 		if absf(dl.x) > bend_x:
 			bend_x = absf(dl.x)
 			bend_i = i
@@ -513,17 +802,57 @@ func run(c: Node3D) -> void:
 	await frame()
 	var with_hud := shot("fp-hud.png")
 	var screen := get_viewport().get_visible_rect().size
-	var bar_r := Rect2(c.hud.hp_bar.back.global_position, c.hud.hp_bar.back.size)
-	check(changed_pixels(no_hud, with_hud) >= 10 and Rect2(Vector2.ZERO, screen).encloses(bar_r) and c.hud.find_child("ActionBar", true, false) == null, "the HUD draws on screen: bars top-left %s; no loadout bar [2026-11-20]" % bar_r)
+	var bar_r: Rect2 = c.hud.vitals.panel_rect()
+	check(changed_pixels(no_hud, with_hud) >= 10 and Rect2(Vector2.ZERO, screen).encloses(bar_r) and c.hud.find_child("ActionBar", true, false) == null, "the HUD draws on screen: the wand vitals by the wand %s; no loadout bar [2026-11-20]" % bar_r)
+	# The wand vitals in each hand [2026-11-29]: reduced resources, both bonuses, the reserve and the shield.
+	c.espells.extra_hp = 300.0; c.espells.extra_hp_max = 300.0; c.espells.extra_mp = 50.0; c.espells.extra_mp_max = 50.0
+	c.espells.reserve_pct = 0.1
+	c.espells.barrier_on = true
+	c.espells.barrier_hp = 1400.0
+	c.player.health.hp = 685.0
+	c.pcombat.mp = 42.0
+	for hand in ["right", "left"]:
+		c.session.settings.set_value("book_hand", hand)
+		c.hud.reset_vitals()
+		c.publish(0.0)
+		for i in 30: await frame()
+		shot("fp-vitals-book-%s.png" % hand)
+	var vn: Dictionary = c.hud.vitals.shown_numbers()
+	check(vn.hp == 985 and vn.mp == 92 and vn.shield == 1400, "wand vitals in first person: 985 HP, 92 MP and a 1400 shield (%s)" % str(vn))
+	# The shield sequence, captured in real time: generation, a surviving hit, a lethal fracture, the break.
+	c.espells.extra_hp = 0.0; c.espells.extra_hp_max = 0.0; c.espells.extra_mp = 0.0; c.espells.extra_mp_max = 0.0
+	c.espells.reserve_pct = 0.0
+	c.espells.barrier_on = false
+	c.session.settings.set_value("book_hand", "left") # the wand on the right
+	c.player.health.hp = 1000.0
+	c.pcombat.mp = 100.0
+	c.hud.reset_vitals()
+	c.publish(0.0)
+	await frame()
+	var seq := {"n": 0} # a dictionary: the lambda shares it (a plain int would be copied)
+	var grab := func(n: int) -> void:
+		for i in n:
+			c.publish(0.0)
+			await frame()
+			shot("vitals-seq-%03d.png" % int(seq.n))
+			seq.n = int(seq.n) + 1
+	c.espells.barrier_hp = 2000.0
+	c.espells.barrier_on = true # generated
+	await grab.call(20)
+	c.espells.barrier_absorb(760.0) # a surviving hit
+	await grab.call(16)
+	c.espells.barrier_absorb(5000.0) # lethal: the fracture, then the pieces fall
+	await grab.call(34)
+	check(int(c.hud.vitals.counts.get("fracture", 0)) == 1, "the shield sequence: one fracture from the lethal hit (%d frames)" % int(seq.n))
+	c.player.health.reset()
 	c.player.health.reset()
 	c.show_death_panel()
+	c.death_fall.manual = true
+	while c.death_fall.t < 2.3: c.death_fall.step(0.05)
 	await frame()
-	shot("fp-death-panel.png")
-	var bx: Control = c.death_panel.box
-	var boff: Vector2 = (bx.position + bx.size * 0.5) - screen * 0.5
-	check(boff.length() < 4.0 and Rect2(Vector2.ZERO, screen).encloses(Rect2(bx.position, bx.size)), "death panel centred on screen (off by %s)" % boff)
-	c.death_panel.hide_panel()
-	c.session.restart()
+	shot("fp-death-grimoire.png")
+	check(c.death_fall.active() and not c.death_panel.visible, "death: the grimoire lies open on the ground, no panel")
+	c.death_fall.finish()
 
 	# Fire zones (the base for fireball AOE and Burn) light the floor.
 	c.park_enemies()
@@ -804,7 +1133,70 @@ func run(c: Node3D) -> void:
 	# The Sprites are posed at level start (never a T-pose).
 	check(c.enemies.values().all(func(e): return e.anim.is_playing()), "every Sprite starts the level posed by an animation")
 	c.session.restart()
+	await route_hud_captures(c)
+	c.session.restart()
 	finish()
+
+## Map 1's compass [plan-map1-branching-route §5, Phase 5]: the boss guide, hostiles growing with
+## closeness, a wind-up recoloured (the minimap and full map were removed [Sir, 2026-11-29]).
+func route_hud_captures(c: Node3D) -> void:
+	var rh: Control = c.route_hud
+	rh.suppressed = false
+	var t: RefCounted = c.route
+	c.park_enemies()
+	var pw0: Dictionary = c.map1.pathways[0]
+	var at: Vector3 = c.map1.path_point(pw0.pts, 8.0)
+	place(c, at, 0.0, 0.0)
+	var near_e: CharacterBody3D = c._m1_place("sprite", at + Vector3(4, 0, -6))
+	var far_e: CharacterBody3D = c._m1_place("sprite", at + Vector3(-14, 0, -24))
+	for e in [near_e, far_e]:
+		e.inert = true
+		e.aggroed = true
+		c._m1_set_fade(e, 0.0)
+		if e.has_meta("m1_fade"): e.remove_meta("m1_fade")
+	near_e.state = near_e.State.CHARGE # its pounce wind-up
+	c.publish(0.0)
+	await frame()
+	await frame()
+	var with_hud := shot("hud-compass.png")
+	var marks: Array = rh.compass_marks
+	var hostiles: Array = marks.filter(func(m): return m[0] == "hostile")
+	var boss: Array = marks.filter(func(m): return m[0] == "boss")
+	var sizes: Array = hostiles.map(func(m): return int(m[2]))
+	var colours: Array = hostiles.map(func(m): return m[3])
+	check(boss.size() == 1 and hostiles.size() == 2 and sizes.max() > sizes.min() and colours.has(rh.WINDUP) and colours.has(rh.HOSTILE), "compass: the boss marker from the start, two aggroed hostiles, the nearer drawn bigger (%s), the one winding up recoloured" % str(sizes))
+	rh.visible = false
+	await frame()
+	await frame()
+	var no_hud := get_viewport().get_texture().get_image()
+	rh.visible = true
+	var vp: Vector2 = get_viewport().get_visible_rect().size
+	var strip := Rect2i(int(vp.x * 0.5 - 140), 8, 280, 40)
+	var strip_diff := 0
+	for y in range(strip.position.y, strip.end.y, 2):
+		for x in range(strip.position.x, strip.end.x, 2):
+			if with_hud.get_pixel(x, y) != no_hud.get_pixel(x, y): strip_diff += 1
+	check(strip_diff > 400, "the compass strip is drawn top middle (%d px)" % strip_diff)
+	c.park_enemies()
+	# The switch cinematic [Phase 7]: both characters' explored trees on the painted map, no void frame.
+	var seq: Node = c.switch_seq
+	t.mark_explored(int(t.main_line()[1].id))
+	c.switching = true
+	seq.start("wizardess")
+	var map_shot: Image = null
+	var bare_high := 0
+	var guard := 0
+	while seq.active() and guard < 900:
+		seq.tick(1.0 / 30.0) # the sequence's own longest step: 150 frames, every one drawn
+		await frame()
+		var h: Array = seq.heights.back()
+		if float(h[1]) > seq.H2 + 0.01 and float(h[2]) < 1.0: bare_high += 1
+		if map_shot == null and seq.t >= 2.7: map_shot = shot("switch-map-trees.png")
+		guard += 1
+	var drawn: Dictionary = seq.drawn_trees
+	check(map_shot != null and bare_high == 0 and drawn.has("wizard") and drawn.has("wizardess") and int(drawn.wizard) >= 2, "the switch map draws both characters' explored trees (%s) and never shows the void above %.0f m" % [str(drawn), seq.H2])
+	c.request_switch("wizard")
+	c._snaps.clear()
 
 func finish() -> void:
 	if fixture == "missing-pass":

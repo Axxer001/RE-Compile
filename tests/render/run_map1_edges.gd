@@ -53,7 +53,7 @@ func edges(c: Node3D) -> void:
 	await steps(c, 2.0)
 	await view(c, m.chunk.centre, 0.0, -2.0, "vis-8-combat.png")
 	# End the fight: the objective met, the field clear.
-	c.rules.objective.met = true
+	c.rules.queue.clear() # nothing more to come [plan-map1-branching-route]: with the field clear, the fight ends
 	await steps(c, 3.4)
 	shot("vis-9-ending-swapped.png")
 	await steps(c, 2.0)

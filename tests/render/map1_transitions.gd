@@ -178,7 +178,9 @@ func rearm(c: Node3D) -> void:
 	place(c, ch.centre, 0.0, 0.0)
 	await settle(c, 5)
 	logging = true
-	if c.rules.phase == "cooldown": c.rules.cooldown_left = 0.0
+	if c.rules.phase == "cooldown":
+		c.rules.cooldown_left = 0.0
+		c.route.node(c.rules.node_id).cooldown_left = 0.0 # the tree holds each chunk's cooldown
 	window = 1
 	var guard := 0
 	while c.rules.phase != "combat" and guard < 900:
@@ -192,7 +194,7 @@ func rearm(c: Node3D) -> void:
 
 # The last kill's code path: objective met, field clear -> ending -> cooldown.
 func fight_and_end(c: Node3D) -> void:
-	c.rules.objective.met = true
+	c.rules.queue.clear() # nothing more to come [plan-map1-branching-route]: with the field clear, the fight ends
 	c.spawning = false
 	c.park_enemies()
 	await settle(c, 2)

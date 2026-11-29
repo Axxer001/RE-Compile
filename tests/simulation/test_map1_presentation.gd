@@ -49,8 +49,7 @@ static func run(check: Callable) -> void:
 	var cancels := 0
 	var zone := "chunk"
 	for i in 60 * 18:
-		if r.phase == "combat" and not bool(r.objective.get("met", false)):
-			r.objective.met = true
+		if r.phase == "combat": r.queue.clear() # nothing more to come: the fight ends at once
 		var alive := 0
 		var evs: Array = r.step(1.0 / 60.0, true, alive, true)
 		for ev in evs:
@@ -83,8 +82,9 @@ static func run(check: Callable) -> void:
 	r3.enter_pathway()
 	r3.enter_chunk()
 	var announced := 0
-	for ev in r3.step(1.0 / 60.0, true, 0, true):
-		if String(ev.event) == "combat_starting": announced += 1
+	for i in 31: # 0.5 s inside [plan-map1-branching-route §2]
+		for ev in r3.step(1.0 / 60.0, true, 0, true):
+			if String(ev.event) == "combat_starting": announced += 1
 	var cancelled := 0
 	var starts3 := 0
 	for i in 60 * 2:
@@ -92,7 +92,7 @@ static func run(check: Callable) -> void:
 		for ev in evs:
 			if String(ev.event) == "start_cancelled": cancelled += 1
 			if String(ev.event) == "combat_start": starts3 += 1
-	check.call(announced == 1 and cancelled == 1 and starts3 == 0, "3 m in announces the blackout once; stepping back out cancels it once, no fight (announced=%d cancelled=%d starts=%d)" % [announced, cancelled, starts3])
+	check.call(announced == 1 and cancelled == 1 and starts3 == 0, "0.5 s inside announces the blackout once; stepping back out cancels it once, no fight (announced=%d cancelled=%d starts=%d)" % [announced, cancelled, starts3])
 
 	# 6. Far plane and curve stay sane at the extremes.
 	var p4 := Presentation.new()

@@ -1,0 +1,7 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="field_effect.gd" id="1"]
+
+[node name="const_life_drain" type="Node3D"]
+script = ExtResource("1")
+page = &"const_life_drain"

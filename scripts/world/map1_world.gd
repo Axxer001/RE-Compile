@@ -11,6 +11,7 @@ const DarkForest = preload("res://scripts/world/dark_forest.gd") # kit trees, pr
 const ArtDirection = preload("res://scripts/render/art_direction.gd")
 const Map1Fog = preload("res://scripts/world/map1_fog.gd")
 const Map1Rules = preload("res://scripts/core/map1_rules.gd")
+const RouteTree = preload("res://scripts/core/route_tree.gd")
 const MIST_SHADER := "res://assets/shaders/map1/mist.gdshader"
 const HOLLOWS := 8               # mist patches gather in this many of a field's lowest spots
 
@@ -82,6 +83,7 @@ const TOWN_TINT := Color(0.82, 0.78, 0.9) # the night palette over the kit's col
 
 var rng := RandomNumberGenerator.new()
 var seed_value := 0
+var tree: RefCounted             # RouteTree [plan-map1-branching-route]: what each chunk's ways out are, where they lead
 var ground_mat: Material
 var camp: Node3D
 var town: Node3D
@@ -96,6 +98,79 @@ const PEACE_GRASS := {"low": 25.0, "medium": 32.0, "high": 40.0} # a closed fiel
 var chunks_built := 0
 var log_lines: Array = []
 var fog: Node3D                  # Map1Fog: banks, sheets, breathing visibility
+## CH-01 [Sir, 2026-11-29]: the route journal. Every change to what is built or loaded is logged, in
+## order, as [op, args...]; replay() rebuilds the same world from the seed by running them again. The
+## world's draws (one shared rng) come out the same, so do the pathways, seals, borders and exits.
+var journal: Array = []
+var _replaying := false
+var seal_busy_until_ms := 0     # a fog seal's curtain is closing until then (no character switch)
+
+## A fog seal or its curtain is in progress.
+func sealing() -> bool:
+	return Time.get_ticks_msec() < seal_busy_until_ms
+
+func _log(op: Array) -> void:
+	if not _replaying: journal.append(op)
+
+func _pathway_by_index(index: int) -> Dictionary:
+	for pw in pathways:
+		if int(pw.index) == index: return pw
+	return {}
+
+## Rebuilds the world a journal describes: reset(seed), then every logged change in order, with any
+## field-closing exit build run to its end and every queued build job flushed.
+var replay_failed := false
+func replay(seed_in: int, ops: Array, tree_in: RefCounted = null) -> void:
+	_replaying = true
+	replay_failed = false
+	reset(seed_in, tree_in)
+	for op in ops:
+		match String(op[0]):
+			"enter_pw":
+				var pw := _pathway_by_index(int(op[1]))
+				if not pw.is_empty(): pw.entered = true
+			"take_exit":
+				var pw := _pathway_by_index(int(op[1]))
+				if not pw.is_empty():
+					pw.entered = true
+					_take_exit(pw)
+			"seal":
+				var pw := _pathway_by_index(int(op[1]))
+				if not pw.is_empty(): _seal(pw, float(op[2]), bool(op[3]))
+			"unload_camp": _unload_camp()
+			"unload_behind": _unload_behind(_pathway_by_index(int(op[1])))
+			"enter_chunk": _enter_next_chunk()
+			"tile":
+				if not chunk.is_empty():
+					chunk.tile = op[1]
+					_place_tiles(chunk)
+			"start_combat": start_combat()
+			"end_combat":
+				if not (op[2] is Array): # a journal from before the branching route: unknown layout
+					replay_failed = true
+					break
+				end_combat(op[1], op[2])
+				while chunk.has("exit_job"):
+					flush_jobs()
+					_advance_exit_build(chunk)
+			"skip_to_field": skip_to_field()
+			"camp_return":
+				var pw := _pathway_by_index(int(op[1]))
+				if not pw.is_empty(): _return_to_camp(pw)
+			"boss_enter": enter_boss_arena()
+			"boss_leave": leave_boss_arena()
+			"boss_defeated": boss_defeated(op[1])
+			"load_end":
+				var pw := _pathway_by_index(int(op[1]))
+				if not pw.is_empty(): _load_end(pw, int(op[2]))
+			"unload_end":
+				var pw := _pathway_by_index(int(op[1]))
+				if not pw.is_empty(): _unload_end(pw, int(op[2]))
+		flush_jobs()
+	flush_jobs()
+	journal = ops.duplicate(true)
+	_replaying = false
+	streaming = true
 
 # ---- diagnostics [2026-11-25] -------------------------------------------------------
 # Per-stage build cost, off unless a harness turns it on (tests/render/map1_transitions.gd).
@@ -157,9 +232,11 @@ static func _ground_material() -> Material:
 
 ## A new run (or the first): the camp, Pathway #0 and the first combat chunk,
 ## everything else gone. Same seed, same corridor.
-func reset(seed_in: int) -> void:
+func reset(seed_in: int, tree_in: RefCounted = null) -> void:
+	tree = tree_in if tree_in != null else RouteTree.make(seed_in, "wizard")
 	streaming = false # a load: everything built at once [M-07]
 	_jobs.clear()
+	journal = []
 	seed_value = seed_in
 	rng.seed = seed_in ^ 0x6d61
 	for n in [camp, town]:
@@ -174,16 +251,82 @@ func reset(seed_in: int) -> void:
 	log_lines = []
 	var fire: Node3D = get_node_or_null("CampFire")
 	if fire: fire.visible = true
-	var lay := chunk_layout(seed_value * 31 + chunks_built + 1)
-	var pw := _build_pathway(CAMP_MOUTH, pathway_length_draw(), 0, "camp", {"flat": CAMP_MOUTH.y}, lay) # its banks settle onto the camp's ground
+	_geo = {}
+	_place = {}
+	_build_camp_side()
 
+## The camp, the town, Pathway #0 and main chunk 1 at the end of it: a run's start, and a return to the
+## camp (backtracking) [plan-map1-branching-route §1]. Everything is at its fixed place.
+func _build_camp_side() -> void:
+	var first: Dictionary = tree.nodes[0].exits[0] # the camp's one way: Pathway #0 to main chunk 1
+	var to := int(first.to)
+	var pts: Array = edge_pts(0, to)
+	var f: Dictionary = node_field(to)
+	var pw := _build_pathway(CAMP_MOUTH, float(first.length), 0, "camp", {"flat": CAMP_MOUTH.y}, f.layout, Vector2i(0, -1), 0, pts, f) # its banks settle onto the camp's ground
+	pw.to = to
+	pw.from_node = 0
 	_build_camp(pw.pts)
 	_build_town()
 	camp_loaded = true
-	next_chunk = _build_chunk(pw.pts[pw.pts.size() - 1], lay)
+	var fire: Node3D = get_node_or_null("CampFire")
+	if fire: fire.visible = true
+	next_chunk = _build_chunk(pw.pts[pw.pts.size() - 1], f.layout, Vector2i(0, -1), false, float(f.base_y))
+	next_chunk.node = to
 
-func pathway_length_draw() -> float:
-	return rng.randf_range(30.0, 90.0)
+# ---- the fixed layout [plan-map1-branching-route §1-§2]: every tree node has one place in the world and
+# every tree edge one pathway, so a way back is the same pathway reversed to the same chunk, down to the
+# camp. Pure per (seed, tree): computed on demand and cached.
+var _geo := {}                   # "a>b" (a the parent) -> the pathway's centreline, from a's mouth to b's
+var _place := {}                 # node id -> {layout, centre, base_y}: its field
+
+## The edge a -> b's centreline (a is b's parent), from a's exit mouth to b's entrance.
+func edge_pts(a: int, b: int) -> Array:
+	var k := "%d>%d" % [a, b]
+	if _geo.has(k): return _geo[k]
+	var d: Vector2i = tree.node(b).cell - tree.node(a).cell
+	var length := 50.0
+	for e in tree.node(a).exits: if int(e.to) == b: length = float(e.length)
+	var r := RandomNumberGenerator.new()
+	var start := CAMP_MOUTH
+	if a == 0:
+		r.seed = seed_value ^ 0x6d61 # Pathway #0 keeps the shape this seed always gave it
+		r.randf()
+	else:
+		r.seed = hash([seed_value, a, b])
+		var fa := node_field(a)
+		start = (fa.centre as Vector3) + Vector3(d.x, 0, d.y) * HALF
+		start.y = field_world(fa, start)
+	var pts := pathway_points(r, start, length, d)
+	_geo[k] = pts
+	return pts
+
+## A node's field: its layout, centre and base height (where its pathway in arrives).
+func node_field(id: int) -> Dictionary:
+	if _place.has(id): return _place[id]
+	var parent := int(tree.node(id).parent)
+	var d: Vector2i = tree.node(id).cell - tree.node(parent).cell
+	var pts := edge_pts(parent, id)
+	var e: Vector3 = pts[pts.size() - 1]
+	var f := {"layout": chunk_layout(node_layout_seed(id)), "centre": Vector3(e.x, e.y, e.z) + Vector3(d.x, 0, d.y) * HALF, "base_y": e.y}
+	_place[id] = f
+	return f
+
+## The way between two neighbouring nodes, from `from` to `to`: the edge's centreline, reversed when it
+## runs back toward the parent.
+func way_pts(from: int, to: int) -> Array:
+	if int(tree.node(to).parent) == from: return edge_pts(from, to)
+	var pts: Array = edge_pts(to, from).duplicate()
+	pts.reverse()
+	return pts
+
+## A pathway's dressing seed: one per edge, whichever way it is walked (Pathway #0 keeps its own).
+func way_dress_seed(a: int, b: int) -> int:
+	if mini(a, b) == 0: return seed_value * 7919 + 17
+	return hash([seed_value, mini(a, b), maxi(a, b), "dress"]) & 0x7fffffff
+
+## A chunk's layout seed: one per tree node, so a chunk revisited (backtracking) is the same field.
+func node_layout_seed(id: int) -> int:
+	return seed_value * 31 + id * 1009 + 1
 
 # ---- the camp and the town -----------------------------------------------------------
 
@@ -515,11 +658,11 @@ static func bank(lateral: float) -> float:
 	var a := absf(lateral)
 	return smoothstep(BANK_R.x, BANK_R.y, a) * BANK_H - maxf(0.0, a - FLOOR_HALF) / 3.0 * FALL_OFF
 
-func _build_pathway(start: Vector3, length: float, index: int, from: String, start_field := {}, end_layout := {}, dir := Vector2i(0, -1), lean := 0) -> Dictionary:
+func _build_pathway(start: Vector3, length: float, index: int, from: String, start_field := {}, end_layout := {}, dir := Vector2i(0, -1), lean := 0, pts_in := [], end_field_in := {}, dress_seed := -1) -> Dictionary:
 	var _prof_t := Time.get_ticks_usec()
-	var pts := pathway_points(rng, start, length, dir, lean)
-	var end_field := {}
-	if not end_layout.is_empty():
+	var pts: Array = pts_in if not pts_in.is_empty() else pathway_points(rng, start, length, dir, lean)
+	var end_field := end_field_in
+	if end_field.is_empty() and not end_layout.is_empty():
 		var e: Vector3 = pts[pts.size() - 1]
 		end_field = {"layout": end_layout, "centre": e + Vector3(dir.x, 0, dir.y) * HALF, "base_y": e.y}
 	var plen := path_length(pts)
@@ -591,7 +734,7 @@ func _build_pathway(start: Vector3, length: float, index: int, from: String, sta
 		for s in [-1.0, 1.0]:
 			_wall(node, pts[i - 1] + n * WALL_OFF * float(s), pts[i] + n * WALL_OFF * float(s), solids, "wall_%d_%d" % [i, int(s)])
 	var drng := RandomNumberGenerator.new() # the dressing's own draws: the world's stay in order however it is spread
-	drng.seed = seed_value * 7919 + index * 131 + 17
+	drng.seed = dress_seed if dress_seed >= 0 else seed_value * 7919 + index * 131 + 17
 	var dress := {"stems": [], "tufts": [], "culms": 0, "grid": {}}
 	_job(func(): dress.grid = _tri_grid(faces))
 	for i in range(1, pts.size()):
@@ -1032,7 +1175,7 @@ func _blend_field(q: Vector3, along: float, plen: float, start_field: Dictionary
 	var y := q.y
 	if not end_field.is_empty():
 		var w := smoothstep(BLEND_M, 0.0, plen - along)
-		if w > 0.0: y = lerpf(y, field_world(end_field, q), w)
+		if w > 0.0: y = lerpf(y, float(end_field.flat) if end_field.has("flat") else field_world(end_field, q), w)
 	if not start_field.is_empty():
 		var w2 := smoothstep(BLEND_M, 0.0, along)
 		if w2 > 0.0: y = lerpf(y, float(start_field.flat) if start_field.has("flat") else field_world(start_field, q), w2)
@@ -1187,13 +1330,14 @@ func set_grass_reach(m: float) -> void:
 
 ## A combat chunk whose entrance is at `entrance`, reached heading `dir`: closed in
 ## bamboo (open only where the pathway arrives) until its fight starts.
-func _build_chunk(entrance: Vector3, lay := {}, dir := Vector2i(0, -1), stream_grass := false) -> Dictionary:
+func _build_chunk(entrance: Vector3, lay := {}, dir := Vector2i(0, -1), stream_grass := false, base_y := NAN) -> Dictionary:
 	var _prof_t := Time.get_ticks_usec()
 	chunks_built += 1
 	if lay.is_empty(): lay = chunk_layout(seed_value * 31 + chunks_built)
-	var c := {"centre": entrance + Vector3(dir.x, 0, dir.y) * HALF, "base_y": entrance.y, "layout": lay, "tiles": {}, "tile": Vector2i.ZERO,
+	if is_nan(base_y): base_y = entrance.y
+	var c := {"centre": entrance + Vector3(dir.x, 0, dir.y) * HALF, "base_y": base_y, "layout": lay, "tiles": {}, "tile": Vector2i.ZERO,
 		"wrap": false, "entry": -dir, "index": chunks_built, "entered": false, "border": null, "edge_solids": []}
-	c.centre.y = entrance.y
+	c.centre.y = base_y
 	var _st := Time.get_ticks_usec()
 	c.surface = lay.surface if lay.has("surface") else field_surface(lay) # an exit's layout has it ready [M-07]
 	mark("chunk_surface", _st)
@@ -1375,6 +1519,8 @@ func _free_chunk(c: Dictionary) -> void:
 	var _prof_t := Time.get_ticks_usec()
 	c.freed = true # its queued build jobs (if any) skip it [M-07]
 	if is_instance_valid(c.get("border")): c.border.free()
+	for k in ["boss_portal", "return_portal"]:
+		if is_instance_valid(c.get(k)): c[k].free()
 	for k in c.tiles:
 		if is_instance_valid(c.tiles[k]): c.tiles[k].free()
 	c.tiles = {}
@@ -1441,6 +1587,11 @@ func update(p: Vector3, dt: float) -> Array:
 		if not held and job_us_frame == 0 and _advance_exit_build(chunk): out.append({"event": "exit_geometry_ready"}) # one step per otherwise idle frame
 		frame_build_us = Time.get_ticks_usec() - _frame_t
 		return out
+	var through := _portal_step(p)
+	if through != "": # a portal: main moves the player (the Boss node, or back to chunk 5)
+		out.append({"event": through})
+		frame_build_us = Time.get_ticks_usec() - _frame_t
+		return out
 	var reg := region_of(p)
 	if camp_loaded:
 		var sky_mat: ShaderMaterial = town.get_node("ValleySky").material_override
@@ -1455,34 +1606,44 @@ func update(p: Vector3, dt: float) -> Array:
 				_take_exit(pw)
 				out.append({"event": "exit_taken", "pathway": pw})
 			else:
+				_log(["enter_pw", int(pw.index)])
 				out.append({"event": "entered_pathway", "pathway": pw})
-		if float(reg.along) >= UNLOAD_M and not pw.sealed:
-			if String(pw.from) == "camp" and camp_loaded:
-				_seal(pw, 2.0, true)
-				_unload_camp()
-				out.append({"event": "camp_sealed"})
-			elif pw.get("taken", false) and not old_chunk.is_empty():
-				_seal(pw, 2.0, false)
-				_unload_behind(pw)
-				out.append({"event": "sealed"})
+		out.append_array(_ends_step(pw, float(reg.along)))
+	if reg.kind == "chunk" and chunk.is_empty() and reg.chunk == old_chunk and not old_chunk.is_empty(): # walked into the end behind (a turn too quick to read)
+		var swap := next_chunk
+		next_chunk = old_chunk
+		old_chunk = swap
 	if reg.kind == "chunk" and reg.chunk == next_chunk and not next_chunk.is_empty():
-		if not old_chunk.is_empty(): _unload_behind({})
-		chunk = next_chunk
-		next_chunk = {}
-		chunk.entered = true
-		out.append({"event": "entered_chunk"})
+		_enter_next_chunk()
+		out.append({"event": "entered_chunk", "node": int(chunk.get("node", -1))})
 	if not chunk.is_empty() and chunk.wrap:
 		var t := tile_of(chunk, p)
 		if t != chunk.tile:
 			var shift: Vector2i = t - (chunk.tile as Vector2i)
 			chunk.tile = t
+			_log(["tile", t])
 			_place_tiles(chunk)
+			if is_instance_valid(chunk.get("return_portal")): # the way back loops with the field: never left behind
+				var rp: Node3D = chunk.return_portal
+				var dd: Vector3 = rp.global_position - p
+				var near := p + Vector3(fposmod(dd.x + HALF, CHUNK) - HALF, 0, fposmod(dd.z + HALF, CHUNK) - HALF)
+				near.y = field_world(chunk, near)
+				rp.global_position = near
 			out.append({"event": "wrap_shift", "shift": shift}) # the same obstacles, one field over: the nav grids just move
 	frame_build_us = Time.get_ticks_usec() - _frame_t
 	return out
 
+## The next chunk becomes the chunk (the field behind unloads if it is still there).
+func _enter_next_chunk() -> void:
+	_log(["enter_chunk"])
+	if not old_chunk.is_empty(): _unload_behind({})
+	chunk = next_chunk
+	next_chunk = {}
+	chunk.entered = true
+
 ## The field and the exits left behind (and any exit not taken), once out of sight.
 func _unload_behind(taken: Dictionary) -> void:
+	_log(["unload_behind", int(taken.get("index", -1))])
 	_free_chunk(old_chunk)
 	old_chunk = {}
 	for pw in pathways.duplicate():
@@ -1492,6 +1653,8 @@ func _unload_behind(taken: Dictionary) -> void:
 	log_lines.append("the field behind unloaded")
 
 func _seal(pw: Dictionary, along: float, camp_side: bool) -> void:
+	_log(["seal", int(pw.index), along, camp_side])
+	if not _replaying: seal_busy_until_ms = Time.get_ticks_msec() + int(CURTAIN_TWEEN_S * 1000.0)
 	pw.sealed = true
 	var at := path_point(pw.pts, along)
 	var ahead := path_point(pw.pts, along + 0.5)
@@ -1545,6 +1708,7 @@ func _curtain(parent: Node3D, at: Vector3, d: Vector3) -> MeshInstance3D:
 	return m
 
 func _unload_camp() -> void:
+	_log(["unload_camp"])
 	camp_loaded = false
 	for n in [camp, town]:
 		if n != null and is_instance_valid(n): n.free()
@@ -1559,6 +1723,7 @@ func _unload_camp() -> void:
 ## pathway (the entrance, or a cooldown's exits) go; the field wraps round.
 func start_combat() -> void:
 	if chunk.is_empty(): return
+	_log(["start_combat"])
 	if is_instance_valid(chunk.get("border")): chunk.border.free()
 	chunk.border = null
 	chunk.edge_solids = []
@@ -1574,18 +1739,24 @@ func start_combat() -> void:
 ## The combat-end blackout's swap: the field closes round the tile the player is on,
 ## in bamboo with `count` exits on random edges (a pathway heading straight out of
 ## each). Returns the tile's middle, where main puts the player.
-func end_combat(p: Vector3, count: int) -> Vector3:
+func end_combat(p: Vector3, ways: Array) -> Vector3:
+	_log(["end_combat", p, ways.duplicate(true)])
 	var _prof_t := Time.get_ticks_usec()
 	var c := chunk
-	c.tile = tile_of(c, p)
+	if is_instance_valid(c.get("border")): c.border.free() # a chunk opened on its cooldown: its closed border and the pathway in go
+	c.border = null
+	c.edge_solids = []
+	for pw in pathways: if is_instance_valid(pw.node): pw.node.free()
+	pathways = []
+	c.tile = Vector2i.ZERO # its own place, not the image the fight ended in: the ways out lead where the tree says
 	c.wrap = false
 	c.entry = Vector2i.ZERO
 	_place_tiles(c)
 	var tc: Vector3 = c.centre + Vector3(c.tile.x * CHUNK, 0, c.tile.y * CHUNK)
 	var field := {"layout": c.layout, "centre": c.centre, "base_y": c.base_y}
 	var edges := []
-	for i in count: edges.append(EDGES[rng.randi() % EDGES.size()])
-	c.exit_job = {"edges": edges, "gaps": [], "field": field, "centre": tc}
+	for w in ways: edges.append(w[0])
+	c.exit_job = {"edges": edges, "ways": ways.duplicate(true), "gaps": [], "field": field, "centre": tc}
 	var at := tc
 	at.y = field_world(field, tc)
 	mark("end_combat", _prof_t)
@@ -1607,11 +1778,18 @@ func _advance_exit_build(c: Dictionary) -> bool:
 		var lean: int = int(signf(off)) * flip if same else 0
 		var start: Vector3 = tc + Vector3(d.x, 0, d.y) * HALF + along_edge * off
 		start.y = field_world(field, start)
-		var lay := chunk_layout(seed_value * 31 + chunks_built + 1 + i * 7)
-		var pw := _build_pathway(start, pathway_length_draw(), c.index * 10 + i, "chunk", field, lay, d, lean)
+		var way: Array = job.ways[i]
+		var to := int(way[2])
+		var here := int(c.get("node", -1))
+		var wpts: Array = way_pts(here, to)
+		var end_f: Dictionary = {"flat": CAMP_MOUTH.y} if to == 0 else node_field(to)
+		var lay: Dictionary = {} if to == 0 else end_f.layout
+		var pw := _build_pathway(wpts[0], float(way[1]), c.index * 10 + i, "chunk", node_field(here), lay, d, lean, wpts, end_f, way_dress_seed(here, to))
 		pw.lay = lay
+		pw.to = int(way[2])
+		pw.from_node = int(c.get("node", -1))
 		pw.exit = true
-		_job(func(): lay.surface = field_surface(lay)) # the field at its far end: ready before anyone takes it [M-07]
+		if to != 0 and not lay.has("surface"): _job(func(): lay.surface = field_surface(lay)) # the field at its far end: ready before anyone takes it [M-07]
 		job.gaps.append([d, off])
 		return false
 	if not _jobs.is_empty(): return false # the exits' dressing first; the border gets a frame of its own (the reveal waits behind the fog)
@@ -1619,14 +1797,250 @@ func _advance_exit_build(c: Dictionary) -> bool:
 	var started := Time.get_ticks_usec()
 	c.border = _build_border(c, job.gaps)
 	mark("build_border", started)
+	if boss_edge(int(c.get("node", -1))) != Vector2i.ZERO: _place_boss_portal(c) # clearing chunk 5 opens the portal [plan §1]
 	log_lines.append("combat over: %d exit(s) on %s" % [i, str(job.edges)])
 	c.erase("exit_job")
 	return true
+
+const PORTAL_SCENE := "res://assets/BinbunVFX/portal_vfx/effects/simple/simple_portal_vfx.tscn"
+const BOSS_PORTAL_SIZE := Vector2(5.2, 5.0)
+
+const BOSS_PORTAL_OFF := 12.0   # chunk 5's portal stands this far from its middle, toward the Boss node
+const PORTAL_R := 1.4            # stepping this close to a portal's middle goes through
+const RETURN_PORTAL_OFF := 6.0   # Mortis falls: the way back opens this far ahead of the player
+
+## The edge of chunk `id` that faces the Boss node (ZERO: it has none). Only main chunk 5 has one.
+func boss_edge(id: int) -> Vector2i:
+	if id < 0 or tree == null: return Vector2i.ZERO
+	for e in tree.node(id).exits:
+		if String(tree.node(int(e.to)).kind) == "boss": return e.edge
+	return Vector2i.ZERO
+
+## A portal (the Training Field's VFX in the boss's violet), standing at `at` facing `yaw`.
+func _portal(at: Vector3, yaw: float, nm: String) -> Node3D:
+	var holder := Node3D.new()
+	holder.name = nm
+	add_child(holder)
+	holder.global_position = at
+	holder.rotation.y = yaw
+	if ResourceLoader.exists(PORTAL_SCENE):
+		var p: Node3D = (load(PORTAL_SCENE) as PackedScene).instantiate()
+		p.name = "Portal"
+		p.position.y = BOSS_PORTAL_SIZE.y * 0.5 + 0.05
+		holder.add_child(p)
+		if "size" in p: p.size = BOSS_PORTAL_SIZE
+		if "primary_color" in p: p.primary_color = Color(0.62, 0.36, 1.0)
+		if "secondary_color" in p: p.secondary_color = Color(0.12, 0.04, 0.2)
+		for l in p.find_children("*", "OmniLight3D", true, false): (l as OmniLight3D).omni_range = 6.0
+	return holder
+
+## The portal the player stands in ("boss_portal" | "return_portal"), or "".
+func _portal_step(p: Vector3) -> String:
+	if chunk.is_empty() or chunk.has("exit_job"): return ""
+	for k in ["boss_portal", "return_portal"]:
+		if not is_instance_valid(chunk.get(k)): continue
+		var q: Vector3 = (chunk[k] as Node3D).global_position
+		if Vector2(p.x - q.x, p.z - q.z).length() < PORTAL_R and absf(p.y - q.y) < 3.0: return k
+	return ""
+
+## Where chunk 5's portal stands (world): BOSS_PORTAL_OFF from its middle toward the Boss node, on the ground.
+func boss_portal_at(c: Dictionary) -> Vector3:
+	var d := boss_edge(int(c.get("node", -1)))
+	var tc: Vector3 = c.centre + Vector3(c.tile.x * CHUNK, 0, c.tile.y * CHUNK)
+	var at := tc + Vector3(d.x, 0, d.y) * BOSS_PORTAL_OFF
+	at.y = field_world(c, at)
+	return at
+
+## Chunk 5 cleared: its portal to the Boss node [Sir, 2026-11-29: a portal, not a pathway].
+func _place_boss_portal(c: Dictionary) -> void:
+	if is_instance_valid(c.get("boss_portal")): return
+	var d := boss_edge(int(c.get("node", -1)))
+	c.boss_portal = _portal(boss_portal_at(c), atan2(float(d.x), float(d.y)), "BossPortal")
+
+## Through chunk 5's portal: everything else unloads; the Boss node is one field looping without end in
+## every direction (the 3 x 3 tiles of a fight, for good): no border, no bamboo, no pathways, Mortis alive or
+## dead [Sir, 2026-11-29]. Returns where the player stands: its middle.
+func enter_boss_arena() -> Vector3:
+	_log(["boss_enter"])
+	var keep_streaming := streaming
+	streaming = false
+	for o in pathways: if is_instance_valid(o.node): o.node.free()
+	pathways = []
+	for c in [chunk, next_chunk, old_chunk]: _free_chunk(c)
+	next_chunk = {}
+	old_chunk = {}
+	if camp_loaded: _unload_camp()
+	var id: int = tree.boss_id
+	var f := node_field(id)
+	var c := _build_chunk((f.centre as Vector3) + Vector3(0, 0, HALF), f.layout, Vector2i(0, -1), false, float(f.base_y))
+	c.node = id
+	c.entry = Vector2i.ZERO
+	flush_jobs()
+	if is_instance_valid(c.get("border")): c.border.free()
+	c.border = null
+	c.edge_solids = []
+	c.wrap = true
+	c.arena = true
+	c.entered = true
+	_place_tiles(c)
+	chunk = c
+	streaming = keep_streaming
+	var at: Vector3 = c.centre
+	at.y = field_world(c, at)
+	log_lines.append("the Boss node: an endless field")
+	return at
+
+## Mortis has fallen [hook for the boss: main.boss_defeated()]: the way back opens ahead of the player.
+func boss_defeated(p: Vector3) -> void:
+	if not bool(chunk.get("arena", false)) or is_instance_valid(chunk.get("return_portal")): return
+	_log(["boss_defeated", p])
+	var at := p + Vector3(0, 0, -RETURN_PORTAL_OFF)
+	at.y = field_world(chunk, at)
+	chunk.return_portal = _portal(at, 0.0, "ReturnPortal")
+
+## Through the way back: the arena unloads; chunk 5 stands again at its place, open (its ways out and its
+## portal), the player beside the portal. Returns where the player stands.
+func leave_boss_arena() -> Vector3:
+	_log(["boss_leave"])
+	var keep_streaming := streaming
+	streaming = false
+	for c in [chunk, next_chunk, old_chunk]: _free_chunk(c)
+	chunk = {}
+	next_chunk = {}
+	old_chunk = {}
+	var id := int(tree.node(tree.boss_id).parent)
+	var f := node_field(id)
+	var c := _build_chunk((f.centre as Vector3) + Vector3(0, 0, HALF), f.layout, Vector2i(0, -1), false, float(f.base_y))
+	c.node = id
+	c.entry = Vector2i.ZERO
+	c.entered = true
+	flush_jobs()
+	chunk = c
+	var was_replaying := _replaying
+	_replaying = true # the opening below is part of this op
+	end_combat(c.centre, tree.ways_out(id))
+	while chunk.has("exit_job"):
+		flush_jobs()
+		_advance_exit_build(chunk)
+	_replaying = was_replaying
+	flush_jobs()
+	streaming = keep_streaming
+	var portal_at := boss_portal_at(chunk)
+	var toward_middle: Vector3 = ((chunk.centre as Vector3) - portal_at)
+	toward_middle.y = 0.0
+	var at: Vector3 = portal_at + toward_middle.normalized() * 4.0
+	at.y = field_world(chunk, at)
+	log_lines.append("back from the Boss node to chunk %d" % id)
+	return at
+
+# ---- both ways [Sir, 2026-11-29]: on a pathway the player has taken, the end they head toward is loaded
+# (at its fixed place: node_field, or the camp) and the end behind unloads once FAR_M behind them, past the
+# 20 m visibility. Turning round reloads it at once, still out of sight. No seals: at most the two ends.
+const FAR_M := 22.5
+const TURN_M := 2.0              # this much walking along the pathway reads as a heading (a dodge does not)
+
+func _end_loaded(id: int) -> bool:
+	if id == 0: return camp_loaded
+	return int(next_chunk.get("node", -1)) == id or int(old_chunk.get("node", -1)) == id or int(chunk.get("node", -1)) == id
+
+func _ends_step(pw: Dictionary, along: float) -> Array:
+	var out := []
+	if not (bool(pw.get("taken", false)) or String(pw.from) == "camp"): return out
+	var a := int(pw.get("from_node", -1))
+	var b := int(pw.get("to", -1))
+	if a < 0 or b < 0: return out
+	if not pw.has("heading"):
+		pw.heading = 1
+		pw.last_along = along
+	if absf(along - float(pw.last_along)) >= TURN_M:
+		pw.heading = 1 if along > float(pw.last_along) else -1
+		pw.last_along = along
+	var ahead := b if int(pw.heading) > 0 else a
+	var behind := a if ahead == b else b
+	var to_behind := along if behind == a else float(pw.length) - along
+	if not _end_loaded(ahead):
+		_load_end(pw, ahead)
+		out.append({"event": "camp_returned" if ahead == 0 else "end_loaded"})
+	elif ahead != 0 and int(old_chunk.get("node", -1)) == ahead: # loaded behind, now ahead: it is the one to enter
+		var swap := next_chunk
+		next_chunk = old_chunk
+		old_chunk = swap
+	if to_behind >= FAR_M and _end_loaded(behind) and int(chunk.get("node", -1)) != behind:
+		_unload_end(pw, behind)
+		out.append({"event": "camp_unloaded" if behind == 0 else "end_unloaded"})
+	return out
+
+## Loads the end `id` of `pw` at its fixed place: the camp, or a closed field open toward the pathway.
+func _load_end(pw: Dictionary, id: int) -> void:
+	_log(["load_end", int(pw.index), id])
+	if id == 0:
+		_load_camp()
+		return
+	if int(old_chunk.get("node", -1)) == id:
+		var swap := next_chunk
+		next_chunk = old_chunk
+		old_chunk = swap
+		return
+	var f := node_field(id)
+	var at_start := id == int(pw.get("from_node", -1))
+	var entrance: Vector3 = pw.pts[0] if at_start else pw.pts[pw.pts.size() - 1]
+	var into: Vector2i = -(pw.dir as Vector2i) if at_start else (pw.dir as Vector2i)
+	if not old_chunk.is_empty(): _free_chunk(old_chunk)
+	old_chunk = next_chunk
+	next_chunk = _build_chunk(entrance, f.layout, into, true, float(f.base_y))
+	next_chunk.node = id
+	log_lines.append("chunk %d loaded ahead" % id)
+
+## Unloads the end `id` of `pw` (and the other ways out of that chunk).
+func _unload_end(pw: Dictionary, id: int) -> void:
+	_log(["unload_end", int(pw.index), id])
+	if id == 0:
+		_unload_camp()
+		return
+	for slot in ["old_chunk", "next_chunk"]:
+		var c: Dictionary = get(slot)
+		if int(c.get("node", -1)) == id:
+			_free_chunk(c)
+			set(slot, {})
+	for o in pathways.duplicate():
+		if o == pw: continue
+		if is_instance_valid(o.node): o.node.free()
+		pathways.erase(o)
+	log_lines.append("chunk %d unloaded behind" % id)
+
+## The camp and the town at their fixed places, round Pathway #0's centreline.
+func _load_camp() -> void:
+	if camp_loaded: return
+	_build_camp(edge_pts(0, int(tree.nodes[0].exits[0].to)))
+	_build_town()
+	camp_loaded = true
+	var fire: Node3D = get_node_or_null("CampFire")
+	if fire: fire.visible = true
+	log_lines.append("camp loaded")
+
+## Backtracking to the camp [Sir, 2026-11-29]: past the midpoint of main chunk 1's way back, the chunk
+## behind unloads and the camp side reloads at its fixed place: the camp, the town, Pathway #0 (the same
+## centreline the player stands on) and main chunk 1 at its end. Built at once, under the pathway's fog.
+func _return_to_camp(pw: Dictionary) -> void:
+	_log(["camp_return", int(pw.index)])
+	var keep_streaming := streaming
+	streaming = false
+	for o in pathways: if is_instance_valid(o.node): o.node.free()
+	pathways = []
+	for c in [chunk, next_chunk, old_chunk]: _free_chunk(c)
+	chunk = {}
+	next_chunk = {}
+	old_chunk = {}
+	_build_camp_side()
+	flush_jobs()
+	streaming = keep_streaming
+	log_lines.append("back at the camp side")
 
 ## An exit's pathway is entered: the field behind stops being the chunk (it stays
 ## loaded, unseen beyond the fog, until UNLOAD_M in); the next chunk is built at the
 ## pathway's end; any other exit is walled off (invisibly: it is still in view).
 func _take_exit(pw: Dictionary) -> void:
+	_log(["take_exit", int(pw.index)])
 	var _prof_t := Time.get_ticks_usec()
 	pw.taken = true
 	for o in pathways:
@@ -1638,7 +2052,14 @@ func _take_exit(pw: Dictionary) -> void:
 		_wall(o.node, b - n * (WALL_OFF + 0.4), b + n * (WALL_OFF + 0.4), o.solids, "exit_closed")
 	old_chunk = chunk
 	chunk = {}
-	next_chunk = _build_chunk(pw.pts.back(), pw.lay, pw.dir, true)
+	var to := int(pw.get("to", -1))
+	if to == 0: # the way back to the camp: the camp loads as the end ahead (_ends_step)
+		next_chunk = {}
+		log_lines.append("the way back to the camp taken")
+		mark("take_exit", _prof_t)
+		return
+	next_chunk = _build_chunk(pw.pts.back(), pw.lay, pw.dir, true, float(node_field(to).base_y) if to > 0 else NAN)
+	next_chunk.node = to
 	log_lines.append("exit taken toward %s" % str(pw.dir))
 	mark("take_exit", _prof_t)
 
@@ -1752,6 +2173,7 @@ static func _open_segments(lo: float, hi: float, offs: Array, gap: float) -> Arr
 ## Tests and the performance suite: straight into the first combat chunk, wrapped
 ## round, the camp and the pathways unloaded (as after a combat start).
 func skip_to_field() -> void:
+	_log(["skip_to_field"])
 	if chunk.is_empty():
 		chunk = next_chunk
 		next_chunk = {}
@@ -1809,7 +2231,8 @@ func visibility_at(p: Vector3, rules: RefCounted) -> float:
 		"camp": return CAMP_FOG_END
 		"pathway":
 			var a := float(reg.along)
-			if String(reg.pathway.from) == "camp":
+			if int(reg.pathway.get("to", -1)) == 0: a = float(reg.pathway.length) - a # the way back: the camp is at its far end
+			if String(reg.pathway.from) == "camp" or int(reg.pathway.get("to", -1)) == 0:
 				if a < CAMP_FOG_BLEND_M: return lerpf(CAMP_FOG_END, float(V.camp), smoothstep(0.0, CAMP_FOG_BLEND_M, a))
 				return lerpf(float(V.camp), float(V.pathway), clampf((a - CAMP_FOG_BLEND_M) / Map1Rules.RAMP_M, 0.0, 1.0))
 			return lerpf(float(V.peace), float(V.pathway), clampf(a / Map1Rules.RAMP_M, 0.0, 1.0))
@@ -1829,5 +2252,5 @@ func depth_into(c: Dictionary, p: Vector3) -> float:
 ## the rules may start a fight.
 func settled(p: Vector3) -> bool:
 	if chunk.is_empty() or not in_chunk(chunk, p): return false
-	return chunk.wrap or depth_into(chunk, p) >= Map1Rules.RAMP_M
+	return chunk.wrap or depth_into(chunk, p) >= 0.3 # inside (the rules count the 0.5 s) [plan §2]
 

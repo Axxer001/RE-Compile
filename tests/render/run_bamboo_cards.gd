@@ -60,6 +60,9 @@ func cards(c: Node3D) -> void:
 	c._map1_step(0.0, c.session.run.time)
 	c.rules.phase = "cooldown"
 	c.rules.cooldown_left = 999.0
+	if c.route != null and c.route.node(c.rules.node_id).has("cooldown_left"): # [plan-map1-branching-route] the tree holds each chunk's cooldown
+		c.route.node(c.rules.node_id).cleared = true
+		c.route.node(c.rules.node_id).cooldown_left = 999.0
 	c.rules.phase_t = 10.0
 	for yaw in [0.0, 90.0]:
 		await view(c, ch.centre + Vector3(0, 0, -12), yaw, 0.0, "cards-4-treeline-%d.png" % int(yaw))

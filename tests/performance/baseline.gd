@@ -8,7 +8,7 @@ extends "res://tests/performance/stress.gd"
 # sorted copy. Stage timers (main.costs, pcombat.prof) are reset when the warm-up
 # ends, so they cover the same window as the frame sample.
 # combat   = --enemies=20|50|100|200|250|300 live enemies (default 20), the player holding LMB (CIN's Scorch every 0.5 s), immune,
-#            one persistent zero-damage Ring of Fire (from stress.gd).
+#            and the Rank E effects on those Scorches (RC_NO_RANKE_FX=1 turns them off) [S-09].
 # overload = combat plus refilling the 64-projectile pool every tick: an artificial
 #            saturation test, never a stand-in for normal combat.
 var scenario := "traversal"
@@ -337,7 +337,9 @@ class ProfileWorld extends "res://scripts/main.gd":
 		return clear
 	func simulate(intent: Dictionary, delta: float) -> void:
 		var begin := Time.get_ticks_usec()
-		if player.health.dead: return
+		if player.health.dead:
+			_death_world_step(delta)
+			return
 		player.carry_factor = pcombat.combat.movement_factor()
 		player.stats = session.stats
 		intent = frozen_intent(intent)

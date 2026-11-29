@@ -8,9 +8,9 @@ extends VBoxContainer
 ##   push(cast_id, text, tone, now)  one trace event (tone: step|true|false|error)
 ##   tick(now)                       fades and drops old lines; call every frame
 
-const MONO = preload("res://assets/fonts/JetBrainsMono-Regular.ttf")
+const TRACE_FONT = preload("res://assets/fonts/EBGaramond-Variable.ttf")
 const MAX_LINES := 3
-const FONT_PX := 26            # canvas px at the 1920 x 1080 base size
+const FONT_PX := 19            # canvas px at the 1920 x 1080 base size
 const HOLD_S := 2.5            # fully visible for this long after the last update
 const FADE_S := 0.6            # then fades out over this
 const TONES := {
@@ -69,17 +69,21 @@ func _sync(now: float) -> void:
 		var lb := Label.new()
 		lb.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		lb.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		lb.add_theme_font_override("font", MONO)
+		lb.add_theme_font_override("font", TRACE_FONT)
 		lb.add_theme_font_size_override("font_size", FONT_PX)
 		lb.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
-		lb.add_theme_constant_override("outline_size", 6)
-		var back := StyleBoxFlat.new() # a soft dark band, so the line reads over bright fog
-		back.bg_color = Color(0.02, 0.02, 0.03, 0.55)
-		back.set_corner_radius_all(6)
-		back.content_margin_left = 16
-		back.content_margin_right = 16
-		back.content_margin_top = 2
-		back.content_margin_bottom = 2
+		lb.add_theme_constant_override("outline_size", 3)
+		var back := StyleBoxTexture.new()
+		back.texture = preload("res://scenes/ui/notice_card/chassis.png")
+		back.texture_margin_left = 24
+		back.texture_margin_right = 24
+		back.texture_margin_top = 19
+		back.texture_margin_bottom = 19
+		back.content_margin_left = 24
+		back.content_margin_right = 24
+		back.content_margin_top = 3
+		back.content_margin_bottom = 3
+		lb.texture_filter = Control.TEXTURE_FILTER_NEAREST
 		lb.add_theme_stylebox_override("normal", back)
 		lb.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 		add_child(lb)

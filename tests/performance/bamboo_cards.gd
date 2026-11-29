@@ -58,6 +58,9 @@ func run() -> void:
 	put(ch.centre + Vector3(ch.entry.x, 0, ch.entry.y) * (World.HALF - 4.0), 0.0)
 	c.rules.phase = "cooldown"
 	c.rules.cooldown_left = 999.0
+	if c.route != null and c.route.node(c.rules.node_id).has("cooldown_left"): # [plan-map1-branching-route] the tree holds each chunk's cooldown
+		c.route.node(c.rules.node_id).cleared = true
+		c.route.node(c.rules.node_id).cooldown_left = 999.0
 	c.rules.phase_t = 10.0
 	await view("closed field, at its treeline", ch.centre + Vector3(0, 0, -12), 0.0, out)
 	print("CARDS window %s" % get_viewport().get_visible_rect().size)

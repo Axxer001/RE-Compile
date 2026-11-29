@@ -42,6 +42,34 @@ static func line_up(c: Node3D, ids: Array, dist: float, tough := true, spacing :
 		e.health.reset()
 
 ## A new run with no passive (MAIN FUNCTION's +20% would move every number); the checks that need one equip it.
+## Turns the player to a heading whose shoulder ray is clear of scenery for 45 m (the arena has
+## lintels at shoulder height), so a beam check measures the beam, not the arena.
+static func face_open(c: Node3D) -> void:
+	for yaw_deg in [0.0, 90.0, 180.0, 270.0, 45.0, 135.0, 225.0, 315.0]:
+		c.player.yaw = deg_to_rad(yaw_deg)
+		c.player.pitch = 0.0
+		c.player.apply_look()
+		var o: Vector3 = c.espells.beam_origin()
+		if c.world_ray(o, o + c.pcombat.aim_dir() * 45.0).is_empty(): return
+
+## Enemies `ids` on the beam line (the shoulder ray), `dists` m out, inert and tough.
+static func on_beam(c: Node3D, ids: Array, dists: Array) -> void:
+	face_open(c)
+	# Aim as a player would: the crosshair through the chests (1 m up) of enemies ~10 m out; the
+	# beam runs from the shoulder seal to the crosshair point [playtest S-09], and they stand on it.
+	c.player.pitch = -atan2(c.player.camera.global_position.y - (c.player.global_position.y + 1.0), 10.0)
+	c.player.apply_look()
+	line_up(c, ids, 8.0)
+	c.park_enemies(ids) # off the crosshair while its point is taken
+	for id in ids: c.enemies[id].visible = true
+	var o: Vector3 = c.espells.beam_origin()
+	var cp: Vector3 = c.pcombat.crosshair_point(30.0).point
+	var d: Vector3 = (cp - o).normalized()
+	for i in ids.size():
+		var at: Vector3 = o + d * float(dists[i])
+		c.enemies[ids[i]].reset_to(Vector3(at.x, c.player.global_position.y, at.z), 0.0)
+		c.enemies[ids[i]].inert = true # reset_to wakes it: keep it a standing target
+
 static func fresh(c: Node3D) -> void:
 	c.session.restart()
 	c.player.pitch = 0.0
@@ -87,6 +115,24 @@ static func run(check: Callable, c: Node3D) -> void:
 		es.drive(pc.loadout.spell_1, "spell_1", btn(true), now.call(), DT)
 		s.step(DT)
 	check.call(pc.basic_casts - b0 == 4, "CIN: held LMB fires a Scorch every 0.5 s (%d in 2 s)" % (pc.basic_casts - b0))
+	# Retro VFX Phase 1 [2026-11-29]: a Scorch draws all five layers through RetroFx, on the real shot.
+	var rfx: Node3D = c.retro
+	c.projectiles.reset() # the held Scorches still in flight would burst first
+	es.fx.present(now.call()) # and fizzle out of the presenter
+	rfx.reset()
+	rfx.counts.clear()
+	var rshot: Dictionary = es.scorch(now.call())
+	var rec_hits := []
+	for i in 90:
+		s.step(DT)
+		es.fx.present(now.call())
+		for d in c.projectiles.detonations.slice(-4): if int(d.shot) == int(rshot.id): rec_hits = d.hits
+		if int(rfx.counts.get("impact", 0)) > 0: break
+	var rc: Dictionary = rfx.counts.duplicate()
+	check.call(String(rshot.get("retro", "")) == "basic" and int(rc.get("muzzle", 0)) == 1 and int(rc.get("travel", 0)) == 1 and int(rc.get("impact", 0)) == 1 and int(rc.get("aftermath", 0)) == 1 and int(rc.get("hitstop", 0)) == 1 and int(rc.get("hit_flash", 0)) == rec_hits.size() and rec_hits.size() >= 1,
+		"retro Scorch: muzzle, travel, impact (hitstop, hit-flash on each enemy hit), aftermath, once each %s, hits %d" % [str(rc), rec_hits.size()])
+	rfx.reset()
+	check.call(is_equal_approx(Engine.time_scale, 1.0) and rfx._shots.is_empty(), "the retro reset ends the hitstop and frees the travel layers")
 	var shot: Dictionary = es.scorch(now.call())
 	check.call(is_equal_approx(float(shot.damage), 1000.0 * 0.20) and is_equal_approx(float(shot.aoe), 1.5) and is_equal_approx(float(shot.pow) * 0.02, 1000.0 * 0.03), "a Scorch: 20%% Pow, a 1.5 m blast, Burn 3%% Pow per second %s" % str([shot.get("damage"), shot.get("aoe"), float(shot.get("pow", 0)) * 0.02, s.stats.value("magic_pow", now.call())]))
 	pc.mp = 100.0
@@ -141,7 +187,7 @@ static func run(check: Callable, c: Node3D) -> void:
 	# ---- INT: Initialized Blast -------------------------------------------------------------
 	fresh(c)
 	await tree.physics_frame
-	line_up(c, ["sprite_1", "sprite_2"], 8.0)
+	on_beam(c, ["sprite_1", "sprite_2"], [8.0, 12.0]) # two in line: one discharge, both hit [manifest check 1]
 	pc.mp = 100.0
 	var intp: Resource = pg.call("int_initialized_blast")
 	pc.active = 2
@@ -164,11 +210,11 @@ static func run(check: Callable, c: Node3D) -> void:
 	var yaw0: float = c.player.yaw
 	es.drive(intp, "spell_3", btn(true), now.call(), DT) # beam 1
 	var bm: Dictionary = es.int_state.beam
-	var want_o: Vector3 = c.player.camera.global_position + Vector3(0, -ESpells.BEAM_DROP, 0)
-	check.call((bm.origin as Vector3).distance_to(want_o) < 0.01 and (bm.dir as Vector3).dot(pc.aim_dir()) > 0.9999, "the beam leaves the player along the aim line [playtest] (origin off by %.3f m)" % (bm.origin as Vector3).distance_to(want_o))
+	var want_o: Vector3 = c.player.camera.global_transform * ESpells.BEAM_SHOULDER
+	check.call((bm.origin as Vector3).distance_to(want_o) < 0.01 and (bm.dir as Vector3).dot((pc.crosshair_point(30.0).point - (bm.origin as Vector3)).normalized()) > 0.9999, "the beam leaves beside the right shoulder and runs to the crosshair point [manifest; playtest S-09] (origin off by %.3f m)" % (bm.origin as Vector3).distance_to(want_o))
 	c.player.queue_look(Vector2(40.0, 0.0)) # a mouse swing mid-beam
 	s.step(DT)
-	check.call(es.beam_active() and is_equal_approx(c.player.yaw, yaw0) and is_equal_approx(s.stats.value("mov_spd", now.call()), s.stats.base_value("mov_spd") * 0.3), "while the beam is active the camera is locked and the player moves 70%% slower (yaw %.3f -> %.3f)" % [yaw0, c.player.yaw])
+	check.call(es.beam_active() and is_equal_approx(c.player.yaw, yaw0) and is_equal_approx(s.stats.value("mov_spd", now.call()), s.stats.base_value("mov_spd")), "while the beam is active the camera is locked; the player moves at full speed (no slow on INT [Sir, 2026-11-29]) (yaw %.3f -> %.3f)" % [yaw0, c.player.yaw])
 	var b1_start: float = float(es.int_state.beam.start)
 	var overlap := false
 	var second_at := -1.0
@@ -216,7 +262,7 @@ static func run(check: Callable, c: Node3D) -> void:
 	await tree.physics_frame
 	var dbp: Resource = pg.call("double_initialized_strike")
 	pc.equip("spell_4", dbp)
-	line_up(c, ["sprite_1"], 12.0)
+	on_beam(c, ["sprite_1"], [12.0])
 	pc.mp = 100.0
 	var spent: Array = []
 	click(c, dbp, "spell_4")
@@ -233,7 +279,7 @@ static func run(check: Callable, c: Node3D) -> void:
 	click(c, dbp, "spell_4")
 	check.call(ready_wait and es.dbl.phase == "strike", "after the preparation it waits (RMB does nothing); LMB fires the Strike")
 	var sd: Vector3 = es.dbl.origin
-	check.call(sd.distance_to(c.player.camera.global_position + Vector3(0, -ESpells.BEAM_DROP, 0)) < 0.01 and (es.dbl.dir as Vector3).dot(pc.aim_dir()) > 0.9999, "the Strike leaves the player along the aim line")
+	check.call(sd.distance_to(c.player.camera.global_transform * ESpells.BEAM_SHOULDER) < 0.01 and (es.dbl.dir as Vector3).dot((pc.crosshair_point(40.0).point - sd).normalized()) > 0.9999, "the Strike leaves beside the right shoulder and runs to the crosshair point")
 	var p0: Vector3 = c.player.global_position
 	var mv := {KEY_W: true}
 	var keys_was: Callable = s.input.key_source
@@ -262,6 +308,126 @@ static func run(check: Callable, c: Node3D) -> void:
 	click(c, dbp, "spell_4")
 	steps(c, 3.1)
 	check.call(es.dbl.is_empty() and pc.remaining("spell_4", now.call()) > 14.0 and absf(pc.mp - 40.0) < 2.0, "too little MP for level 1: Phase 1 runs out and the full cooldown starts")
+
+	# ---- beams travel with the player [Sir's playtest, 2026-11-28] and stop at scenery [manifest 2-3] ----
+	fresh(c)
+	await tree.physics_frame
+	on_beam(c, ["sprite_1"], [9.0])
+	var side: Vector3 = pc.aim_dir().cross(Vector3.UP).normalized() # the player's right
+	var moved_to: Vector3 = es.beam_origin() + side * 3.0 + pc.aim_dir() * 9.0
+	var s3: CharacterBody3D = c.enemies.sprite_2
+	s3.reset_to(Vector3(moved_to.x, c.player.global_position.y, moved_to.z), 0.0) # only the moved line crosses it
+	s3.visible = true
+	s3.get_node("Shape").disabled = false
+	s3.inert = true
+	var hp0: Dictionary = c.get_meta("e_hp0", {})
+	if not hp0.has("sprite_2"): hp0["sprite_2"] = s3.health.max_hp
+	c.set_meta("e_hp0", hp0)
+	s3.health.max_hp = 1.0e9
+	s3.health.reset()
+	var t_now: float = now.call()
+	es.int_state = {"phase": "blast", "slot": "spell_3", "page": pc.loadout.spell_3, "start": t_now, "beams": 1, "left": 1, "ready_at": t_now, "blast_start": t_now, "beam": {}}
+	es._fire_beam(t_now)
+	var o_fire: Vector3 = es.int_state.beam.origin
+	steps(c, 0.4) # still in the wind-up: nothing hit yet
+	c.player.global_position += side * 3.0
+	steps(c, 0.3) # into the sustain, from the new spot
+	var o_now: Vector3 = es.int_state.beam.origin
+	var hit3: bool = s3.health.hp < s3.health.max_hp
+	var spared1: bool = c.enemies.sprite_1.health.hp == c.enemies.sprite_1.health.max_hp
+	check.call(absf(o_now.distance_to(o_fire) - 3.0) < 0.1 and hit3 and spared1, "moved 3 m sideways mid-beam: its origin moves with the player (%.2f m) and it hits the enemy only the new line crosses (%s), not the old line's (%s)" % [o_now.distance_to(o_fire), str(hit3), str(not spared1)])
+	es.on_cast(&"cout_revelation", now.call())
+	c.player.global_position -= side * 3.0
+	steps(c, 0.05)
+	# Scenery between two enemies in line: the beam stops at it, and so does the damage.
+	on_beam(c, ["sprite_1", "sprite_2"], [6.0, 14.0])
+	var wall := StaticBody3D.new()
+	var wshape := CollisionShape3D.new()
+	var wbox := BoxShape3D.new()
+	wbox.size = Vector3(4.0, 4.0, 0.5)
+	wshape.shape = wbox
+	wall.add_child(wshape)
+	c.add_child(wall)
+	var mid: Vector3 = es.beam_origin() + pc.aim_dir() * 10.0
+	wall.global_transform = Transform3D(Basis.looking_at(pc.aim_dir(), Vector3.UP), mid)
+	await tree.physics_frame
+	var hpa: float = c.enemies.sprite_1.health.hp
+	var hpb: float = c.enemies.sprite_2.health.hp
+	es.fx.seal_form("int_initialized_blast")
+	t_now = now.call()
+	pc.ready_at.erase("spell_3")
+	es.int_state = {"phase": "blast", "slot": "spell_3", "page": pc.loadout.spell_3, "start": t_now, "beams": 1, "left": 1, "ready_at": t_now, "blast_start": t_now, "beam": {}}
+	es._fire_beam(t_now)
+	steps(c, 1.0)
+	var blen: float = float(es.int_state.beam.get("length", -1.0)) if not es.int_state.is_empty() else -1.0
+	c.publish(DT)
+	var seal_d: float = es.fx.seal_stop("int_initialized_blast")
+	check.call(not es.fx.live() or absf(seal_d - blen) < 0.01, "the seal's drawn beam ends where the damage query does (%.2f vs %.2f m) [manifest check 3]" % [seal_d, blen])
+	check.call(c.enemies.sprite_1.health.hp < hpa and c.enemies.sprite_2.health.hp == hpb and blen > 9.0 and blen < 10.5, "scenery between them: the first is hit, the one behind the wall is not, and the beam ends at the wall (%.1f m)" % blen)
+	wall.queue_free()
+	es.on_cast(&"cout_revelation", now.call())
+
+	# ---- the beams land on the crosshair point [playtest S-09, 2026-11-28] --------------------------
+	fresh(c)
+	await tree.physics_frame
+	face_open(c)
+	c.player.pitch = -atan2(c.player.camera.global_position.y - (c.player.global_position.y + 1.0), 14.0)
+	c.player.apply_look()
+	c.park_enemies(["sprite_1"])
+	var eye_c: Vector3 = c.player.camera.global_position
+	var fwd_c: Vector3 = pc.aim_dir()
+	var aim_at: Vector3 = eye_c + fwd_c * 14.0 # the chest the crosshair is on
+	var foe1: CharacterBody3D = c.enemies.sprite_1
+	foe1.reset_to(Vector3(aim_at.x, c.player.global_position.y, aim_at.z), 0.0)
+	foe1.inert = true
+	foe1.visible = true
+	foe1.get_node("Shape").disabled = false
+	var keep1: Dictionary = c.get_meta("e_hp0", {})
+	if not keep1.has("sprite_1"): keep1["sprite_1"] = foe1.health.max_hp
+	c.set_meta("e_hp0", keep1)
+	foe1.health.max_hp = 1.0e9
+	foe1.health.reset()
+	# A pillar 6 m out on the shoulder's straight-ahead line: a parallel beam would stop on it; the
+	# beam to the crosshair point angles in and passes it.
+	var o_c: Vector3 = es.beam_origin()
+	var pillar := StaticBody3D.new()
+	var pshape := CollisionShape3D.new()
+	var pbox := BoxShape3D.new()
+	pbox.size = Vector3(0.25, 4.0, 0.25)
+	pshape.shape = pbox
+	pillar.add_child(pshape)
+	c.add_child(pillar)
+	pillar.global_position = o_c + fwd_c * 6.0
+	await tree.physics_frame
+	var hp_p: float = foe1.health.hp
+	var cp0: Vector3 = pc.crosshair_point(30.0).point
+	var t_c: float = now.call()
+	es.int_state = {"phase": "blast", "slot": "spell_3", "page": pc.loadout.spell_3, "start": t_c, "beams": 1, "left": 1, "ready_at": t_c, "blast_start": t_c, "beam": {}}
+	es._fire_beam(t_c)
+	var bc: Dictionary = es.int_state.beam
+	var on_line: float = ((cp0 - (bc.origin as Vector3)) - (bc.dir as Vector3) * (cp0 - (bc.origin as Vector3)).dot(bc.dir)).length()
+	steps(c, 0.8)
+	check.call(on_line < 0.05 and float(bc.length) > (bc.origin as Vector3).distance_to(cp0) - 0.5 and foe1.health.hp < hp_p, "the beam runs from the shoulder seal through the crosshair point (%.3f m off it), past the near pillar, and hits the enemy under the crosshair" % on_line)
+	pillar.queue_free()
+	es.on_cast(&"cout_revelation", now.call())
+	# INT keeps its beams: no timer once they are set; another spell clears them.
+	pc.ready_at.erase("spell_3")
+	pc.mp = 100.0
+	pc.active = 2
+	pc._sync_page()
+	var intp2: Resource = pg.call("int_initialized_blast")
+	click(c, intp2, "spell_3")
+	for i in 2: click(c, intp2, "spell_3")
+	steps(c, 3.05 + 1.05) # the 3 s, then the 1 s preparation
+	var at_set: float = now.call()
+	steps(c, 20.0)
+	var still: bool = not es.int_state.is_empty() and es.int_state.phase == "blast" and int(es.int_state.left) == 2
+	check.call(still and is_equal_approx(float(es.ui_state(now.call()).int.t_left), 0.0), "INT's beams are still there %.0f s after they were set (no timer)" % (now.call() - at_set))
+	pc.mp = 100.0
+	click(c, pg.call("cout_revelation"), "spell_2")
+	check.call(es.int_state.is_empty() and pc.remaining("spell_3", now.call()) > 9.0, "casting another spell (COUT) clears them and starts INT's cooldown")
+	pc.active = 0
+	pc._sync_page()
 
 	# ---- MAIN FUNCTION: extra HP is used first ----------------------------------------------
 	fresh(c)
@@ -294,7 +460,7 @@ static func run(check: Callable, c: Node3D) -> void:
 	pc.equip("passive", pg.call("variable_medical_reserve"))
 	h.hp = 100.0
 	pc.mp = 0.0
-	for i in 12: es.on_kill(now.call())
+	for i in 12: es.on_kill(now.call(), c.player.global_position + Vector3(0, 0, -5)) # where the hostile fell
 	check.call(is_equal_approx(es.reserve_pct, 0.5), "each kill stores 5%%, up to 50%% (12 kills: %.0f%%)" % (es.reserve_pct * 100.0))
 	steps(c, 4.9)
 	var early: bool = absf(h.hp - 100.0) < 0.01
@@ -387,8 +553,26 @@ static func run(check: Callable, c: Node3D) -> void:
 	check.call(is_equal_approx(es.curse("sprite_1", now.call()), 0.30) and is_equal_approx(es.enemy_dealt_mult("sprite_1", now.call()), 0.70) and is_equal_approx(es.enemy_cd_mult("sprite_1", now.call()), 1.30) and absf(pc.mp - 40.0) < 0.01,
 		"a Blighted Sprite in the field: -30% damage and speed, +30% skill cooldowns; 60 MP")
 	var cursed_once: int = es.log.filter(func(l): return l.id == "string_curse_of_ra" and l.event == "cursed").size()
+	# The field is centred on the player and moves with them [playtest S-09]: 5 m on, it catches an
+	# enemy at the new spot (outside the 6 m round the cast point).
+	var start_p: Vector3 = c.player.global_position
+	var go: Vector3 = pc.aim_dir().cross(Vector3.UP).normalized()
+	var far: CharacterBody3D = c.enemies.sprite_2
+	var far_at: Vector3 = start_p + go * 10.0
+	far.reset_to(Vector3(far_at.x, start_p.y, far_at.z), 0.0)
+	far.inert = true
+	far.visible = true
+	far.get_node("Shape").disabled = false
+	c.player.global_position = start_p + go * 5.0
+	steps(c, 0.2)
+	var moved_f: float = (es.fields[0].pos as Vector3).distance_to(start_p) if not es.fields.is_empty() else -1.0
+	check.call(absf(moved_f - 5.0) < 0.3 and is_equal_approx(es.curse("sprite_2", now.call()), 0.30), "the field moves 5 m with the player (%.1f m) and curses an enemy at the new spot (10 m from the cast point)" % moved_f)
+	c.player.global_position = start_p
+	far.inert = true
 	steps(c, 1.0)
-	check.call(cursed_once == 1 and es.log.filter(func(l): return l.id == "string_curse_of_ra" and l.event == "cursed").size() == 1, "each enemy is cursed once per cast")
+	var per_foe := {}
+	for l in es.log.filter(func(l): return l.id == "string_curse_of_ra" and l.event == "cursed"): per_foe[l.target] = int(per_foe.get(l.target, 0)) + 1
+	check.call(cursed_once == 1 and per_foe.values().all(func(n): return n == 1), "each enemy is cursed once per cast (%s)" % str(per_foe))
 
 	# ---- CONST: Life Drain ignores buffs and debuffs ---------------------------------------------
 	fresh(c)
@@ -421,6 +605,12 @@ static func run(check: Callable, c: Node3D) -> void:
 	steps(c, 1.0)
 	mouse.erase(MOUSE_BUTTON_RIGHT)
 	check.call(absf(h.hp - 120.0) < 0.5 and absf(pc.mp - 2.0) < 0.2 and es.drain_mode == "consume", "Consume: 2%% of max HP and MP per second (HP %.1f, MP %.1f)" % [h.hp, pc.mp])
+
+	# Every page's finalized effect was triggered by its own gameplay event [S-09].
+	var pages: Array = ["main_function", "cout_revelation", "scorch_and_burn", "variable_medical_reserve", "int_initialized_blast",
+		"double_initialized_strike", "bool_barrier", "char_rune_amplification", "string_curse_of_ra", "const_life_drain"]
+	var missing: Array = pages.filter(func(pid): return int(es.fx.shown.get(pid, 0)) == 0)
+	check.call(missing.is_empty(), "each of the ten Rank E effects plays on its spell's event (missing: %s)" % str(missing))
 
 	# Leave the arena as found.
 	for id in c.get_meta("e_hp0", {}):

@@ -78,7 +78,9 @@ func setup(main: Node3D) -> void:
 	p.health.damaged.connect(func(_pk, applied: float) -> void:
 		if applied > 0.0 and rig != null: rig.damage(applied >= 100.0))
 	p.health.died.connect(func(_pk) -> void:
-		if rig != null: rig.equip(false)) # dead: book and wand stowed
+		# dead: the death sequence drops the book and wand to the ground [plan-death-animations §2];
+		# without one (a test world), they are stowed as before
+		if rig != null and not ("death_fall" in world and world.death_fall != null): rig.equip(false))
 	var st = world.session.settings if world.session != null else null
 	if st != null: st.changed.connect(_apply_hand)
 	_default_loadout()
@@ -368,10 +370,10 @@ func _pose(now: float, special := false, attack := false) -> void:
 func _notify(result: String, slot: String) -> void:
 	if not world.has_method("show_notice"): return
 	match result:
-		"mp": world.show_notice("Not enough MP", 1.0)
-		"cooldown": world.show_notice("%s is on cooldown" % loadout[slot].title, 1.0)
-		"no_target": world.show_notice("No enemy in sight to lock on to", 1.2)
-		"broken": world.show_notice("The Barrier is still mending", 1.0)
+		"mp": world.show_notice("Not enough MP", 1.0, true)
+		"cooldown": world.show_notice("%s is on cooldown" % loadout[slot].title, 1.0, true)
+		"no_target": world.show_notice("No enemy in sight to lock on to", 1.2, true)
+		"broken": world.show_notice("The Barrier is still mending", 1.0, true)
 
 # Special cooldown left as a fraction (0 = ready), for the crosshair ring.
 func special_fraction(now: float) -> float:

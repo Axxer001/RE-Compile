@@ -1,0 +1,304 @@
+[gd_scene load_steps=20 format=3]
+
+[ext_resource type="Texture2D" path="res://scenes/ui/notice_card/chassis.png" id="1"]
+
+[ext_resource type="Font" path="res://assets/fonts/EBGaramond-Variable.ttf" id="3"]
+[ext_resource type="Texture2D" path="res://scenes/ui/notice_card/seal.png" id="4"]
+
+[sub_resource type="StyleBoxTexture" id="Frame"]
+texture = ExtResource("1")
+texture_margin_left = 24.0
+texture_margin_right = 24.0
+texture_margin_top = 19.0
+texture_margin_bottom = 19.0
+content_margin_left = 16.0
+content_margin_right = 18.0
+content_margin_top = 12.0
+content_margin_bottom = 12.0
+
+[sub_resource type="Animation" id="anim_notice"]
+resource_name = "notice"
+length = 0.16
+tracks/0/type = "value"
+tracks/0/path = NodePath(".:modulate:a")
+tracks/0/interp = 1
+tracks/0/keys = {"times": PackedFloat32Array(0, 0.12), "transitions": PackedFloat32Array(1, 1), "update": 0, "values": [0, 1]}
+tracks/1/type = "value"
+tracks/1/path = NodePath("Row/Accent:scale")
+tracks/1/interp = 1
+tracks/1/keys = {"times": PackedFloat32Array(0, 0.16), "transitions": PackedFloat32Array(1, 1), "update": 0, "values": [Vector2(0.85, 0.85), Vector2(1, 1)]}
+tracks/2/type = "value"
+tracks/2/path = NodePath("Row/Accent:rotation")
+tracks/2/interp = 1
+tracks/2/keys = {"times": PackedFloat32Array(0, 0.16), "transitions": PackedFloat32Array(1, 1), "update": 0, "values": [-0.1396263, 0.0]}
+
+[sub_resource type="Animation" id="anim_level_up"]
+resource_name = "level_up"
+length = 0.39
+tracks/0/type = "value"
+tracks/0/path = NodePath(".:modulate:a")
+tracks/0/interp = 1
+tracks/0/keys = {"times": PackedFloat32Array(0, 0.12), "transitions": PackedFloat32Array(1, 1), "update": 0, "values": [0, 1]}
+tracks/1/type = "value"
+tracks/1/path = NodePath("Row/Accent:scale")
+tracks/1/interp = 1
+tracks/1/keys = {"times": PackedFloat32Array(0, 0.15, 0.29, 0.39), "transitions": PackedFloat32Array(1, 1, 1, 1), "update": 0, "values": [Vector2(0.66, 0.66), Vector2(1.24, 1.24), Vector2(0.96, 0.96), Vector2(1, 1)]}
+tracks/2/type = "value"
+tracks/2/path = NodePath("Row/Accent:rotation")
+tracks/2/interp = 1
+tracks/2/keys = {"times": PackedFloat32Array(0, 0.15, 0.29, 0.39), "transitions": PackedFloat32Array(1, 1, 1, 1), "update": 0, "values": [0.0, 0.0, 0.0, 0.0]}
+
+[sub_resource type="Animation" id="anim_rank_up"]
+resource_name = "rank_up"
+length = 0.64
+tracks/0/type = "value"
+tracks/0/path = NodePath(".:modulate:a")
+tracks/0/interp = 1
+tracks/0/keys = {"times": PackedFloat32Array(0, 0.12), "transitions": PackedFloat32Array(1, 1), "update": 0, "values": [0, 1]}
+tracks/1/type = "value"
+tracks/1/path = NodePath("Row/Accent:scale")
+tracks/1/interp = 1
+tracks/1/keys = {"times": PackedFloat32Array(0, 0.22, 0.36, 0.5, 0.64), "transitions": PackedFloat32Array(1, 1, 1, 1, 1), "update": 0, "values": [Vector2(0.62, 0.62), Vector2(1.3, 1.3), Vector2(1, 1), Vector2(1.12, 1.12), Vector2(1, 1)]}
+tracks/2/type = "value"
+tracks/2/path = NodePath("Row/Accent:rotation")
+tracks/2/interp = 1
+tracks/2/keys = {"times": PackedFloat32Array(0, 0.22, 0.36, 0.5, 0.64), "transitions": PackedFloat32Array(1, 1, 1, 1, 1), "update": 0, "values": [-0.7853982, 0.1396263, -0.0523599, 0.0, 0.0]}
+
+[sub_resource type="Animation" id="anim_spell_ready"]
+resource_name = "spell_ready"
+length = 0.21
+tracks/0/type = "value"
+tracks/0/path = NodePath(".:modulate:a")
+tracks/0/interp = 1
+tracks/0/keys = {"times": PackedFloat32Array(0, 0.12), "transitions": PackedFloat32Array(1, 1), "update": 0, "values": [0, 1]}
+tracks/1/type = "value"
+tracks/1/path = NodePath("Row/Accent:scale")
+tracks/1/interp = 1
+tracks/1/keys = {"times": PackedFloat32Array(0, 0.12, 0.21), "transitions": PackedFloat32Array(1, 1, 1), "update": 0, "values": [Vector2(0.8, 0.8), Vector2(1.05, 1.05), Vector2(1, 1)]}
+tracks/2/type = "value"
+tracks/2/path = NodePath("Row/Accent:rotation")
+tracks/2/interp = 1
+tracks/2/keys = {"times": PackedFloat32Array(0, 0.12, 0.21), "transitions": PackedFloat32Array(1, 1, 1), "update": 0, "values": [-0.4886922, 0.0523599, 0.0]}
+
+[sub_resource type="Animation" id="anim_rejected"]
+resource_name = "rejected"
+length = 0.28
+tracks/0/type = "value"
+tracks/0/path = NodePath(".:modulate:a")
+tracks/0/interp = 1
+tracks/0/keys = {"times": PackedFloat32Array(0, 0.12), "transitions": PackedFloat32Array(1, 1), "update": 0, "values": [0, 1]}
+tracks/1/type = "value"
+tracks/1/path = NodePath("Row/Accent:scale")
+tracks/1/interp = 1
+tracks/1/keys = {"times": PackedFloat32Array(0, 0.06, 0.13, 0.2, 0.28), "transitions": PackedFloat32Array(1, 1, 1, 1, 1), "update": 0, "values": [Vector2(1, 1), Vector2(1, 1), Vector2(1, 1), Vector2(1, 1), Vector2(1, 1)]}
+tracks/2/type = "value"
+tracks/2/path = NodePath("Row/Accent:rotation")
+tracks/2/interp = 1
+tracks/2/keys = {"times": PackedFloat32Array(0, 0.06, 0.13, 0.2, 0.28), "transitions": PackedFloat32Array(1, 1, 1, 1, 1), "update": 0, "values": [0.0, -0.2617994, 0.1919862, -0.1047198, 0.0]}
+
+[sub_resource type="Animation" id="anim_buff_gain"]
+resource_name = "buff_gain"
+length = 0.32
+tracks/0/type = "value"
+tracks/0/path = NodePath(".:modulate:a")
+tracks/0/interp = 1
+tracks/0/keys = {"times": PackedFloat32Array(0, 0.12), "transitions": PackedFloat32Array(1, 1), "update": 0, "values": [0, 1]}
+tracks/1/type = "value"
+tracks/1/path = NodePath("Row/Accent:scale")
+tracks/1/interp = 1
+tracks/1/keys = {"times": PackedFloat32Array(0, 0.19, 0.32), "transitions": PackedFloat32Array(1, 1, 1), "update": 0, "values": [Vector2(0.65, 0.65), Vector2(1.17, 1.17), Vector2(1, 1)]}
+tracks/2/type = "value"
+tracks/2/path = NodePath("Row/Accent:rotation")
+tracks/2/interp = 1
+tracks/2/keys = {"times": PackedFloat32Array(0, 0.19, 0.32), "transitions": PackedFloat32Array(1, 1, 1), "update": 0, "values": [0.0, 0.0, 0.0]}
+
+[sub_resource type="Animation" id="anim_debuff_hit"]
+resource_name = "debuff_hit"
+length = 0.28
+tracks/0/type = "value"
+tracks/0/path = NodePath(".:modulate:a")
+tracks/0/interp = 1
+tracks/0/keys = {"times": PackedFloat32Array(0, 0.12), "transitions": PackedFloat32Array(1, 1), "update": 0, "values": [0, 1]}
+tracks/1/type = "value"
+tracks/1/path = NodePath("Row/Accent:scale")
+tracks/1/interp = 1
+tracks/1/keys = {"times": PackedFloat32Array(0, 0.09, 0.18, 0.28), "transitions": PackedFloat32Array(1, 1, 1, 1), "update": 0, "values": [Vector2(1.2, 1.2), Vector2(0.86, 0.86), Vector2(1.05, 1.05), Vector2(1, 1)]}
+tracks/2/type = "value"
+tracks/2/path = NodePath("Row/Accent:rotation")
+tracks/2/interp = 1
+tracks/2/keys = {"times": PackedFloat32Array(0, 0.09, 0.18, 0.28), "transitions": PackedFloat32Array(1, 1, 1, 1), "update": 0, "values": [0.3141593, -0.1745329, 0.0698132, 0.0]}
+
+[sub_resource type="Animation" id="anim_page_drop"]
+resource_name = "page_drop"
+length = 0.2
+tracks/0/type = "value"
+tracks/0/path = NodePath(".:modulate:a")
+tracks/0/interp = 1
+tracks/0/keys = {"times": PackedFloat32Array(0, 0.12), "transitions": PackedFloat32Array(1, 1), "update": 0, "values": [0, 1]}
+tracks/1/type = "value"
+tracks/1/path = NodePath("Row/Accent:scale")
+tracks/1/interp = 1
+tracks/1/keys = {"times": PackedFloat32Array(0, 0.2), "transitions": PackedFloat32Array(1, 1), "update": 0, "values": [Vector2(0.76, 0.76), Vector2(1, 1)]}
+tracks/2/type = "value"
+tracks/2/path = NodePath("Row/Accent:rotation")
+tracks/2/interp = 1
+tracks/2/keys = {"times": PackedFloat32Array(0, 0.2), "transitions": PackedFloat32Array(1, 1), "update": 0, "values": [-0.3839724, 0.0]}
+
+[sub_resource type="Animation" id="anim_page_obtained"]
+resource_name = "page_obtained"
+length = 0.32
+tracks/0/type = "value"
+tracks/0/path = NodePath(".:modulate:a")
+tracks/0/interp = 1
+tracks/0/keys = {"times": PackedFloat32Array(0, 0.12), "transitions": PackedFloat32Array(1, 1), "update": 0, "values": [0, 1]}
+tracks/1/type = "value"
+tracks/1/path = NodePath("Row/Accent:scale")
+tracks/1/interp = 1
+tracks/1/keys = {"times": PackedFloat32Array(0, 0.18, 0.32), "transitions": PackedFloat32Array(1, 1, 1), "update": 0, "values": [Vector2(0.64, 0.64), Vector2(1.12, 1.12), Vector2(1, 1)]}
+tracks/2/type = "value"
+tracks/2/path = NodePath("Row/Accent:rotation")
+tracks/2/interp = 1
+tracks/2/keys = {"times": PackedFloat32Array(0, 0.18, 0.32), "transitions": PackedFloat32Array(1, 1, 1), "update": 0, "values": [-0.5934119, 0.0872665, 0.0]}
+
+[sub_resource type="Animation" id="anim_page_unlocked"]
+resource_name = "page_unlocked"
+length = 0.47
+tracks/0/type = "value"
+tracks/0/path = NodePath(".:modulate:a")
+tracks/0/interp = 1
+tracks/0/keys = {"times": PackedFloat32Array(0, 0.12), "transitions": PackedFloat32Array(1, 1), "update": 0, "values": [0, 1]}
+tracks/1/type = "value"
+tracks/1/path = NodePath("Row/Accent:scale")
+tracks/1/interp = 1
+tracks/1/keys = {"times": PackedFloat32Array(0, 0.2, 0.3, 0.47), "transitions": PackedFloat32Array(1, 1, 1, 1), "update": 0, "values": [Vector2(0.7, 0.7), Vector2(0.91, 0.91), Vector2(1.22, 1.22), Vector2(1, 1)]}
+tracks/2/type = "value"
+tracks/2/path = NodePath("Row/Accent:rotation")
+tracks/2/interp = 1
+tracks/2/keys = {"times": PackedFloat32Array(0, 0.2, 0.3, 0.47), "transitions": PackedFloat32Array(1, 1, 1, 1), "update": 0, "values": [-1.134464, -0.4537856, 0.0, 0.0]}
+
+[sub_resource type="Animation" id="anim_chant_success"]
+resource_name = "chant_success"
+length = 0.46
+tracks/0/type = "value"
+tracks/0/path = NodePath(".:modulate:a")
+tracks/0/interp = 1
+tracks/0/keys = {"times": PackedFloat32Array(0, 0.12), "transitions": PackedFloat32Array(1, 1), "update": 0, "values": [0, 1]}
+tracks/1/type = "value"
+tracks/1/path = NodePath("Row/Accent:scale")
+tracks/1/interp = 1
+tracks/1/keys = {"times": PackedFloat32Array(0, 0.19, 0.32, 0.46), "transitions": PackedFloat32Array(1, 1, 1, 1), "update": 0, "values": [Vector2(0.75, 0.75), Vector2(1.13, 1.13), Vector2(0.98, 0.98), Vector2(1, 1)]}
+tracks/2/type = "value"
+tracks/2/path = NodePath("Row/Accent:rotation")
+tracks/2/interp = 1
+tracks/2/keys = {"times": PackedFloat32Array(0, 0.19, 0.32, 0.46), "transitions": PackedFloat32Array(1, 1, 1, 1), "update": 0, "values": [-0.5235988, 0.1745329, -0.0523599, 0.0]}
+
+[sub_resource type="Animation" id="anim_stat_gain"]
+resource_name = "stat_gain"
+length = 0.25
+tracks/0/type = "value"
+tracks/0/path = NodePath(".:modulate:a")
+tracks/0/interp = 1
+tracks/0/keys = {"times": PackedFloat32Array(0, 0.12), "transitions": PackedFloat32Array(1, 1), "update": 0, "values": [0, 1]}
+tracks/1/type = "value"
+tracks/1/path = NodePath("Row/Accent:scale")
+tracks/1/interp = 1
+tracks/1/keys = {"times": PackedFloat32Array(0, 0.12, 0.25), "transitions": PackedFloat32Array(1, 1, 1), "update": 0, "values": [Vector2(0.75, 0.75), Vector2(1.18, 1.18), Vector2(1, 1)]}
+tracks/2/type = "value"
+tracks/2/path = NodePath("Row/Accent:rotation")
+tracks/2/interp = 1
+tracks/2/keys = {"times": PackedFloat32Array(0, 0.12, 0.25), "transitions": PackedFloat32Array(1, 1, 1), "update": 0, "values": [0.0, 0.0, 0.0]}
+
+[sub_resource type="Animation" id="anim_dismiss"]
+resource_name = "dismiss"
+length = 0.16
+tracks/0/type = "value"
+tracks/0/path = NodePath(".:modulate:a")
+tracks/0/interp = 1
+tracks/0/keys = {"times": PackedFloat32Array(0, 0.16), "transitions": PackedFloat32Array(1, 1), "update": 0, "values": [1, 0]}
+tracks/1/type = "value"
+tracks/1/path = NodePath("Row/Accent:scale")
+tracks/1/interp = 1
+tracks/1/keys = {"times": PackedFloat32Array(0, 0.16), "transitions": PackedFloat32Array(1, 1), "update": 0, "values": [Vector2(1, 1), Vector2(0.9, 0.9)]}
+tracks/2/type = "value"
+tracks/2/path = NodePath("Row/Accent:rotation")
+tracks/2/interp = 1
+tracks/2/keys = {"times": PackedFloat32Array(0, 0.16), "transitions": PackedFloat32Array(1, 1), "update": 0, "values": [0.0, 0.0]}
+
+[sub_resource type="Animation" id="anim_RESET"]
+resource_name = "RESET"
+length = 0.01
+tracks/0/type = "value"
+tracks/0/path = NodePath(".:modulate:a")
+tracks/0/interp = 1
+tracks/0/keys = {"times": PackedFloat32Array(0), "transitions": PackedFloat32Array(1), "update": 0, "values": [1]}
+tracks/1/type = "value"
+tracks/1/path = NodePath("Row/Accent:scale")
+tracks/1/interp = 1
+tracks/1/keys = {"times": PackedFloat32Array(0), "transitions": PackedFloat32Array(1), "update": 0, "values": [Vector2(1, 1)]}
+tracks/2/type = "value"
+tracks/2/path = NodePath("Row/Accent:rotation")
+tracks/2/interp = 1
+tracks/2/keys = {"times": PackedFloat32Array(0), "transitions": PackedFloat32Array(1), "update": 0, "values": [0.0]}
+
+[sub_resource type="AnimationLibrary" id="Motion"]
+_data = {&"notice": SubResource("anim_notice"), &"level_up": SubResource("anim_level_up"), &"rank_up": SubResource("anim_rank_up"), &"spell_ready": SubResource("anim_spell_ready"), &"rejected": SubResource("anim_rejected"), &"buff_gain": SubResource("anim_buff_gain"), &"debuff_hit": SubResource("anim_debuff_hit"), &"page_drop": SubResource("anim_page_drop"), &"page_obtained": SubResource("anim_page_obtained"), &"page_unlocked": SubResource("anim_page_unlocked"), &"chant_success": SubResource("anim_chant_success"), &"stat_gain": SubResource("anim_stat_gain"), &"dismiss": SubResource("anim_dismiss"), &"RESET": SubResource("anim_RESET")}
+
+[node name="NoticeCard" type="PanelContainer"]
+offset_right = 420.0
+mouse_filter = 2
+texture_filter = 1
+theme_override_styles/panel = SubResource("Frame")
+
+[node name="Row" type="HBoxContainer" parent="."]
+mouse_filter = 2
+theme_override_constants/separation = 12
+
+[node name="Accent" type="TextureRect" parent="Row"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(21, 27)
+size_flags_vertical = 4
+pivot_offset = Vector2(10.5, 13.5)
+texture = ExtResource("4")
+stretch_mode = 3
+mouse_filter = 2
+self_modulate = Color(0.12549, 0.87451, 0.93725, 1)
+
+[node name="Copy" type="VBoxContainer" parent="Row"]
+size_flags_horizontal = 3
+mouse_filter = 2
+theme_override_constants/separation = 0
+
+[node name="Title" type="Label" parent="Row/Copy"]
+unique_name_in_owner = true
+mouse_filter = 2
+theme_override_fonts/font = ExtResource("3")
+theme_override_font_sizes/font_size = 14
+theme_override_colors/font_color = Color(0.12549, 0.87451, 0.93725, 1)
+text = "GRIMOIRE"
+
+[node name="Message" type="Label" parent="Row/Copy"]
+unique_name_in_owner = true
+mouse_filter = 2
+theme_override_fonts/font = ExtResource("3")
+theme_override_font_sizes/font_size = 28
+theme_override_colors/font_color = Color(0.98, 0.92, 0.79, 1)
+autowrap_mode = 3
+text = "Page unlocked"
+
+[node name="Detail" type="Label" parent="Row/Copy"]
+unique_name_in_owner = true
+visible = false
+mouse_filter = 2
+theme_override_fonts/font = ExtResource("3")
+theme_override_font_sizes/font_size = 15
+theme_override_colors/font_color = Color(0.76, 0.82, 0.87, 1)
+autowrap_mode = 3
+
+[node name="Accessory" type="VBoxContainer" parent="Row/Copy"]
+unique_name_in_owner = true
+visible = false
+mouse_filter = 2
+
+[node name="Motion" type="AnimationPlayer" parent="."]
+libraries = {&"": SubResource("Motion")}
+autoplay = "notice"

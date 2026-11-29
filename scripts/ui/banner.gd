@@ -1,6 +1,6 @@
 extends CanvasLayer
 # Level-up and rank-up announcements [Sir R15, R15a]: a banner at top centre,
-# our own design (Control nodes, JetBrains Mono, a glowing divider, a chime).
+# our own design (Control nodes, EB Garamond, a glowing divider, a chime).
 #   LEVEL UP / "Lv 3 -> Lv 4" / "+1 stat point"
 #   ADVENTURER RANK UP (bigger, gold) / "E -> D" / the rewards
 # 0.3 s in (fade and slide down), hold 2.5 s (3.5 s for a rank), 0.4 s out.
@@ -37,7 +37,7 @@ var font: Font
 
 func _ready() -> void:
 	layer = 2 # over the HUD, under the panels
-	font = load("res://assets/fonts/JetBrainsMono-Regular.ttf")
+	font = load("res://assets/fonts/EBGaramond-Variable.ttf")
 	root = Control.new()
 	root.name = "Banner"
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -47,9 +47,9 @@ func _ready() -> void:
 	back.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = Color(0.03, 0.03, 0.05, 0.78)
-	sb.set_content_margin_all(14)
-	sb.content_margin_left = 48
-	sb.content_margin_right = 48
+	sb.set_content_margin_all(9)
+	sb.content_margin_left = 36
+	sb.content_margin_right = 36
 	back.add_theme_stylebox_override("panel", sb)
 	root.add_child(back)
 	box = VBoxContainer.new()
@@ -57,13 +57,13 @@ func _ready() -> void:
 	box.add_theme_constant_override("separation", 6)
 	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	back.add_child(box)
-	title = _label(30)
+	title = _label(22)
 	divider = ColorRect.new()
-	divider.custom_minimum_size = Vector2(360, 2)
+	divider.custom_minimum_size = Vector2(280, 2)
 	divider.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	box.add_child(divider)
-	line = _label(22)
-	rewards = _label(16)
+	line = _label(17)
+	rewards = _label(14)
 	root.visible = false
 
 func _label(px: int) -> Label:
@@ -136,22 +136,22 @@ func _place(a: float) -> void:
 func _fill(it: Dictionary) -> void:
 	if it.kind == "rank":
 		title.text = "ADVENTURER RANK UP"
-		title.add_theme_font_size_override("font_size", 38)
+		title.add_theme_font_size_override("font_size", 27)
 		title.add_theme_color_override("font_color", GOLD)
 		line.text = "%s  ->  %s" % [it.from, it.to]
 		line.add_theme_color_override("font_color", GOLD)
 		rewards.text = "   ".join(it.rewards)
 		divider.color = Color(GOLD, 0.9)
-		divider.custom_minimum_size.x = 480
+		divider.custom_minimum_size.x = 280
 	else:
 		title.text = "LEVEL UP"
-		title.add_theme_font_size_override("font_size", 30)
+		title.add_theme_font_size_override("font_size", 22)
 		title.add_theme_color_override("font_color", PALE)
 		line.text = "Lv %d  ->  Lv %d" % [it.from, it.to]
 		line.add_theme_color_override("font_color", Color(1, 1, 1))
 		rewards.text = "+%d stat point%s" % [it.points, "" if int(it.points) == 1 else "s"]
 		divider.color = Color(0.55, 0.8, 1.0, 0.9)
-		divider.custom_minimum_size.x = 360
+		divider.custom_minimum_size.x = 280
 
 func showing() -> bool:
 	return not current.is_empty()

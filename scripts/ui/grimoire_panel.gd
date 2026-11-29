@@ -1,6 +1,6 @@
 extends CanvasLayer
 # The Grimoire overlay on Tab (GDD §3.1-3.2, handoff §5; layout per Sir's
-# design references and notes, 2026-11-12; fonts EB Garamond and Archivo, OFL).
+# design references and notes, 2026-11-12; font EB Garamond, OFL).
 # Two views, switched with A / D (or the arrows beside the title):
 #   Grimoire: an open parchment book. The left page is always the loadout
 #     (I Attack, II Skills, III Spells, IV Passive slot circles). The right
@@ -281,13 +281,12 @@ func setup(main: Node3D) -> void:
 
 func _ready() -> void:
 	layer = 6
-	mono = load("res://assets/fonts/JetBrainsMono-Regular.ttf")
-	# Bundled OFL fonts (assets/fonts, ledgered): EB Garamond for the book,
-	# Archivo Black for the card's headings, Archivo for its body text.
-	serif = _weight(load("res://assets/fonts/EBGaramond-Variable.ttf"), 450)
-	serif_bold = _weight(load("res://assets/fonts/EBGaramond-Variable.ttf"), 700)
-	sans_bold = _weight(load("res://assets/fonts/Archivo-Variable.ttf"), 600) # the card's body text (OFL)
-	sans_black = load("res://assets/fonts/ArchivoBlack-Regular.ttf")
+	var face: Font = preload("res://assets/fonts/EBGaramond-Variable.ttf")
+	mono = face
+	serif = _weight(face, 450)
+	serif_bold = _weight(face, 700)
+	sans_bold = _weight(face, 600)
+	sans_black = _weight(face, 800)
 	blur = ColorRect.new() # the world behind, blurred [Sir]
 	blur.name = "Blur"
 	blur.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -326,7 +325,7 @@ func _ready() -> void:
 	panel.add_child(body)
 	visible = false
 
-# A weight of a variable font (EB Garamond, Archivo: the "wght" axis).
+# A weight of a variable font (EB Garamond: the "wght" axis).
 static func _weight(base: Font, wght: int) -> FontVariation:
 	var v := FontVariation.new()
 	v.base_font = base
@@ -1679,14 +1678,14 @@ func _cell(table: Control, text: String, w: float, font: Font) -> PanelContainer
 
 # The back during a Spell Chant [Sir]: nothing but the chant, in large type.
 func _card_chant(col: VBoxContainer) -> void:
-	_gap(col, 20)
+	_gap(col, 15)
 	_card_text(_card_row(col), "SPELL CHANT", 46, CARD_INK, sans_black)
 	_card_text(_card_row(col), "Speak the missing syntax to raise a stat.", 20, CARD_INK, sans_bold)
-	_gap(col, 12)
+	_gap(col, 7)
 	_pill(col, "CHANTING FOR: %s" % STAT_LABELS[chant_stat].to_upper(), 22)
-	_gap(col, 6)
+	_gap(col, 4)
 	_card_text(_card_row(col), "Tier %d  -  %s  -  %d blank%s" % [problem.tier, ChantEngine.TIER_NAMES[problem.tier], problem.blanks, "" if problem.blanks == 1 else "s"], 20, MAROON, sans_bold).name = "ChantInfo"
-	_gap(col, 10)
+	_gap(col, 5)
 	var cc := CenterContainer.new()
 	col.add_child(cc)
 	var box_size := chant_box_size()
@@ -1718,13 +1717,13 @@ func _card_chant(col: VBoxContainer) -> void:
 	cl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	cl.custom_minimum_size.x = inner.x - 14 # room for the scroll bar
 	scroll.add_child(cl)
-	_gap(col, 22)
+	_gap(col, 17)
 	_pill(col, "TAP THE SYNTAX INTO THE BLANKS", 22)
-	_gap(col, 14)
+	_gap(col, 9)
 	_chant_slots_row(col)
-	_gap(col, 14)
+	_gap(col, 9)
 	_chant_choices(col)
-	_gap(col, 20)
+	_gap(col, 15)
 	var act := HBoxContainer.new()
 	act.alignment = BoxContainer.ALIGNMENT_CENTER
 	act.add_theme_constant_override("separation", 16)
@@ -1738,9 +1737,9 @@ func _card_chant(col: VBoxContainer) -> void:
 	hb.add_theme_font_size_override("font_size", 24)
 	hb.disabled = not hint_ready()
 	hb.pressed.connect(use_hint)
-	_gap(col, 22)
+	_gap(col, 17)
 	_pill(col, "HINT", 22)
-	_gap(col, 8)
+	_gap(col, 4)
 	var ht := _card_text(_card_row(col), hint_text() if hint_shown else ("Ready: press Hint to see which page to study." if hint_ready() else "Unlocks after %d seconds on this chant." % int(HINT_S)), 21, MAROON if hint_shown else Color("444444"), sans_bold)
 	ht.name = "HintText" if hint_shown else "HintWait"
 	ht.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART

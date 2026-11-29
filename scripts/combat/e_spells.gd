@@ -19,10 +19,12 @@ const CIN := {"interval": 0.5, "hit": 0.20, "aoe": 1.5, "burn": 0.03, "burn_s": 
 	"tap": [0.60, 3.0, 0.05], "full": [1.80, 6.0, 0.15]} # [Pow, blast m, Burn Pow/s]
 const VARIABLE := {"step": 0.05, "cap": 0.50, "fill_s": 5.0}
 const PREP_S := 1.0 # INT's and DOUBLE's preparation before the first beam / the Strike [playtest, 2026-11-28]
-const BEAM_SLOW := 0.3 # while a beam is active: 70% slower, the camera locked [playtest, 2026-11-28]
-const BEAM_DROP := 0.3 # the beam leaves the player this far below the eye, parallel to the aim line
+const BEAM_SLOW := 0.3 # while DOUBLE's beams fire: 70% slower [playtest, 2026-11-28]; INT's beam does not slow [Sir, 2026-11-29]
+## The beams leave from beside the right shoulder: this camera-local point, parallel to the crosshair
+## ray, for both the damage query and the visual [Rank E effects manifest, 2026-11-28; replaces S-08's 0.3 m under the eye].
+const BEAM_SHOULDER := Vector3(0.76, 0.045, -0.98)
 const INT := {"mp": 60.0, "cd": 10.0, "init_s": 3.0, "max": 5, "total": 1.50, "windup": 0.5, "sustain": 1.0, "fade": 0.5,
-	"gap": 0.5, "length": 30.0, "width": 1.0, "timeout": 8.0}
+	"gap": 0.5, "length": 30.0, "width": 1.0}
 const DOUBLE := {"cd": 15.0, "init_s": 3.0, "base_mp": 50.0, "step_mp": 10.0, "mult": [1.0, 1.25, 1.5, 1.75, 2.0],
 	"damage": 2.50, "windup": 1.5, "sustain": 3.0, "fade": 1.5, "length": 40.0, "width": 2.5, "ticks": 6}
 const BOOL := {"mp_s": 5.0, "hp": 2.0, "radius": 3.0, "regen": 0.10}
@@ -79,11 +81,14 @@ var _drain_acc := 0.0
 var drained := 0.0             # tests: damage dealt by Drain
 var log: Array = []            # tests: {id, event, ...}
 var root: Node3D               # visuals parent (main's Spells node); null = headless
-var _gfx := {}                 # presentation: kind -> node (beam, strike, barrier, field_N, rune)
+const ESpellsFx = preload("res://scripts/combat/e_spells_fx.gd")
+var fx := ESpellsFx.new()      # the finalized Rank E effects, driven from these events [S-09]
+var _field_ids := 0
 
 func setup(main: Node3D) -> void:
 	world = main
 	root = main.get_node_or_null("Spells")
+	fx.setup(self, root)
 
 func reset() -> void:
 	last_combat = -INF
@@ -97,8 +102,7 @@ func reset() -> void:
 	fields.clear(); curse_amt.clear()
 	drain_target = ""; drain_mode = ""; _drain_acc = 0.0; drained = 0.0
 	log.clear()
-	for k in _gfx:
-		if is_instance_valid(_gfx[k]): _gfx[k].visible = false
+	fx.reset()
 	if world != null and world.session != null:
 		for id in ["entry_point", "amplify", "cin_charge", "consume", "beam_slow"]: world.session.stats.remove_sources([id])
 
@@ -164,10 +168,14 @@ func enemy_name(id: String) -> String:
 func pages_locked() -> bool:
 	return not int_state.is_empty() and int_state.phase == "init"
 
-## An INT or DOUBLE beam is active (wind-up, sustain or fade): the camera is locked and
-## the player moves 70% slower [playtest, 2026-11-28; it replaces DOUBLE's "can't move"].
+## An INT or DOUBLE beam is active (wind-up, sustain or fade): the camera is locked. DOUBLE's also
+## slows the player 70% [playtest, 2026-11-28; it replaces DOUBLE's "can't move"]; INT's does not [Sir, 2026-11-29].
 func beam_active() -> bool:
 	return (not int_state.is_empty() and not (int_state.beam as Dictionary).is_empty()) or (not dbl.is_empty() and dbl.phase == "strike")
+
+## DOUBLE's beams are firing (their 70% slow).
+func double_beam_active() -> bool:
+	return not dbl.is_empty() and dbl.phase == "strike"
 
 ## The camera is held still (main drops the look input).
 func move_locked() -> bool:
@@ -205,7 +213,7 @@ func _cout(pg: Resource, slot: String, inp: Dictionary, now: float) -> String:
 	var o: Vector3 = pc().hand_origin()
 	var at: Dictionary = pc().crosshair_point(float(COUT.range))
 	var dir: Vector3 = (at.point - o).normalized() if o.distance_to(at.point) > 0.5 else aim()
-	world.projectiles.launch("pulse", o, dir, {"damage": 0.0, "effect": "Reveal", "effect_s": float(COUT.reveal_s), "pow": _pow(now)})
+	fx.ride("cout_revelation", world.projectiles.launch("pulse", o, dir, {"damage": 0.0, "effect": "Reveal", "effect_s": float(COUT.reveal_s), "pow": _pow(now)}))
 	_cooldown(slot, pg, now)
 	pc()._pose(now)
 	_emit(ID_COUT, &"cast")
@@ -242,8 +250,10 @@ func scorch(now: float) -> Dictionary:
 	pc().basic_casts += 1
 	pc()._pose(now, false, true)
 	on_cast(ID_CIN, now)
-	return world.projectiles.launch("basic", o, dir, {"damage": _pow(now) * float(CIN.hit), "aoe": float(CIN.aoe),
+	var shot: Dictionary = world.projectiles.launch("basic", o, dir, {"damage": _pow(now) * float(CIN.hit), "aoe": float(CIN.aoe),
 		"effect": "Burn", "effect_s": float(CIN.burn_s), "pow": burn_pow(_pow(now), float(CIN.burn))})
+	fx.ride("scorch_and_burn", shot) # the default phase per Scorch
+	return shot
 
 ## Burn ticks EffectSystem's dps_pct of the pow it is given: the pow that makes `rate` of Pow per second.
 static func burn_pow(pow: float, rate: float) -> float:
@@ -271,9 +281,11 @@ func burn_release(slot: String, now: float) -> Dictionary:
 	on_cast(ID_CIN, now)
 	_emit(ID_CIN, &"cast", {"charge": f})
 	_trace("cin >> charge; // %.0f%%" % (f * 100.0))
-	return world.projectiles.launch("special", o, dir, {"damage": _pow(now) * lerpf(tap[0], full[0], f), "aoe": lerpf(tap[1], full[1], f),
+	var shot: Dictionary = world.projectiles.launch("special", o, dir, {"damage": _pow(now) * lerpf(tap[0], full[0], f), "aoe": lerpf(tap[1], full[1], f),
 		"effect": "Burn", "effect_s": float(CIN.burn_s), "pow": burn_pow(_pow(now), lerpf(tap[2], full[2], f)), "target_point": at.point,
 		"size": lerpf(1.0, 2.0, f)}) # the fireball grows with the charge; its blast is drawn at its own aoe
+	fx.ride("scorch_and_burn", shot, "charged" if f >= 0.5 else "") # the asset's charged phase (1.8x) from half a charge
+	return shot
 
 # ---- INT: Initialized Blast -------------------------------------------------------------------
 func _int_input(pg: Resource, slot: String, inp: Dictionary, now: float) -> String:
@@ -300,6 +312,7 @@ func _int_input(pg: Resource, slot: String, inp: Dictionary, now: float) -> Stri
 func _int_prep(now: float) -> void:
 	int_state.phase = "prep"
 	int_state.prep_until = now + PREP_S
+	fx.seal_form("int_initialized_blast") # the seal forms by the right shoulder
 	_emit(ID_INT, &"phase", {"phase": "prep", "beams": int_state.beams})
 
 func _int_blast(now: float) -> void:
@@ -316,15 +329,27 @@ func beam_damage(now: float) -> float:
 
 ## Where a beam leaves: the player, on a line parallel to the aim (a little below the eye) [playtest].
 func beam_origin() -> Vector3:
-	return eye() + Vector3(0, -BEAM_DROP, 0)
+	return world.player.camera.global_transform * BEAM_SHOULDER
+
+## A beam travels with the player [Sir's playtest, 2026-11-28; Zoltraak]: its origin, direction and
+## length (scenery clips it) are taken again from the player and the aim each tick it is active.
+## It leaves the shoulder seal and lands dead centre on the crosshair point (the first world
+## surface or enemy under the crosshair, as the fireballs aim) [playtest S-09, 2026-11-28: the
+## seal sits aside only to keep the view clear]; it then runs on to its full range.
+func _follow(b: Dictionary, full_length: float) -> void:
+	var o := beam_origin()
+	var cp: Vector3 = pc().crosshair_point(full_length).point
+	var d: Vector3 = (cp - o).normalized() if o.distance_to(cp) > 1.5 else aim() # right up against a wall: straight ahead
+	var length := full_length
+	var w: Dictionary = world.world_ray(o, o + d * full_length)
+	if not w.is_empty(): length = o.distance_to(w.position)
+	b.origin = o
+	b.dir = d
+	b.length = length
 
 func _fire_beam(now: float) -> void:
-	var o := beam_origin()
-	var d := aim()
-	var length := float(INT.length)
-	var w: Dictionary = world.world_ray(o, o + d * length)
-	if not w.is_empty(): length = o.distance_to(w.position)
-	int_state.beam = {"start": now, "origin": o, "dir": d, "length": length, "hit": {}, "damage": beam_damage(now), "packet": CombatController.next_id()}
+	int_state.beam = {"start": now, "origin": Vector3.ZERO, "dir": Vector3.FORWARD, "length": float(INT.length), "hit": {}, "damage": beam_damage(now), "packet": CombatController.next_id()}
+	_follow(int_state.beam, float(INT.length))
 	int_state.left -= 1
 	pc()._pose(now, false, true)
 	_emit(ID_INT, &"beam", {"left": int_state.left})
@@ -342,7 +367,14 @@ func _tick_int(now: float) -> void:
 		return
 	var b: Dictionary = int_state.beam
 	if not b.is_empty():
+		_follow(b, float(INT.length)) # it moves with the player
 		var t := now - float(b.start)
+		if not b.get("released", false):
+			b.released = true
+			fx.seal_release("int_initialized_blast") # the beam fades in over the wind-up
+		if t >= float(INT.windup) + float(INT.sustain) and not b.get("ending", false):
+			b.ending = true
+			fx.seal_end_beam("int_initialized_blast") # and fades out over its fade
 		if t >= float(INT.windup) and t < float(INT.windup) + float(INT.sustain):
 			_sweep(b, float(INT.width) * 0.5, now)
 		if t >= float(INT.windup) + float(INT.sustain) + float(INT.fade):
@@ -351,7 +383,7 @@ func _tick_int(now: float) -> void:
 			if int(int_state.left) <= 0:
 				_end_int(now)
 				return
-	if now - float(int_state.blast_start) >= float(INT.timeout) and int_state.beam.is_empty(): _end_int(now)
+	# No expiry once the beams are set [playtest S-09]: they wait until all are used or another spell is cast.
 
 ## A beam's sustain: each enemy inside it is hit once (it pierces).
 func _sweep(b: Dictionary, half_w: float, now: float, packet_amount := -1.0, kind := "spell") -> Array:
@@ -379,6 +411,7 @@ func _end_int(now: float) -> void:
 	var slot: String = int_state.slot
 	var pg: Resource = int_state.page
 	int_state = {}
+	fx.seal_close("int_initialized_blast")
 	_cooldown(slot, pg, now)
 	_emit(ID_INT, &"phase", {"phase": ""})
 
@@ -407,6 +440,7 @@ func _double_input(pg: Resource, slot: String, inp: Dictionary, now: float) -> S
 func _double_prep(now: float) -> void:
 	dbl.phase = "prep"
 	dbl.prep_until = now + PREP_S
+	fx.seal_form("double_initialized_strike")
 	dbl.mult = float(DOUBLE.mult[int(dbl.level) - 1])
 	_emit(ID_DOUBLE, &"phase", {"phase": "prep", "level": dbl.level})
 
@@ -423,12 +457,10 @@ func _double_level(now: float) -> String:
 
 func _double_fire(now: float) -> void:
 	var lvl := int(dbl.level)
-	var o := beam_origin()
-	var d := aim()
 	dbl.phase = "strike"
 	dbl.fire_at = now
-	dbl.origin = o
-	dbl.dir = d
+	_follow(dbl, float(DOUBLE.length))
+	fx.seal_release("double_initialized_strike") # the sustained beam starts on firing
 	dbl.ticks_done = 0
 	dbl.mult = float(DOUBLE.mult[lvl - 1])
 	dbl.damage = _pow(now) * float(DOUBLE.damage) * float(dbl.mult)
@@ -448,20 +480,25 @@ func _tick_double(now: float) -> void:
 			_emit(ID_DOUBLE, &"phase", {"phase": "ready"})
 		return
 	if dbl.phase == "ready": return # LMB fires it
+	_follow(dbl, float(DOUBLE.length)) # it moves with the player
 	var t := now - float(dbl.fire_at)
 	var w := float(DOUBLE.windup)
 	var s := float(DOUBLE.sustain)
 	var n := int(DOUBLE.ticks)
 	while int(dbl.ticks_done) < n and t >= w + s * float(int(dbl.ticks_done) + 1) / float(n) - 1e-6:
-		var b := {"origin": dbl.origin, "dir": dbl.dir, "length": float(DOUBLE.length), "hit": {}, "damage": 0.0, "packet": 0}
+		var b := {"origin": dbl.origin, "dir": dbl.dir, "length": float(dbl.length), "hit": {}, "damage": 0.0, "packet": 0}
 		_sweep(b, float(DOUBLE.width) * 0.5, now, float(dbl.damage) / float(n))
 		dbl.ticks_done = int(dbl.ticks_done) + 1
+	if t >= w + s and not dbl.get("ending", false):
+		dbl.ending = true
+		fx.seal_end_beam("double_initialized_strike") # the Strike fades out
 	if t >= w + s + float(DOUBLE.fade): _end_double(now)
 
 func _end_double(now: float) -> void:
 	var slot: String = dbl.slot
 	var pg: Resource = dbl.page
 	dbl = {}
+	fx.seal_close("double_initialized_strike")
 	_cooldown(slot, pg, now)
 	_emit(ID_DOUBLE, &"phase", {"phase": ""})
 
@@ -484,6 +521,7 @@ func _bool_input(inp: Dictionary, now: float) -> String:
 	if not inp.lmb_edge: return ""
 	if barrier_on:
 		barrier_on = false
+		fx.barrier(false)
 		_emit(ID_BOOL, &"barrier_off")
 		_trace("barrierOn = !barrierOn; // false")
 		return ""
@@ -491,6 +529,7 @@ func _bool_input(inp: Dictionary, now: float) -> String:
 	if barrier_hp <= 0.0: return _refuse(ID_BOOL, "broken")
 	if mp_total() < float(BOOL.mp_s) and not pc().free_casting(): return _refuse(ID_BOOL, "mp")
 	barrier_on = true
+	fx.barrier(true)
 	on_cast(ID_BOOL, now)
 	pc()._pose(now)
 	_emit(ID_BOOL, &"barrier_on", {"hp": barrier_hp})
@@ -503,6 +542,7 @@ func _tick_bool(delta: float, now: float) -> void:
 	if barrier_on:
 		if mp_total() < float(BOOL.mp_s) and not pc().free_casting():
 			barrier_on = false
+			fx.barrier(false)
 			_emit(ID_BOOL, &"barrier_off", {"why": "mp"})
 			return
 		spend(float(BOOL.mp_s) * delta)
@@ -533,6 +573,7 @@ func barrier_absorb(amount: float) -> float:
 	if barrier_hp <= 0.001:
 		barrier_hp = 0.0
 		barrier_on = false
+		fx.barrier(false)
 		_emit(ID_BOOL, &"barrier_broken")
 	return amount - took
 
@@ -547,6 +588,7 @@ func _char(pg: Resource, slot: String, inp: Dictionary, now: float) -> String:
 	var letter := enemy_name(String(tg.id)).substr(0, 1).to_upper()
 	var dist: float = eye().distance_to(tg.pos)
 	amp_pending.append({"at": now + float(CHAR.delay) + dist / float(CHAR.beam_speed), "target": String(tg.id), "letter": letter})
+	fx.rune(String(tg.id), letter) # the rune shows the target's initial
 	_cooldown(slot, pg, now)
 	pc()._pose(now)
 	_emit(ID_CHAR, &"cast", {"target": String(tg.id), "letter": letter})
@@ -602,15 +644,20 @@ func _string(pg: Resource, slot: String, inp: Dictionary, now: float) -> String:
 	if not _ready(slot, now): return _refuse(ID_STRING, "cooldown")
 	if not spend(STRING.mp): return _refuse(ID_STRING, "mp")
 	on_cast(ID_STRING, now)
-	fields.append({"pos": world.player.global_position, "until": now + float(STRING.field_s), "cursed": {}})
+	_field_ids += 1
+	fields.append({"id": _field_ids, "pos": world.player.global_position, "until": now + float(STRING.field_s), "cursed": {}})
+	fx.field_start(fields[-1])
 	_cooldown(slot, pg, now)
 	pc()._pose(now)
 	_emit(ID_STRING, &"cast")
 	_trace("string name = \"...\"; // name.length()")
 	return ""
 
+## The field is centred on the player and moves with them for its 6 s [playtest S-09, 2026-11-28];
+## each enemy it touches is still cursed once per cast.
 func _tick_string(now: float) -> void:
 	for f in fields.duplicate():
+		f.pos = world.player.global_position
 		if now >= float(f.until):
 			fields.erase(f)
 			continue
@@ -682,7 +729,7 @@ func passive_id() -> StringName:
 
 func tick(delta: float, now: float) -> void:
 	_tick_main(now)
-	if beam_active(): stats().add_modifier("beam_slow", "mov_spd", BEAM_SLOW, 0.0, now + 0.1) # 70% slower while it fires
+	if double_beam_active(): stats().add_modifier("beam_slow", "mov_spd", BEAM_SLOW, 0.0, now + 0.1) # 70% slower while DOUBLE fires (INT: no slow [Sir, 2026-11-29])
 	_tick_reserve(now)
 	_tick_int(now)
 	_tick_double(now)
@@ -694,6 +741,7 @@ func tick(delta: float, now: float) -> void:
 	if open == null or open.id != ID_CONST:
 		drain_mode = ""
 		drain_target = ""
+	fx.drain(drain_mode, drain_target) # CONST's tether, or its Consume motes, while held
 
 ## MAIN FUNCTION: entering combat grants +20% Pow, extra HP (30% max HP) and extra MP
 ## (50% max MP); leaving combat takes all three away.
@@ -706,6 +754,7 @@ func _tick_main(now: float) -> void:
 		extra_hp = extra_hp_max
 		extra_mp = extra_mp_max
 		_emit(ID_MAIN, &"enter")
+		fx.main_enter()
 		_trace("int main() {")
 	elif not on and was_in_combat:
 		stats().remove_sources(["entry_point"])
@@ -715,8 +764,9 @@ func _tick_main(now: float) -> void:
 	was_in_combat = on
 
 ## VARIABLE: a kill stores 5% of max HP and MP (up to 50%); 5 s after the last kill it fills in.
-func on_kill(now: float) -> void:
+func on_kill(now: float, at := Vector3.INF) -> void:
 	if passive_id() != ID_VAR: return
+	if at != Vector3.INF: fx.variable_bank(at) # motes from the fallen hostile to the player
 	reserve_pct = minf(float(VARIABLE.cap), reserve_pct + float(VARIABLE.step))
 	reserve_at = now + float(VARIABLE.fill_s)
 	_emit(ID_VAR, &"reserve_stored", {"pct": reserve_pct})
@@ -772,7 +822,7 @@ func ui_state(now: float) -> Dictionary:
 		it.phase = int_state.phase
 		it.beams = int_state.beams
 		it.beams_left = int_state.left
-		it.t_left = maxf(0.0, float(INT.init_s) - (now - float(int_state.start))) if int_state.phase == "init" else maxf(0.0, float(INT.timeout) - (now - float(int_state.blast_start)))
+		it.t_left = maxf(0.0, float(INT.init_s) - (now - float(int_state.start))) if int_state.phase == "init" else 0.0 # no timer once set
 		it.beam_ready_in = maxf(0.0, float(int_state.ready_at) - now) if int_state.beam.is_empty() else -1.0
 		if int_state.phase == "prep": it.prep_left = maxf(0.0, float(int_state.prep_until) - now)
 	var db := {"phase": "", "t_left": 0.0, "level": 0, "mult": 0.0, "mp_next": float(DOUBLE.base_mp), "prep_left": 0.0}
@@ -794,97 +844,7 @@ func ui_state(now: float) -> Dictionary:
 		"drain": {"mode": drain_mode, "target_id": drain_target},
 		"locked_pages": pages_locked(), "beam_active": beam_active()}
 
-# ---- presentation: the beams, the Barrier, the Curse field, CHAR's rune beam ------------------
-# Plain unshaded meshes, nearest-lit, in the retro look; one node per kind, made on first need.
-const BEAM_COLOR := Color(1.0, 0.75, 0.25)
-const STRIKE_COLOR := Color(0.55, 0.85, 1.0)
-const BARRIER_COLOR := Color(0.45, 0.8, 1.0)
-const FIELD_COLOR := Color(0.95, 0.8, 0.2)
-const RUNE_COLOR := Color(0.85, 0.5, 1.0)
-
-func _node(kind: String, mesh: Mesh, color: Color) -> MeshInstance3D:
-	var n: MeshInstance3D = _gfx.get(kind)
-	if n != null and is_instance_valid(n): return n
-	n = MeshInstance3D.new()
-	n.name = "ESpell_" + kind
-	n.mesh = mesh
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.albedo_color = color
-	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	n.material_override = mat
-	n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	n.visible = false
-	root.add_child(n)
-	_gfx[kind] = n
-	return n
-
-## A box from `o` along `d` for `length`, `width` wide; alpha by phase (wind-up dim, sustain full, fade out).
-func _beam(kind: String, o: Vector3, d: Vector3, length: float, width: float, alpha: float, color: Color) -> void:
-	var box := BoxMesh.new()
-	box.size = Vector3(width, width * 0.6, 1.0)
-	var n := _node(kind, box, color)
-	n.visible = alpha > 0.0
-	if not n.visible: return
-	var up := Vector3.UP if absf(d.dot(Vector3.UP)) < 0.98 else Vector3.FORWARD
-	n.global_transform = Transform3D(Basis.looking_at(d, up).scaled(Vector3(1, 1, length)), o + d * length * 0.5)
-	(n.material_override as StandardMaterial3D).albedo_color = Color(color, alpha)
-
-static func _phase_alpha(t: float, windup: float, sustain: float, fade: float) -> float:
-	if t < 0.0: return 0.0
-	if t < windup: return 0.25 * t / maxf(windup, 0.01)
-	if t < windup + sustain: return 0.85
-	if t < windup + sustain + fade: return 0.85 * (1.0 - (t - windup - sustain) / maxf(fade, 0.01))
-	return 0.0
-
-## Draws the spells' shapes for this frame (main.publish calls it).
+# ---- presentation: the finalized Rank E effects [S-09] -------------------------------------------
+## Draws the spells for this frame (main.publish calls it): scripts/combat/e_spells_fx.gd.
 func present(now: float) -> void:
-	if root == null or not root.is_inside_tree(): return
-	var b: Dictionary = int_state.get("beam", {}) if not int_state.is_empty() else {}
-	# The visible core leaves the wand 1.5 m out and is narrower than the hit box (1 m / 2.5 m),
-	# so the camera is never inside it: the view stays readable while it fires.
-	# Drawn from the beam's own origin (the player, under the eye) along its own aim line, so it
-	# always leaves the player where the hit box is [playtest, 2026-11-28: no longer the swaying wand].
-	if b.is_empty(): _hide("beam")
-	else: _beam("beam", (b.origin as Vector3) + (b.dir as Vector3) * 1.2, b.dir, maxf(0.1, float(b.length) - 1.2), 0.3, _phase_alpha(now - float(b.start), INT.windup, INT.sustain, INT.fade), BEAM_COLOR)
-	if dbl.is_empty() or dbl.phase != "strike": _hide("strike")
-	else: _beam("strike", (dbl.origin as Vector3) + (dbl.dir as Vector3) * 1.2, dbl.dir, float(DOUBLE.length) - 1.2, 0.7, _phase_alpha(now - float(dbl.fire_at), DOUBLE.windup, DOUBLE.sustain, DOUBLE.fade), STRIKE_COLOR)
-	# The Barrier: a see-through bubble round the player, dimmer as it wears down.
-	if not barrier_on: _hide("barrier")
-	else:
-		var sph := SphereMesh.new()
-		sph.radius = float(BOOL.radius); sph.height = float(BOOL.radius) * 2.0
-		var n := _node("barrier", sph, BARRIER_COLOR)
-		n.visible = true
-		n.global_position = world.player.global_position + Vector3(0, 1.0, 0)
-		var flash: float = 0.08 * clampf(1.0 - (now - _barrier_flash) / 0.2, 0.0, 1.0) # a hit pulses it (light: it surrounds the camera)
-		(n.material_override as StandardMaterial3D).albedo_color = Color(BARRIER_COLOR, 0.10 + 0.10 * clampf(barrier_hp / maxf(1.0, barrier_max(now)), 0.0, 1.0) + flash)
-	# STRING's fields: a flat gold disc where each was cast.
-	for i in 3:
-		var key := "field_%d" % i
-		if i >= fields.size():
-			_hide(key)
-			continue
-		var disc := CylinderMesh.new()
-		disc.top_radius = float(STRING.radius); disc.bottom_radius = float(STRING.radius); disc.height = 0.05
-		var fnode := _node(key, disc, FIELD_COLOR)
-		fnode.visible = true
-		fnode.global_position = (fields[i].pos as Vector3) + Vector3(0, 0.05, 0)
-		(fnode.material_override as StandardMaterial3D).albedo_color = Color(FIELD_COLOR, 0.15 * clampf((float(fields[i].until) - now) / float(STRING.field_s), 0.0, 1.0) + 0.08)
-	# CHAR's rune beam: from the wand to the target while it flies.
-	var flying: Dictionary = amp_pending[0] if not amp_pending.is_empty() else {}
-	var tg: Node3D = _enemy(String(flying.get("target", ""))) as Node3D if not flying.is_empty() else null
-	if tg == null: _hide("rune")
-	else:
-		var o: Vector3 = pc().hand_origin()
-		var to: Vector3 = tg.global_position + Vector3(0, 1.0, 0)
-		var left: float = float(flying.at) - now
-		var travel: float = maxf(0.01, (to - o).length() / float(CHAR.beam_speed))
-		var f: float = clampf(1.0 - left / travel, 0.0, 1.0) if left < travel else 0.0
-		if f <= 0.0: _hide("rune")
-		else: _beam("rune", o, (to - o).normalized(), (to - o).length() * f, 0.12, 0.8, RUNE_COLOR)
-
-func _hide(kind: String) -> void:
-	var n: Node3D = _gfx.get(kind)
-	if n != null and is_instance_valid(n): n.visible = false
+	fx.present(now)

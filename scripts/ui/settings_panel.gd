@@ -5,6 +5,7 @@ extends CanvasLayer
 # live through Settings and are saved when the panel closes.
 
 signal closed
+signal switch_requested(id: String) # CH-01: main switches (never set here: the progression must swap with the wand)
 
 const Settings = preload("res://scripts/core/settings.gd")
 
@@ -30,6 +31,12 @@ var controls_nodes: Array = []  # the Controls & Audio rows (hidden on the Graph
 var graphics_box: VBoxContainer
 var gfx_widgets := {}           # gfx key -> OptionButton / CheckBox / [HSlider, Label]
 var tab := "controls"
+var block_reason: Callable       # CH-01: () -> String, "" when a switch is allowed
+var character_box: VBoxContainer # the Character tab
+var character_buttons := {}      # id -> Button (Wizard / Wizardess)
+var character_reason: Label
+var character_target := ""
+var switch_button: Button
 const GFX_OPTIONS := {
 	"preset": [["low", "Low"], ["medium", "Medium"], ["high", "High"], ["custom", "Custom"]],
 	"window_mode": [[0, "Windowed"], [1, "Borderless fullscreen"], [2, "Exclusive fullscreen"]],
@@ -62,7 +69,7 @@ func setup(s: RefCounted) -> void:
 	col.add_child(title)
 	var tabs := HBoxContainer.new()
 	tabs.name = "Tabs"
-	for t in [["controls", "Controls & Audio"], ["graphics", "Graphics"]]:
+	for t in [["controls", "Controls & Audio"], ["graphics", "Graphics"], ["character", "Character"]]:
 		var tb := Button.new()
 		tb.text = t[1]
 		tb.toggle_mode = true
@@ -165,7 +172,7 @@ func _build_graphics(col: VBoxContainer) -> void:
 	_option_row("effects", "Spell effects quality")
 	_heading("Look and comfort")
 	_option_row("film_grain", "Film grain")
-	_check_row("camera_shake", "Camera shake")
+	_gfx_slider("camera_shake", "Screen shake (%)", 0.0, 100.0, 5.0) # accessibility [Sir, 2026-11-29]
 
 func _heading(text: String) -> void:
 	var l := Label.new()
@@ -210,6 +217,9 @@ func show_tab(which: String) -> void:
 	tab = which
 	for n in controls_nodes: n.visible = which == "controls"
 	if graphics_box: graphics_box.get_parent().visible = which == "graphics"
+	if character_box == null and root != null: _build_character(root.get_child(0) as VBoxContainer)
+	if character_box: character_box.visible = which == "character"
+	if which == "character": refresh_character()
 	for k in tab_buttons: tab_buttons[k].set_pressed_no_signal(k == which)
 
 func _refresh_graphics() -> void:
@@ -239,6 +249,67 @@ func open() -> void:
 	refresh()
 	show_tab(tab)
 	visible = true
+
+## The Character tab [Sir, 2026-11-29]: the Wizard (default) or the Wizardess, cosmetic only, each with
+## a separate progression; "Switch" (greyed out with the reason when it is not calm).
+func _build_character(col: VBoxContainer) -> void:
+	character_box = VBoxContainer.new()
+	character_box.name = "Character"
+	character_box.add_theme_constant_override("separation", 8)
+	col.add_child(character_box)
+	var tabs_row := col.get_node_or_null("Tabs")
+	if tabs_row: col.move_child(character_box, tabs_row.get_index() + 1) # right under the tabs, above the panel's own buttons
+	var head := Label.new()
+	head.text = "CHARACTER"
+	head.add_theme_font_size_override("font_size", 15)
+	head.add_theme_color_override("font_color", Color(1.0, 0.75, 0.35))
+	character_box.add_child(head)
+	var note := Label.new()
+	note.text = "Cosmetic only: each has their own wand and their own progression. Settings are shared."
+	note.autowrap_mode = TextServer.AUTOWRAP_WORD
+	note.custom_minimum_size = Vector2(560, 0)
+	character_box.add_child(note)
+	var row := HBoxContainer.new()
+	var group := ButtonGroup.new()
+	for id in ["wizard", "wizardess"]:
+		var b := Button.new()
+		b.name = "Char_" + id
+		b.text = id.capitalize()
+		b.toggle_mode = true
+		b.button_group = group
+		b.custom_minimum_size = Vector2(180, 40)
+		b.pressed.connect(func() -> void:
+			character_target = id
+			refresh_character())
+		row.add_child(b)
+		character_buttons[id] = b
+	character_box.add_child(row)
+	switch_button = Button.new()
+	switch_button.name = "SwitchCharacter"
+	switch_button.custom_minimum_size = Vector2(370, 40)
+	switch_button.pressed.connect(func() -> void:
+		if character_target != "" and character_target != String(settings.character) and not switch_button.disabled:
+			close()
+			switch_requested.emit(character_target))
+	character_box.add_child(switch_button)
+	character_reason = Label.new()
+	character_reason.name = "SwitchReason"
+	character_reason.add_theme_color_override("font_color", Color(1.0, 0.72, 0.4))
+	character_box.add_child(character_reason)
+	character_box.visible = false
+
+func refresh_character() -> void:
+	if character_box == null: return
+	var current := String(settings.character)
+	if character_target == "": character_target = current
+	for id in character_buttons: character_buttons[id].set_pressed_no_signal(id == character_target)
+	var why: String = String(block_reason.call()) if block_reason.is_valid() else ""
+	var other := character_target != current
+	switch_button.text = ("Switch to the %s" % character_target.capitalize()) if other else ("Playing the %s" % current.capitalize())
+	switch_button.disabled = not other or why != ""
+	character_reason.text = why
+	character_reason.visible = why != ""
+	for id in character_buttons: character_buttons[id].disabled = why != "" and id != current # greyed out with the reason
 
 func close() -> void:
 	if not visible: return

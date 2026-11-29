@@ -32,6 +32,7 @@ var pitch := 0.0    # radians; + looks up
 var crouching := false
 var sprinting := false  # loud movement (dash, slide): footstep noise
 var aim_t := 0.0        # no aiming in the Grimoire build: always 0 (settings sensitivity reads it)
+var fov_punch := 0.0    # degrees added to the FOV for a few frames (retro VFX muzzle punch); set by RetroFx
 var stats: RefCounted   # StatContainer: Mov Spd drives the run speed; set by the world (null = run_speed)
 var _look_queue := Vector2.ZERO
 var look_enabled_fn: Callable # () -> bool; set by the world (InputRouter)
@@ -398,7 +399,7 @@ func simulate(intent: Dictionary, delta: float, now: float) -> void:
 		_gravity_half(delta)
 	last_move = move
 	sprinting = state == Move.DASH or state == Move.SLIDE
-	camera.fov = tuning.fov
+	camera.fov = tuning.fov + fov_punch
 	if not moved:
 		var pre := Vector3(velocity.x, 0, velocity.z)
 		# A step-up makes this tick's move itself (the floor contact from the

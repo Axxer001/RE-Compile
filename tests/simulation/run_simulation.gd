@@ -45,6 +45,10 @@ func run(c: Node3D) -> void:
 	preload("res://tests/simulation/test_health.gd").run(check, c)
 	preload("res://tests/simulation/test_grimoire_core.gd").run(check, c)
 	await preload("res://tests/simulation/test_audio.gd").run(check, c)
+	preload("res://tests/simulation/test_retro_code.gd").run(check, c) # retro VFX Phase 2: clicks, lock-in, rumble, screen shake
+	preload("res://tests/simulation/test_character.gd").run(check, c) # CH-01: the character wands
+	preload("res://tests/simulation/test_character.gd").run_rules(check, c) # CH-01: switch only when calm; the menus
+	preload("res://tests/simulation/test_character.gd").run_sequence(check, c) # CH-01: the 5 s sequence
 	await preload("res://tests/simulation/test_chant.gd").run(check, c)
 	await preload("res://tests/simulation/test_threat.gd").run(check, c)
 	await preload("res://tests/simulation/test_polish.gd").run(check, c)
@@ -68,6 +72,7 @@ func run(c: Node3D) -> void:
 		finish()
 		return
 	# The Dark Forest: the game world, built as the game builds it.
+	await _silence()
 	c.queue_free()
 	await physics_frame
 	await run_forest()
@@ -80,7 +85,10 @@ func run_forest() -> void:
 	root.add_child(forest)
 	await physics_frame
 	await physics_frame
+	preload("res://tests/simulation/test_route_tree.gd").run(check) # Map 1's branching route: the tree's data [plan-map1-branching-route]
 	await preload("res://tests/simulation/test_map1.gd").run(check, forest) # Map 1 replaces the generated forest [2026-11-20]
+	await preload("res://tests/simulation/test_route_world.gd").run(check, forest) # the branching route in the built world: pages, backtracking
+	await preload("res://tests/simulation/test_character_snapshot.gd").run(check, forest) # CH-01: per-character saves, exact snapshots
 	preload("res://tests/simulation/test_map1_presentation.gd").run(check)
 	await preload("res://tests/simulation/test_training.gd").run(check, forest)
 	await preload("res://tests/simulation/test_grimoire_updates.gd").run_pages(check, forest)
@@ -94,6 +102,13 @@ func finish() -> void:
 	if fixture == "missing-pass":
 		quit(0)
 		return
+	await _silence()
 	var status := "PASS" if failures.is_empty() else "FAIL"
 	print("RESULT ", JSON.stringify({"suite": SUITE, "status": status, "checks": checks, "failures": failures}))
 	quit(0 if failures.is_empty() else 1)
+
+## Every player stopped, then a few frames for the audio thread to drop the playbacks: a world
+## freed with its forest bed still streaming leaks the Ogg playback at exit [A-AUD-01].
+func _silence() -> void:
+	for n in root.find_children("*", "AudioStreamPlayer", true, false) + root.find_children("*", "AudioStreamPlayer3D", true, false): n.stop()
+	for i in 4: await process_frame

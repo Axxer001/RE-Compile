@@ -8,7 +8,6 @@ extends Control
 # Reads only rig.shown, rig.page_info(i) and rig.status_info(); draws nothing else.
 
 const SERIF = preload("res://assets/fonts/EBGaramond-Variable.ttf")
-const SANS = preload("res://assets/fonts/Archivo-Variable.ttf")
 const INK = Color("#33291e")
 const FAINT = Color("#715e44")
 const GOLD = Color("#997243")
@@ -29,11 +28,11 @@ const STATUS_PITCH := 76.0
 
 var rig: Node
 var index_page: bool
-static var SANS_BOLD: FontVariation = _bold()
+static var SERIF_BOLD: FontVariation = _bold()
 
 static func _bold() -> FontVariation:
 	var v := FontVariation.new()
-	v.base_font = SANS
+	v.base_font = SERIF
 	v.variation_opentype = {TextServerManager.get_primary_interface().name_to_tag("wght"): 700}
 	return v
 
@@ -65,7 +64,7 @@ func _paper() -> void:
 	draw_rect(Rect2(0, 0, 440, 608), Color("#eadaaf"))
 	for j in 12: draw_rect(Rect2(j, j, 440 - j * 2, 608 - j * 2), Color(0.43, 0.31, 0.14, 0.22 - j * 0.015), false, 1)
 	draw_rect(Rect2(18, 18, 404, 572), GOLD, false, 1.25)
-	text("FIELD GRIMOIRE", 61, SANS, 20, FAINT)
+	text("FIELD GRIMOIRE", 61, SERIF, 20, FAINT)
 	rule(84)
 
 func _draw() -> void:
@@ -81,23 +80,23 @@ func _draw() -> void:
 	text(ROMAN[slot] if not index_page else "1  –  5", 573, SERIF, 19, FAINT)
 
 func _folio(slot: int, page: Dictionary) -> void:
-	text("FOLIO  " + ROMAN[slot], 132, SANS, 22, COLORS[slot])
+	text("FOLIO  " + ROMAN[slot], 132, SERIF, 22, COLORS[slot])
 	var c := Vector2(220, 222)
 	draw_arc(c, 48, 0, TAU, 64, GOLD, 1, true) # medallion reserved for the spell's icon
 	if page.get("empty", false):
 		text("Empty page", 345, SERIF, 46, FAINT)
 		rule(373)
-		text("Equip a page from the Grimoire (Tab)", 440, SANS, 20, FAINT)
+		text("Equip a page from the Grimoire (Tab)", 440, SERIF, 20, FAINT)
 		return
 	timer_ring(c, 57, slot, float(page.frac))
 	text(page.title, 345, SERIF, 51 if String(page.title).length() <= 15 else 40)
 	rule(373)
-	text("MANA", 420, SANS, 21, FAINT, 43, 155)
-	text("SPECIAL" if page.attack else "COOLDOWN", 420, SANS, 21, FAINT, 236, 161)
+	text("MANA", 420, SERIF, 21, FAINT, 43, 155)
+	text("SPECIAL" if page.attack else "COOLDOWN", 420, SERIF, 21, FAINT, 236, 161)
 	text("%d MP" % roundi(page.mp), 464, SERIF, 39, INK, 43, 155)
 	text("%d s" % roundi(page.cd), 464, SERIF, 39, INK, 236, 161)
 	var st: String = page.state
-	if float(page.left) > 0.0: text("%s  ·  %.1f s" % ["Special" if page.attack else "Cast", float(page.left)], 529, SANS, 24, COLORS[slot])
+	if float(page.left) > 0.0: text("%s  ·  %.1f s" % ["Special" if page.attack else "Cast", float(page.left)], 529, SERIF, 24, COLORS[slot])
 	elif st == "mp": text("Not enough mana", 529, SERIF, 29, FAINT)
 	elif st == "locked": text("Needs a higher rank", 529, SERIF, 29, FAINT)
 	elif st == "addicted": text("Sealed by Addiction", 529, SERIF, 29, FAINT)
@@ -110,28 +109,28 @@ func _index(slot: int) -> void:
 		var info: Dictionary = rig.page_info(i) if i < 4 else {"title": "Active passive"}
 		if i == slot: draw_rect(Rect2(36, y - 25, 368, 49), Color("#dbc69d"))
 		timer_ring(Vector2(63, y), 16, i, float(info.get("frac", 0.0)))
-		text(str(i + 1), y + 7, SANS, 20, INK, 45, 36)
+		text(str(i + 1), y + 7, SERIF, 20, INK, 45, 36)
 		text(String(info.get("title", "")), y + 10, SERIF, 30, FAINT if info.get("empty", false) else INK, 94, 298, HORIZONTAL_ALIGNMENT_LEFT)
 	rule(448)
 	var page: Dictionary = rig.page_info(slot)
-	text("LMB   Cast", 492, SANS, 25)
-	if page.get("attack", false): text("RMB   Special  ·  %d s" % roundi(page.cd), 530, SANS, 23, COLORS[slot])
+	text("LMB   Cast", 492, SERIF, 25)
+	if page.get("attack", false): text("RMB   Special  ·  %d s" % roundi(page.cd), 530, SERIF, 23, COLORS[slot])
 
 
 # Page 5: left, the passive; right, the effects with time left.
 func _status(info: Dictionary) -> void:
 	var effects: Array = (info.get("effects", []) as Array).filter(_live)
 	if not index_page:
-		text("FOLIO  V", 132, SANS, 22, COLORS[4])
+		text("FOLIO  V", 132, SERIF, 22, COLORS[4])
 		text("Active passive", 200, SERIF, 56)
 		rule(232)
-		text("EQUIPPED IN LOADOUT", 290, SANS, 21, FAINT)
+		text("EQUIPPED IN LOADOUT", 290, SERIF, 21, FAINT)
 		var passive: String = info.get("passive", "")
 		text(passive if passive != "" else "None equipped", 340, SERIF, 40 if passive != "" else 32, INK if passive != "" else FAINT)
 		rule(388)
-		text("ACTIVE EFFECTS", 440, SANS, 21, FAINT)
+		text("ACTIVE EFFECTS", 440, SERIF, 21, FAINT)
 		text("%d" % effects.size(), 492, SERIF, 44)
-		text("Not castable: turn to 1 – 4", 535, SANS, 19, FAINT)
+		text("Not castable: turn to 1 – 4", 535, SERIF, 19, FAINT)
 		return
 	text("Effects", 157, SERIF, 48)
 	if effects.is_empty():
@@ -148,7 +147,7 @@ func _status(info: Dictionary) -> void:
 		var nm := String(e.get("name", e.get("id", "")))
 		var stacks: int = int(e.get("stacks", 1))
 		var badge: String = " ×%d" % stacks if stacks > 1 else ""
-		var badge_w: float = SANS_BOLD.get_string_size(badge, HORIZONTAL_ALIGNMENT_LEFT, -1, STATUS_TIME_PX).x if badge != "" else 0.0
+		var badge_w: float = SERIF_BOLD.get_string_size(badge, HORIZONTAL_ALIGNMENT_LEFT, -1, STATUS_TIME_PX).x if badge != "" else 0.0
 		var nw: float = w - badge_w
 		var px := STATUS_NAME_PX
 		while px > STATUS_NAME_MIN_PX and SERIF.get_string_size(nm, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x > nw: px -= 2
@@ -156,13 +155,13 @@ func _status(info: Dictionary) -> void:
 		text(nm, y, SERIF, px, INK, STATUS_X.x, nw, HORIZONTAL_ALIGNMENT_LEFT)
 		if badge != "":
 			var nx: float = STATUS_X.x + SERIF.get_string_size(nm, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x
-			text(badge, y, SANS_BOLD, STATUS_TIME_PX, col, nx, badge_w, HORIZONTAL_ALIGNMENT_LEFT)
+			text(badge, y, SERIF_BOLD, STATUS_TIME_PX, col, nx, badge_w, HORIZONTAL_ALIGNMENT_LEFT)
 		var until_text := String(e.get("until_text", ""))
 		var left: String = until_text if until_text != "" else time_left(float(e.get("s", 0.0)))
 		var detail := String(e.get("detail", "")) # Amplify's letter, Curse of Ra's amount [S-06]
 		if detail != "": left = "%s  ·  %s" % [detail, left]
-		text(left, y + 32, SANS_BOLD, STATUS_TIME_PX, col, STATUS_X.x, w, HORIZONTAL_ALIGNMENT_LEFT)
-	if effects.size() > shown: text("+%d more" % (effects.size() - shown), STATUS_TOP + shown * STATUS_PITCH + 8, SANS_BOLD, STATUS_TIME_PX, FAINT, STATUS_X.x, w, HORIZONTAL_ALIGNMENT_LEFT)
+		text(left, y + 32, SERIF_BOLD, STATUS_TIME_PX, col, STATUS_X.x, w, HORIZONTAL_ALIGNMENT_LEFT)
+	if effects.size() > shown: text("+%d more" % (effects.size() - shown), STATUS_TOP + shown * STATUS_PITCH + 8, SERIF_BOLD, STATUS_TIME_PX, FAINT, STATUS_X.x, w, HORIZONTAL_ALIGNMENT_LEFT)
 
 # An effect's time left as shown on page 5: "4.5 s", "2:05" from 60 s, "∞" when permanent; never negative.
 static func time_left(s: float) -> String:

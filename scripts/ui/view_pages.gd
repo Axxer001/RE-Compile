@@ -4,7 +4,7 @@ extends RefCounted
 ## SubViewport and shown on the 3D book (view_mode.gd). The host (view_mode.gd)
 ## answers from the real systems: the session grimoire, the loadout and its
 ## equip rules, the rank, page_stats and the Code Assembly. Same paper, ink, gold rules and fonts
-## as the Held grimoire's page ink (EB Garamond + Archivo), with every block of
+## as the Held grimoire's page ink (EB Garamond), with every block of
 ## the current Tab grimoire kept: the loadout (left page, always), the Table of
 ## Contents (search, type filter, every page with icon / short line / page
 ## number / seal), and each ability page (kind, rank, page n of m, description,
@@ -38,13 +38,12 @@ static var mono: Font
 static func fonts() -> void:
 	if serif != null: return
 	var garamond: Font = load("res://assets/fonts/EBGaramond-Variable.ttf")
-	var archivo: Font = load("res://assets/fonts/Archivo-Variable.ttf")
 	serif = _weight(garamond, 420)
 	serif_bold = _weight(garamond, 700)
 	serif_italic = _weight(garamond, 420, 0.18)
-	sans = _weight(archivo, 500)
-	sans_bold = _weight(archivo, 700)
-	mono = load("res://assets/fonts/JetBrainsMono-Regular.ttf")
+	sans = _weight(garamond, 500)
+	sans_bold = _weight(garamond, 700)
+	mono = garamond
 
 static func _weight(f: Font, w: int, slant := 0.0) -> FontVariation:
 	var v := FontVariation.new()

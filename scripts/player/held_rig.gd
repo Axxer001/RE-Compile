@@ -13,7 +13,8 @@ const Ink = preload("res://scripts/ui/page_ink.gd")
 const EmberWand = preload("res://scripts/player/ember_wand.gd")
 const BOOK := preload("res://assets/held_grimoire/rose_compass_grimoire.glb")
 const EQUIP_TIME := 0.72
-const BOOK_AT := Vector3(-0.37, -0.34, -0.64)   # the pack's left-hand pose; mirrored for the right
+const BOOK_AT := Vector3(-0.31, -0.205, -0.53)   # left-hand pose, nearer [Sir, 2026-11-29]; mirrored for the right
+const CLOSED_DROP := 0.42                        # [Q] closed: lowered till only its top peeks [Sir, 2026-11-29]
 const BOOK_SCALE := 0.84
 const REPAINT_S := 0.075
 
@@ -24,6 +25,8 @@ var pc: Node3D                  # player_combat
 const TUCK_S := 0.3
 var tucked := false
 var _untucking := false
+var on_ground := false          # lying on the ground (the death sequence): no [Q] closed drop
+var float_up := 0.0              # the death sequence lifts the book off the ground (rig +z) [Sir, 2026-11-29]
 var book_right := false          # [Sir] default: book left, wand right
 var book: Node3D
 var wand: Node3D
@@ -219,7 +222,7 @@ func step(delta: float) -> void:
 	var mx := -1.0 if book_right else 1.0 # mirror the left-hand pose for the right hand
 	# the wand's Motion is already mirrored by its scale when it is in the left hand
 	var cx := carry.x * (-1.0 if (wand and wand.left) else 1.0)
-	book.position = Vector3(BOOK_AT.x * mx, BOOK_AT.y, BOOK_AT.z) + Vector3(-cx * 0.72 * mx, carry.y * 0.72, carry.z * 0.52) + Vector3(0, -0.52 * (1.0 - lift), 0.04 * snap)
+	book.position = Vector3(BOOK_AT.x * mx, BOOK_AT.y, BOOK_AT.z) + Vector3(-cx * 0.72 * mx, carry.y * 0.72, carry.z * 0.52) + Vector3(0, -0.52 * (1.0 - lift) - (0.0 if float_up > 0.0 or on_ground else CLOSED_DROP * (1.0 - smoothstep(0.0, 1.0, openness))) * lift, 0.04 * snap + float_up)
 	var angles := Vector3(roll.x * 0.63 + snap * 0.10, -roll.y * 0.65 * mx, (-roll.z * 0.68 + impact * 0.20 + (1.0 - lift) * 0.31) * mx)
 	book.basis = (Basis.from_euler(angles) * closed_basis.slerp(book_basis, smoothstep(0, 1, openness))).scaled(Vector3.ONE * BOOK_SCALE)
 	_redraw += delta

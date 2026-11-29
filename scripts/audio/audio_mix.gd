@@ -1,26 +1,65 @@
 extends Node
-# Music and ambience [Sir R7]: "Music only in combat, quiet forest ambience".
-#   Exploring: forest ambience only (wind, leaves, distant birds and insects,
-#   an occasional creak), no music.
-#   In combat (CombatDirector.in_combat): music fades in over 1.5 s and the
-#   ambience ducks under it; once out of combat (after the 3 s grace [R12]) the
-#   music fades out over 3 s.
-# Buses Master / Music / Ambience / SFX / UI, volumes from the settings.
-# Both loops are synthesised in code (nothing to download or license), once
-# per process. Presentation only: gameplay never reads it.
+# Music and ambience [Sir R7; A-AUD-01, 2026-11-29: plan Codex/RECompile-Forest-Ambience-Plan.md].
+#   The forest bed (Dark_Forest_Ambience) loops everywhere: in the camp at -10 dB behind a
+#   2.5 kHz low-pass that opens over Pathway #0's first 12 m (the fog's CAMP_FOG_BLEND_M).
+#   In combat (CombatDirector.in_combat) the song (In_combat) fades in over 1.5 s; after the
+#   3 s grace [R12] it fades out over 3 s and resumes where it left off within the run.
+#   RULE [Sir]: the music never overpowers the forest by default. The files are normalised
+#   offline (bed -24 LUFS, music -28 LUFS / -12 dBTP), the forest is never ducked (DUCK 0),
+#   and the music's default volume is 0.55 against the ambience's 0.8.
+#   Stings (2D, SFX bus): the entry sting (Opening) once per run 3 m into Pathway #0; the
+#   fog seal (Closing_In) on the seal events, at most once per 4 s. The music ducks -4 dB
+#   under them (0.3 s attack, 1 s release).
+#   The "watched" layer (3D, mono, exploration only, seeded per run): whispers behind the
+#   player, a stalker's steps behind on pathways, a rare distant scream.
+# Buses Master / Music / Ambience / SFX / UI, volumes from the settings. If a file is
+# missing, the old synthesised loops stand in. Presentation only: gameplay never reads it.
 
 const BUSES := ["Music", "Ambience", "SFX", "UI"] # Master always exists
 const BUS_OF := {"master": "Master", "music": "Music", "ambience": "Ambience", "sfx": "SFX", "ui": "UI"}
 const RATE := 22050
 const AMBIENCE_S := 16.0
-const MUSIC_S := 8.0          # 4 bars at 120 bpm
+const MUSIC_S := 8.0          # 4 bars at 120 bpm (the synthesised fallback)
 const FADE_IN_S := 1.5        # [Sir R7]
 const FADE_OUT_S := 3.0       # [Sir R7]
-const DUCK := 0.6             # ambience drops by this share at full music [design]
+const DUCK := 0.0             # the forest is never ducked under the music [Sir, A-AUD-01]
+const DIR := "res://assets/audio/map1/"
+const STING_DUCK_DB := -4.0   # the music under a sting
+const STING_ATTACK_S := 0.3
+const STING_RELEASE_S := 1.0
+const CAMP_DB := -10.0        # the bed in the camp, sheltered
+const CAMP_CUTOFF_HZ := 2500.0
+const OPEN_CUTOFF_HZ := 20000.0
+const ENTRY_AT_M := 3.0       # the entry sting, this far into Pathway #0
+const SEAL_GAP_S := 4.0
+## The watched layer. every: [min, max] s of exploration between plays; dist: m from the
+## listener; behind: 90-270 deg from facing (else any direction); chance: per due time.
+const ONESHOTS := {
+	"whisper": {"file": "whisper", "every": [45.0, 90.0], "dist": [8.0, 14.0], "behind": true, "lift": -0.6},
+	"steps": {"file": "stalker_steps", "every": [90.0, 180.0], "dist": [12.0, 20.0], "behind": true, "lift": -1.5, "pathway_only": true, "pitch": 0.05, "drift": 1.2},
+	"scream": {"file": "scream", "every": [180.0, 360.0], "dist": [30.0, 45.0], "behind": false, "lift": 0.0, "chance": 0.5, "once_per_pathway": true, "after_entry_s": 20.0},
+}
+const RETRY_S := 5.0          # a due one-shot whose place rule fails tries again this much later
 
 var music: AudioStreamPlayer
 var ambience: AudioStreamPlayer
+var sting: AudioStreamPlayer  # entry sting and fog seal (2D, SFX)
+var voices: Array = []        # the watched layer: {player: AudioStreamPlayer3D, drift}
 var level := 0.0              # music 0..1 (the fade)
+var camp_open := 1.0          # 0 in the camp .. 1 open forest
+var sting_db := 0.0           # the music's sting duck now (0..STING_DUCK_DB)
+var clock := 0.0              # presentation seconds this run
+var sched := 0.0              # exploration seconds this run (the watched layer's clock)
+var next_at := {}             # one-shot -> sched time it is due
+var entry_played := false
+var entry_at := -INF
+var last_seal_at := -INF
+var scream_pathway := -1
+var music_pos := 0.0
+var counts := {}              # tests: entry, seal, seal_skipped, whisper, steps, scream
+var played: Array = []        # tests: [sched, kind, position]
+var rng := RandomNumberGenerator.new()
+var files := {}               # name -> stream (null when missing)
 
 static var _streams := {}
 
@@ -39,20 +78,55 @@ static func apply_volumes(v: Dictionary) -> void:
 		var i := AudioServer.get_bus_index(String(BUS_OF.get(key, "")))
 		if i >= 0: AudioServer.set_bus_volume_db(i, linear_to_db(maxf(float(v[key]), 0.0001)))
 
+## The camp's low-pass on the Ambience bus (made once).
+static func camp_filter() -> AudioEffectLowPassFilter:
+	ensure_buses()
+	var b := AudioServer.get_bus_index("Ambience")
+	for i in AudioServer.get_bus_effect_count(b):
+		var e := AudioServer.get_bus_effect(b, i)
+		if e is AudioEffectLowPassFilter: return e
+	var f := AudioEffectLowPassFilter.new()
+	f.cutoff_hz = OPEN_CUTOFF_HZ
+	AudioServer.add_bus_effect(b, f)
+	return f
+
+static func load_file(nm: String, looped: bool) -> AudioStream:
+	var path := DIR + nm + ".ogg"
+	if not ResourceLoader.exists(path): return null
+	var st: AudioStream = load(path)
+	if st is AudioStreamOggVorbis: (st as AudioStreamOggVorbis).loop = looped
+	return st
+
 func _ready() -> void:
 	ensure_buses()
+	for nm in ["forest_bed", "combat_music"]: files[nm] = load_file(nm, true)
+	for nm in ["forest_entry", "fog_seal", "whisper", "stalker_steps", "scream"]: files[nm] = load_file(nm, false)
 	ambience = AudioStreamPlayer.new()
 	ambience.name = "Ambience"
 	ambience.bus = "Ambience"
-	ambience.stream = stream("ambience")
+	ambience.stream = files.forest_bed if files.forest_bed != null else stream("ambience")
 	add_child(ambience)
 	music = AudioStreamPlayer.new()
 	music.name = "Music"
 	music.bus = "Music"
-	music.stream = stream("music")
+	music.stream = files.combat_music if files.combat_music != null else stream("music")
 	music.volume_db = linear_to_db(0.0001)
 	add_child(music)
-	ambience.play()
+	sting = AudioStreamPlayer.new()
+	sting.name = "Sting"
+	sting.bus = "SFX"
+	add_child(sting)
+	for i in 3:
+		var v := AudioStreamPlayer3D.new()
+		v.name = "Watched%d" % i
+		v.bus = "SFX"
+		v.unit_size = 6.0
+		v.max_distance = 50.0
+		v.attenuation_filter_cutoff_hz = 3000.0 # far sounds go dull
+		add_child(v)
+		voices.append({"player": v, "drift": Vector3.ZERO})
+	camp_filter()
+	reset()
 
 # Shutdown / world teardown: stop the players and drop the static stream cache,
 # which otherwise outlives the scene tree and is reported as leaked at exit
@@ -60,25 +134,133 @@ func _ready() -> void:
 func _exit_tree() -> void:
 	if ambience: ambience.stop()
 	if music: music.stop()
+	if sting: sting.stop()
+	for v in voices: v.player.stop()
+	for pl in [ambience, music, sting]: if pl: pl.stream = null # the Ogg files and their playbacks go with the node
+	for v in voices: v.player.stream = null
+	files.clear()
 	_streams.clear()
 
-func reset() -> void:
+## A new run or a respawn: the song from 0:00, the entry sting armed, the watched layer
+## re-seeded (`seed`: the run's), the bed from a random point.
+func reset(seed := 0) -> void:
 	level = 0.0
+	sting_db = 0.0
+	music_pos = 0.0
 	music.stop()
+	sting.stop()
+	for v in voices: v.player.stop()
+	clock = 0.0
+	sched = 0.0
+	entry_played = false
+	entry_at = -INF
+	last_seal_at = -INF
+	scream_pathway = -1
+	counts = {}
+	played = []
+	rng.seed = hash(seed) ^ 0xA0D1
+	next_at = {}
+	for k in ONESHOTS: next_at[k] = _draw_every(k)
+	if ambience.stream != null and is_inside_tree():
+		ambience.play(rng.randf_range(0.0, maxf(ambience.stream.get_length() - 1.0, 0.0)))
 	_apply()
 
-# Per tick (presentation clock): fade toward the combat state.
-func tick(delta: float, in_combat: bool) -> void:
+func _draw_every(k: String) -> float:
+	var e: Array = ONESHOTS[k].every
+	return sched + rng.randf_range(float(e[0]), float(e[1]))
+
+## Per tick (presentation clock). ctx (all optional): camp_open (0 camp .. 1 open),
+## pathway0_along (m into Pathway #0, -1 elsewhere), on_pathway, pathway_id, listener
+## (Transform3D: the camera), quiet (paused or the Grimoire open: the watched layer waits).
+func tick(delta: float, in_combat: bool, ctx := {}) -> void:
+	clock += delta
 	var target := 1.0 if in_combat else 0.0
 	if level < target: level = minf(target, level + delta / FADE_IN_S)
 	elif level > target: level = maxf(target, level - delta / FADE_OUT_S)
-	if level > 0.0 and not music.playing: music.play()
-	elif level <= 0.0 and music.playing: music.stop()
+	if level > 0.0 and not music.playing: music.play(music_pos) # resumes where it left off this run
+	elif level <= 0.0 and music.playing:
+		music_pos = music.get_playback_position()
+		music.stop()
+	camp_open = clampf(float(ctx.get("camp_open", 1.0)), 0.0, 1.0)
+	if not entry_played and float(ctx.get("pathway0_along", -1.0)) >= ENTRY_AT_M:
+		entry_played = true
+		entry_at = clock
+		_sting("forest_entry", "entry")
+	var duck_target := STING_DUCK_DB if sting.playing else 0.0
+	if sting_db > duck_target: sting_db = maxf(duck_target, sting_db + STING_DUCK_DB * delta / STING_ATTACK_S)
+	elif sting_db < duck_target: sting_db = minf(duck_target, sting_db - STING_DUCK_DB * delta / STING_RELEASE_S)
+	for v in voices:
+		if v.player.playing: v.player.global_position += v.drift * delta
+	if not in_combat and level <= 0.0 and not bool(ctx.get("quiet", false)):
+		sched += delta # the watched layer only runs while exploring
+		_watched(ctx)
 	_apply()
 
+## The fog seal: a pathway or the camp closing behind the player (at most once per 4 s).
+func seal() -> void:
+	if clock - last_seal_at < SEAL_GAP_S:
+		counts.seal_skipped = int(counts.get("seal_skipped", 0)) + 1
+		return
+	last_seal_at = clock
+	_sting("fog_seal", "seal")
+
+func _sting(file: String, key: String) -> void:
+	counts[key] = int(counts.get(key, 0)) + 1
+	var st: AudioStream = files.get(file)
+	if st == null or not is_inside_tree(): return
+	sting.stream = st
+	sting.play()
+
+func _watched(ctx: Dictionary) -> void:
+	for k in ONESHOTS:
+		if sched < float(next_at[k]): continue
+		var spec: Dictionary = ONESHOTS[k]
+		var pid := int(ctx.get("pathway_id", -1))
+		if spec.get("pathway_only", false) and not bool(ctx.get("on_pathway", false)):
+			next_at[k] = sched + RETRY_S
+			continue
+		if spec.get("once_per_pathway", false) and pid >= 0 and pid == scream_pathway:
+			next_at[k] = sched + RETRY_S
+			continue
+		if clock - entry_at < float(spec.get("after_entry_s", 0.0)):
+			next_at[k] = sched + RETRY_S
+			continue
+		next_at[k] = _draw_every(k)
+		if rng.randf() >= float(spec.get("chance", 1.0)): continue
+		if spec.get("once_per_pathway", false): scream_pathway = pid
+		_play_watched(k, spec, ctx)
+
+func _play_watched(k: String, spec: Dictionary, ctx: Dictionary) -> void:
+	var lt: Transform3D = ctx.get("listener", Transform3D.IDENTITY)
+	var fwd := -lt.basis.z
+	fwd.y = 0.0
+	fwd = fwd.normalized() if fwd.length() > 0.01 else Vector3.FORWARD
+	var ang := rng.randf_range(PI * 0.5, PI * 1.5) if spec.behind else rng.randf_range(0.0, TAU)
+	var dir := fwd.rotated(Vector3.UP, ang)
+	var d: Array = spec.dist
+	var at := lt.origin + dir * rng.randf_range(float(d[0]), float(d[1])) + Vector3(0, float(spec.lift), 0)
+	var pitch := 1.0 + rng.randf_range(-1.0, 1.0) * float(spec.get("pitch", 0.0))
+	var side := dir.cross(Vector3.UP).normalized() * float(spec.get("drift", 0.0)) * (1.0 if rng.randf() < 0.5 else -1.0)
+	counts[k] = int(counts.get(k, 0)) + 1
+	played.append([snappedf(sched, 0.001), k, at.snapped(Vector3.ONE * 0.01)])
+	var st: AudioStream = files.get(String(spec.file))
+	if st == null or not is_inside_tree(): return
+	var slot: Dictionary = voices[0]
+	for v in voices:
+		if not v.player.playing:
+			slot = v
+			break
+	var p: AudioStreamPlayer3D = slot.player
+	p.stream = st
+	p.global_position = at
+	p.pitch_scale = pitch
+	slot.drift = side
+	p.play()
+
 func _apply() -> void:
-	music.volume_db = linear_to_db(maxf(level, 0.0001))
-	ambience.volume_db = linear_to_db(1.0 - DUCK * level)
+	music.volume_db = linear_to_db(maxf(level, 0.0001)) + sting_db
+	ambience.volume_db = linear_to_db(1.0 - DUCK * level) + lerpf(CAMP_DB, 0.0, camp_open)
+	camp_filter().cutoff_hz = lerpf(CAMP_CUTOFF_HZ, OPEN_CUTOFF_HZ, camp_open * camp_open)
 
 func ambience_gain() -> float:
 	return 1.0 - DUCK * level

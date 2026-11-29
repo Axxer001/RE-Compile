@@ -34,6 +34,9 @@ func run() -> void:
 	c._map1_step(0.0, c.session.run.time)
 	c.rules.phase = "cooldown"
 	c.rules.cooldown_left = 999.0
+	if c.route != null and c.route.node(c.rules.node_id).has("cooldown_left"): # [plan-map1-branching-route] the tree holds each chunk's cooldown
+		c.route.node(c.rules.node_id).cleared = true
+		c.route.node(c.rules.node_id).cooldown_left = 999.0
 	for i in 30: await RenderingServer.frame_post_draw
 	var out := {}
 	for reach in [25.0, 40.0, 25.0, 40.0]:

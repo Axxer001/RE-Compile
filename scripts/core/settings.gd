@@ -27,12 +27,14 @@ var ads_fov_scale := true # also scale ADS by tan(ads_fov/2)/tan(fov/2), Apex-st
 var invert_y := false
 var damage_numbers := true # floating damage numbers [R14]
 var book_hand := "left"     # the held grimoire's hand; the wand takes the other [Sir, 2026-11-20]
+const CHARACTERS := ["wizard", "wizardess"] # CH-01 [Sir, 2026-11-29]: the Wizard by default; cosmetic only
+var character := "wizard"
 # Graphics [Sir, 2026-11-14]. Saved under [graphics]. The quality keys follow the
 # preset (Low / Medium / High); changing one by hand makes the preset Custom.
 const WINDOW_SIZES := [Vector2i(1280, 720), Vector2i(1600, 900), Vector2i(1920, 1080), Vector2i(2560, 1440)]
 const FPS_CAPS := [0, 60, 120, 144, 165]          # 0 = unlimited
 const GFX_DEFAULTS := {"preset": "high", "window_mode": 0, "window_size": 0, "vsync": true, "fps_cap": 0,
-	"fov": 90.0, "shadows": 2, "volumetric_fog": true, "tree_distance": 40.0, "effects": 2, "film_grain": 2, "camera_shake": true}
+	"fov": 90.0, "shadows": 2, "volumetric_fog": true, "tree_distance": 40.0, "effects": 2, "film_grain": 2, "camera_shake": 100.0} # camera_shake: Screen shake, 0..100 % [Sir, 2026-11-29]
 const QUALITY_KEYS := ["shadows", "volumetric_fog", "tree_distance", "effects", "grass_distance"]
 const PRESETS := {
 	"low": {"shadows": 0, "volumetric_fog": false, "tree_distance": 20.0, "effects": 0, "grass_distance": 20.0},
@@ -61,14 +63,17 @@ static func _clean_gfx(key: String, value: Variant) -> Variant:
 		"fov": return clampf(float(value), 70.0, 110.0)
 		"shadows", "effects", "film_grain": return clampi(int(value), 0, 2)
 		"tree_distance": return clampf(float(value), 20.0, 60.0)
-		"vsync", "volumetric_fog", "camera_shake": return bool(value)
+		"vsync", "volumetric_fog": return bool(value)
+		"camera_shake": # a slider since 2026-11-29; an old saved checkbox reads as 100 % / 0 %
+			if value is bool: return 100.0 if value else 0.0
+			return clampf(float(value), 0.0, 100.0)
 		"preset": return String(value) if String(value) in ["low", "medium", "high", "custom"] else "custom"
 	return value
 
 var infinite_mana := false # debug [Sir, 2026-11-14]: "Infinite Mana + No Cooldown": MP never spent or required, every cooldown 0
 const DEFAULT_GRASS := 25.0
 var grass_distance := DEFAULT_GRASS # metres of grass round the player [Sir, 2026-11-13]
-const DEFAULT_VOLUMES := {"master": 1.0, "music": 0.8, "ambience": 0.8, "sfx": 1.0, "ui": 1.0} # per bus, 0..1 [Sir R7]
+const DEFAULT_VOLUMES := {"master": 1.0, "music": 0.55, "ambience": 0.8, "sfx": 1.0, "ui": 1.0} # per bus, 0..1 [Sir R7]
 var volumes := DEFAULT_VOLUMES.duplicate()
 var path := PATH         # where save()/load_from() go by default; "" = not persisted (GameSession under tests)
 var bindings := {}       # action -> Array of event dicts (len SLOTS; {} = empty)
@@ -162,6 +167,7 @@ func set_value(key: String, value: Variant) -> void:
 		"invert_y": invert_y = bool(value)
 		"damage_numbers": damage_numbers = bool(value)
 		"book_hand": book_hand = "left" if String(value) == "left" else "right"
+		"character": character = String(value) if String(value) in CHARACTERS else "wizard"
 		"infinite_mana": infinite_mana = bool(value)
 		"gfx_preset":
 			if String(value) == "custom": gfx.preset = "custom"
@@ -220,6 +226,7 @@ func reset() -> void:
 	invert_y = false
 	damage_numbers = true
 	book_hand = "left"
+	character = "wizard"
 	infinite_mana = false
 	grass_distance = DEFAULT_GRASS
 	gfx = GFX_DEFAULTS.duplicate()
@@ -248,6 +255,7 @@ func save(to := "") -> int:
 	cf.set_value("mouse", "invert_y", invert_y)
 	cf.set_value("display", "damage_numbers", damage_numbers)
 	cf.set_value("display", "book_hand", book_hand)
+	cf.set_value("display", "character", character)
 	cf.set_value("debug", "infinite_mana", infinite_mana)
 	for k in gfx: cf.set_value("graphics", k, gfx[k])
 	cf.set_value("display", "grass_distance", grass_distance)
@@ -271,6 +279,8 @@ func load_from(from := "") -> bool:
 	invert_y = bool(cf.get_value("mouse", "invert_y", false))
 	damage_numbers = bool(cf.get_value("display", "damage_numbers", true))
 	book_hand = "left" if String(cf.get_value("display", "book_hand", "left")) == "left" else "right"
+	character = String(cf.get_value("display", "character", "wizard"))
+	if not character in CHARACTERS: character = "wizard"
 	infinite_mana = bool(cf.get_value("debug", "infinite_mana", false))
 	gfx = GFX_DEFAULTS.duplicate()
 	for k in GFX_DEFAULTS: gfx[k] = _clean_gfx(k, cf.get_value("graphics", k, GFX_DEFAULTS[k]))

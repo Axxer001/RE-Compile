@@ -197,7 +197,7 @@ func _detonate(s: Dictionary, at: Vector3, now: float, ctx: Dictionary) -> Dicti
 	detonating = ""
 	detonations.append(rec)
 	if ctx.has("noise"): ctx.noise.emit_noise(at, float(k.noise), "blast", "player", now)
-	_burst(at, s.kind, now, float(s.get("aoe", k.aoe)))
+	_burst(at, s.kind, now, float(s.get("aoe", k.aoe)), s.has("retro"))
 	_remove(s)
 	return rec
 
@@ -316,7 +316,8 @@ static func _burst_parts(kind: String) -> Array:
 	return _burst_res[kind]
 
 ## `aoe`: this shot's blast radius; the flash's sphere and light follow it (CIN's charge: 3-6 m).
-func _burst(at: Vector3, kind: String, now: float, aoe := -1.0) -> void:
+## `retro`: RetroFx draws this blast (its own flash and light): only the scorch decal is kept.
+func _burst(at: Vector3, kind: String, now: float, aoe := -1.0, retro := false) -> void:
 	if root == null: return
 	var n: Node3D = null
 	while n == null and not _free_bursts[kind].is_empty():
@@ -343,8 +344,9 @@ func _burst(at: Vector3, kind: String, now: float, aoe := -1.0) -> void:
 	var f: float = aoe / float(k2.aoe) if aoe > 0.0 else 1.0
 	(n.get_child(0) as Node3D).scale = Vector3.ONE * f
 	(n.get_child(1) as OmniLight3D).omni_range = float(k2.aoe) * 2.0 * f
+	(n.get_child(1) as OmniLight3D).visible = not retro
 	n.set_meta("aoe", float(k2.aoe) * f) # tests: the drawn blast radius
 	n.visible = true
 	n.global_position = at
 	_flashes.append([n, now + 0.15])
-	if vfx != null: vfx.explosion(at, kind, now, NAN, aoe)
+	if vfx != null: vfx.explosion(at, kind, now, NAN, aoe, not retro)

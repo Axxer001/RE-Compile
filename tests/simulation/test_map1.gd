@@ -1,16 +1,16 @@
 extends RefCounted
 # Map 1, the Dark Forest [Sir, 2026-11-20; docs/spec-map1-dark-forest.md §6]:
-# the rules over many seeds (encounter odds, the spawn mix, drop rates, two
-# exits), the state machine (3 s start, a roll every 3 s, at most 5 alive,
-# spawning stops at the objective, combat ends only on a clear field, the
-# cooldown, no combat in a pathway), then the world as the game builds it: the
-# camp walled off from the town and unloaded past the point of no return,
-# pathways fogging over and unloading behind, the wrap (seamless tiles, enemies
-# re-centred and reaching the player across the edge), page drops, the
-# objectives line, and death back to the camp with found pages kept.
+# the rules on the branching route [plan-map1-branching-route]: the state machine (0.5 s inside, the
+# 3 m blackout, a fight's hostiles from the chunk's slot budget in groups, each kill releasing the next,
+# combat ending only on a clear field, the 90 s cooldown, a cleared chunk reopening without a fight, no
+# combat in a pathway), then the world as the game builds it: the camp walled off from the town and
+# unloaded past Pathway #0's midpoint, pathways fogging over and unloading behind, the wrap (seamless
+# tiles, enemies re-centred and reaching the player across the edge), the tree's exits, and death back
+# to the camp.
 
 const DT := 1.0 / 60.0
 const Rules = preload("res://scripts/core/map1_rules.gd")
+const RouteTree = preload("res://scripts/core/route_tree.gd")
 const World = preload("res://scripts/world/map1_world.gd")
 const DamagePacket = preload("res://scripts/combat/damage_packet.gd")
 const N := 20000
@@ -178,120 +178,104 @@ static func flattest_up(node: Node) -> float:
 					node.set_meta("steepest_tri", [vtx[t0], vtx[t0 + 1], vtx[t0 + 2]])
 	return lowest
 
+## Holds a fight's spawns (none released) while it goes on: a long queue, no group out.
+static func _hold(c: Node3D) -> void:
+	c.rules.queue = []
+	for i in 40: c.rules.queue.append("sprite")
+	c.rules.group = 0
+
 static func run(check: Callable, c: Node3D) -> void:
 	_rules(check)
 	await _world(check, c)
 
 # ---- the rules, pure ----------------------------------------------------------------------
 static func _rules(check: Callable) -> void:
+	# The branching route [plan-map1-branching-route]: the rules run the tree's chunk the player is in.
 	var r := Rules.new()
 	r.reset(7)
-	check.call(not r.has_method("encounter_roll"), "no pathway encounters: enemies only in a fight [Sir, 2026-11-22]")
-	var mix := {"sprite": 0, "ghoul": 0, "mortus": 0}
-	for i in N: mix[r.pick_kind()] += 1
-	check.call(absf(mix.sprite / float(N) - 0.4) < 0.015 and absf(mix.ghoul / float(N) - 0.4) < 0.015 and absf(mix.mortus / float(N) - 0.2) < 0.012, "spawn mix: Sprite %.1f%%, Ghoul %.1f%%, Mortus %.1f%% (spec 40/40/20)" % [100.0 * mix.sprite / N, 100.0 * mix.ghoul / N, 100.0 * mix.mortus / N])
-	# Drop rates over many seeds: kills on a page objective, one kind at a time.
-	var drops := {"sprite": [0, 0], "ghoul": [0, 0], "mortus": [0, 0]}
-	for sd in 200:
-		r.reset(1000 + sd)
-		for kind in drops:
-			for k in 50:
-				r.phase = "combat"
-				r.objective = {"kind": "page", "kills": 0, "goal": 20, "met": false}
-				drops[kind][1] += 1
-				if r.on_kill(kind): drops[kind][0] += 1
-	var rate := func(k: String) -> float: return float(drops[k][0]) / float(drops[k][1])
-	check.call(absf(rate.call("sprite") - 0.2) < 0.015 and absf(rate.call("ghoul") - 0.2) < 0.015 and absf(rate.call("mortus") - 0.5) < 0.02, "page drops per kill over 200 seeds: Sprite %.1f%%, Ghoul %.1f%%, Mortus %.1f%% (spec 20/20/50)" % [100 * rate.call("sprite"), 100 * rate.call("ghoul"), 100 * rate.call("mortus")])
-	r.reset(3)
-	r.phase = "combat"
-	r.objective = {"kind": "kills", "kills": 0, "goal": 20, "met": false}
-	var any_drop := false
-	for k in 200: any_drop = r.on_kill("mortus") or any_drop
-	check.call(not any_drop and r.objective.met, "a kill objective never drops a page (pages drop only on a first fight's page objective)")
-
+	check.call(not r.has_method("encounter_roll") and not r.has_method("hud_line") and not "DROP" in Rules.new().get_script().get_script_constant_map(), "no pathway encounters, no page drops, no objectives line [plan §4, §5]")
+	check.call(is_equal_approx(Rules.VIS.blackout, 3.0) and is_equal_approx(Rules.VIS.combat, 40.0), "visibility: the blackout 3 m (was 5), a fight 40 m (was 30)")
 	# The state machine.
 	r.reset(11)
-	check.call(r.phase == "camp" and r.hud_line(0).begins_with("Camp"), "a run starts at the camp")
+	check.call(r.phase == "camp", "a run starts at the camp")
 	r.enter_pathway()
 	var in_path := []
-	for i in int(200.0 / DT): in_path.append_array(r.step(DT, false, 0, true))
-	check.call(r.phase == "pathway" and in_path.is_empty() and r.hud_line(0) == "Pathway", "in a pathway no combat ever starts (200 s)")
-	r.enter_chunk()
+	for i in int(200.0 / DT): in_path.append_array(r.step(DT, false, 0))
+	check.call(r.phase == "pathway" and in_path.is_empty(), "in a pathway no combat ever starts (200 s)")
+	var line: Array = r.tree.main_line()
+	r.enter_chunk(int(line[1].id))
 	var ev := []
-	for i in int(20.0 / DT): ev.append_array(r.step(DT, false, 0, true))
-	check.call(r.phase == "entering" and ev.is_empty() and r.timed_visibility() < 0.0, "in a chunk short of 3 m in (not at full visibility), no fight starts (20 s)")
-	ev = r.step(DT, true, 0, true)
-	check.call(r.phase == "starting" and ev.size() == 1 and ev[0].event == "combat_starting", "3 m in (60 m visibility): the fight's blackout begins")
-	for i in int(1.0 / DT): ev.append_array(r.step(DT, true, 0, true))
+	for i in int(20.0 / DT): ev.append_array(r.step(DT, false, 0))
+	check.call(r.phase == "entering" and ev.is_empty() and r.timed_visibility() < 0.0 and r.node_id == int(line[1].id), "at a chunk's mouth, not inside, no fight starts (20 s)")
+	for i in int(0.45 / DT): ev.append_array(r.step(DT, true, 0))
+	var not_yet: bool = r.phase == "entering"
+	for i in int(0.1 / DT): ev.append_array(r.step(DT, true, 0))
+	check.call(not_yet and r.phase == "starting" and ev.size() == 1 and ev[0].event == "combat_starting", "0.5 s inside a ready chunk: In-Combat, the fight's blackout begins")
+	for i in int(1.0 / DT): ev.append_array(r.step(DT, true, 0))
 	var mid_fade: float = r.timed_visibility()
-	ev = r.step(DT, false, 0, true)
-	check.call(mid_fade < 60.0 and mid_fade > 5.0 and r.phase == "entering" and ev.size() == 1 and ev[0].event == "start_cancelled", "stepping back out mid-fade (%.0f m) cancels it" % mid_fade)
+	ev = r.step(DT, false, 0)
+	check.call(mid_fade < 60.0 and mid_fade > 3.0 and r.phase == "entering" and ev.size() == 1 and ev[0].event == "start_cancelled", "stepping back out mid-fade (%.0f m) cancels it" % mid_fade)
 	ev = []
-	for i in int((Rules.swap_s() - 0.1) / DT): ev.append_array(r.step(DT, true, 0, true))
+	while r.phase != "starting": ev.append_array(r.step(DT, true, 0))
+	for i in int((Rules.swap_s() - 0.1) / DT): ev.append_array(r.step(DT, true, 0))
 	var dark: float = r.timed_visibility()
 	var before_swap: bool = r.phase == "starting" and not ev.any(func(e): return e.event == "combat_start")
-	for i in int(0.2 / DT): ev.append_array(r.step(DT, true, 0, true))
+	for i in int(0.2 / DT): ev.append_array(r.step(DT, true, 0))
 	var starts: Array = ev.filter(func(e): return e.event == "combat_start")
-	check.call(before_swap and absf(dark - 5.0) < 0.01 and r.phase == "combat" and starts.size() == 1 and starts[0].objective == "page", "the fade reaches 5 m in 3 s; the fight starts at the hold's middle (%.2f s); the first fight with pages missing wants a page" % Rules.swap_s())
+	check.call(before_swap and absf(dark - 3.0) < 0.01 and r.phase == "combat" and starts.size() == 1, "the fade reaches 3 m in 3 s; the fight starts at the hold's middle (%.2f s)" % Rules.swap_s())
+	var budget: int = int(line[1].budget)
+	var cost := 0
+	var rolled: Array = r.tree.roll_spawns(int(line[1].id)).queue
+	for k in rolled: cost += int(RouteTree.COST[k])
+	check.call(cost == budget and int(starts[0].hostiles) == rolled.size(), "the fight's hostiles fill main chunk 1's slot budget (%d)" % budget)
 	var v0: float = r.timed_visibility()
-	for i in int((float(Rules.T.hold_s) * 0.5 + float(Rules.T.fade_up_s) + 0.05) / DT): r.step(DT, true, 9, true)
-	check.call(absf(v0 - 5.0) < 0.01 and absf(r.timed_visibility() - 30.0) < 0.01, "then visibility opens out from 5 m to the fight's 30 m in %.1f s" % Rules.T.fade_up_s)
-	r.spawn_s = 0.0
-	check.call(r.hud_line(0) == "Find a page", "objectives line: Find a page")
-	var spawned := 0
+	for i in int((float(Rules.T.hold_s) * 0.5 + float(Rules.T.fade_up_s) + 0.05) / DT): ev.append_array(r.step(DT, true, 9)) # a group out: none released
+	check.call(absf(v0 - 3.0) < 0.01 and absf(r.timed_visibility() - 40.0) < 0.01, "then visibility opens out from 3 m to the fight's 40 m in %.1f s" % Rules.T.fade_up_s)
+	# Groups: never more than `group` alive; each kill releases the next.
+	r.reset(21)
+	line = r.tree.main_line()
+	var deep: Dictionary = line[5]
+	r.enter_chunk(int(deep.id))
 	var alive := 0
-	var at_cap := true
-	for i in int(60.0 / DT):
-		for e in r.step(DT, true, alive, true):
+	var spawned := 0
+	var peak := 0
+	var kills := 0
+	var ended := false
+	for i in int(400.0 / DT):
+		for e in r.step(DT, true, alive):
 			if e.event == "spawn":
 				spawned += 1
 				alive += 1
-		if alive > 5: at_cap = false
-	check.call(alive == 5 and at_cap and spawned == 5, "a roll every 3 s spawns enemies, never more than 5 alive (%d spawned in 60 s)" % spawned)
-	alive = 2
-	var rolls := 0
-	r.spawn_s = 0.0
-	for i in int(3000.0 / DT):
-		for e in r.step(DT, true, alive, true): if e.event == "spawn": rolls += 1
-		alive = 2 # the test keeps it below the cap
-	check.call(rolls >= 650 and rolls <= 750, "about 70%% of the rolls spawn (%d of 1000 in 3000 s)" % rolls)
-	r.objective.met = true
-	var after_met := []
-	for i in int(30.0 / DT): after_met.append_array(r.step(DT, true, 3, true))
-	check.call(after_met.is_empty() and r.phase == "combat" and r.hud_line(3) == "Clear the field · 3 left", "at the objective spawning stops; combat goes on while enemies are alive ('Clear the field · 3 left')")
-	var ended := r.step(DT, true, 0, true)
-	check.call(r.phase == "ending" and ended.size() == 1 and ended[0].event == "combat_end", "the field clear: the fight ends and its blackout begins")
+			if e.event == "combat_end": ended = true
+		peak = maxi(peak, alive)
+		if r.phase == "combat" and alive > 0 and i % 30 == 0: # a kill every half second
+			alive -= 1
+			kills += 1
+			r.on_kill("sprite")
+		if ended: break
+	check.call(ended and peak <= r.group and peak >= 2 and spawned == kills, "a fight comes in groups of %d (peak %d alive); each kill releases the next; it ends when the last of %d falls" % [r.group, peak, spawned])
+	check.call(bool(deep.cleared) and float(deep.cooldown_left) > RouteTree.COOLDOWN_S - 1.0, "the cleared chunk starts its 90 s cooldown")
 	var opened := []
-	for i in int((Rules.swap_s() + 0.05) / DT): opened.append_array(r.step(DT, true, 0, true))
-	check.call(r.phase == "cooldown" and opened.size() == 1 and opened[0].event == "exits_open" and int(opened[0].count) in [1, 2], "at the hold's middle the cooldown opens %d exit(s)" % (int(opened[0].count) if opened.size() > 0 else 0))
-	for i in int((float(Rules.T.hold_s) * 0.5 + float(Rules.T.fade_up_s)) / DT): r.step(DT, true, 0, true)
-	check.call(absf(r.timed_visibility() - 60.0) < 0.05, "then visibility opens out to the closed field's 60 m")
-	var cd: String = r.hud_line(0)
+	for i in int((Rules.swap_s() + 0.05) / DT): opened.append_array(r.step(DT, true, 0))
+	var ways_n: int = r.tree.ways_out(int(deep.id)).size()
+	check.call(r.phase == "cooldown" and opened.size() == 1 and opened[0].event == "exits_open" and (opened[0].ways as Array).size() == ways_n and ways_n >= 3, "at the hold's middle every way out loads: %d exits and the way back" % ways_n)
+	for i in int((float(Rules.T.hold_s) * 0.5 + float(Rules.T.fade_up_s)) / DT): r.step(DT, true, 0)
+	check.call(absf(r.timed_visibility() - Rules.VIS.pathway) < 0.05, "then visibility opens to the pathway's 20 m [review #2]")
 	var idle := []
-	for i in int(130.0 / DT): idle.append_array(r.step(DT, false, 0, true))
-	var waits: bool = idle.is_empty() and r.phase == "cooldown" and r.cooldown_left == 0.0
-	idle = r.step(DT, true, 0, true)
-	var restarted: bool = idle.size() == 1 and idle[0].event == "combat_starting"
-	for i in int((Rules.swap_s() + 0.05) / DT): idle.append_array(r.step(DT, true, 0, true))
-	var again: Array = idle.filter(func(e): return e.event in ["exits_close", "combat_start"])
-	check.call(cd == "Choose a path" and waits and restarted and again.size() == 2 and again[0].event == "exits_close" and again[1].objective == "kills" and r.hud_line(0) == "Defeat 20 · 0/20", "the cooldown lasts 2 min (the objectives line: '%s', no timer); past it a fight restarts only with the player in the field, its blackout closing the exits; a later fight wants 20 kills" % cd)
-	r.reset(5)
-	r.enter_chunk()
-	var first_kills := []
-	for i in int((Rules.swap_s() + 0.1) / DT): first_kills.append_array(r.step(DT, true, 0, false))
-	var fk: Array = first_kills.filter(func(e): return e.event == "combat_start")
-	check.call(fk.size() == 1 and fk[0].objective == "kills", "a first fight with every page found wants 20 kills")
-	for k in 19: r.on_kill("sprite")
-	var nineteen: bool = not r.objective.met
-	r.on_kill("ghoul")
-	check.call(nineteen and r.objective.met, "the 20th kill meets the objective")
-	var twos := 0
-	for sd in 2000:
-		r.reset(5000 + sd)
-		r.phase = "ending"
-		r.phase_t = Rules.swap_s()
-		for e in r.step(DT, true, 0, true): if e.event == "exits_open" and int(e.count) == 2: twos += 1
-	check.call(absf(twos / 2000.0 - 0.3) < 0.03, "a second exit opens %.1f%% of the time (spec 30%%)" % (100.0 * twos / 2000.0))
+	for i in int(80.0 / DT): idle.append_array(r.step(DT, false, 0))
+	var waits: bool = idle.is_empty() and r.phase == "cooldown" and r.cooldown_left > 0.0
+	for i in int(10.0 / DT): idle.append_array(r.step(DT, false, 0))
+	var stay_out: bool = idle.is_empty()
+	for i in int(0.6 / DT): idle.append_array(r.step(DT, true, 0))
+	check.call(waits and stay_out and idle.size() == 1 and idle[0].event == "combat_starting", "the cooldown lasts 90 s; past it a fight restarts only with the player in the field")
+	# A cleared chunk re-entered on its cooldown opens without a fight.
+	r.reset(33)
+	line = r.tree.main_line()
+	r.tree.clear_chunk(int(line[2].id))
+	r.enter_chunk(int(line[2].id))
+	var op := []
+	for i in int((0.6 + Rules.swap_s() + 0.1) / DT): op.append_array(r.step(DT, true, 0))
+	check.call(r.phase == "cooldown" and op.size() == 1 and op[0].event == "exits_open", "re-entering a cleared chunk on its cooldown: its ways out load behind the 3 m blackout, no fight (backtracking)")
 	# Pathway pieces.
 	var g := RandomNumberGenerator.new()
 	var lens_ok := true
@@ -386,7 +370,7 @@ static func _world(check: Callable, c: Node3D) -> void:
 	c.training.enter() # M-05 [Sir, 2026-11-27]: the HUD said "Camp · enter the forest" in the Training Field
 	var field_line: String = c.zone_line()
 	c.training.leave()
-	check.call(camp_line == "Camp · enter the forest" and field_line == c.TRAINING_LINE, "the HUD's zone line names the Training Field there (%s), the camp at the camp (%s)" % [field_line, camp_line])
+	check.call(camp_line == "" and field_line == c.TRAINING_LINE, "the HUD's zone line names the Training Field there (%s); elsewhere the objectives line is retired for the minimap ('%s') [plan §5]" % [field_line, camp_line])
 	var flc: Array = floating(c, [m.camp], m.find_child("Valley", true, false))
 	check.call(flc[0] == 0 and flc[2] == 0 and flc[1] > 600, "no camp bamboo floats over the valley's ground (M-04): %d of %d stalks, %d of %d card samples; worst %.2f m (%s)" % flc)
 	var cr0: Array = card_report(m)
@@ -418,21 +402,24 @@ static func _world(check: Callable, c: Node3D) -> void:
 	steps(c, 0.1)
 	check.call(c.rules.phase == "pathway" and half_in < World.CAMP_FOG_END and half_in > Rules.VIS.camp and is_equal_approx(at_blend, Rules.VIS.camp) and is_equal_approx(m.visibility_at(p.global_position, c.rules), Rules.VIS.pathway) and m.camp_loaded, "into Pathway #0: visibility closes from 260 m to 30 m over its first %.0f m (%.0f m at 1.5 m), then to 20 m; the camp stays loaded" % [World.CAMP_FOG_BLEND_M, half_in])
 	check.call(glow_on and glow_off, "the town (A-04) is lit from the camp, windows and lamps, and dark once the fog closes on Pathway #0 (lit %s, out %s)" % [glow_on, glow_off])
-	put(c, World.path_point(pw0.pts, World.UNLOAD_M + 1.0))
+	var mid0: float = maxf(World.UNLOAD_M, float(pw0.length) * 0.5)
+	put(c, World.path_point(pw0.pts, mid0 + 1.0))
 	steps(c, 0.1)
 	await tree.physics_frame
-	var back: Dictionary = c.world_ray(World.path_point(pw0.pts, 3.0) + Vector3(0, 1.2, 0), World.path_point(pw0.pts, 1.0) + Vector3(0, 1.2, 0)) # across the wall at 2 m (straight there)
-	check.call(not m.camp_loaded and m.camp == null and m.find_child("Town", false, false) == null and not back.is_empty() and String(back.collider.name) == "no_return", "%.0f m in (past the 20 m visibility) the camp unloads, a thicket and a wall closing the way back (camp %s, hit %s)" % [World.UNLOAD_M, m.camp_loaded, back.collider.name if not back.is_empty() else "nothing"])
-	var cur: MeshInstance3D = m.pathways[0].node.find_child("SealCurtain", false, false) if not m.pathways.is_empty() else null
-	var cur_at := -1.0
-	var thicket_at := -99.0
-	if cur:
-		cur_at = float(World.path_project(pw0.pts, cur.global_position).along)
-		var th: Node = m.pathways[0].node.find_child("ClosedThicket", false, false)
-		if th:
-			for f: Vector3 in th.get_meta("feet", PackedVector3Array()): thicket_at = maxf(thicket_at, float(World.path_project(pw0.pts, (th.get_parent() as Node3D).to_global(f)).along))
-	var cur_ok: bool = cur != null and (cur.material_override as ShaderMaterial).shader.resource_path.ends_with("fog_curtain.gdshader") and (cur.mesh as QuadMesh).size == Vector2(13.2, 10.0) and float(cur.get_meta("cover_to", 0.0)) == 1.0
-	check.call(cur_ok and cur_at - 2.0 > 1.0 and cur_at - 2.0 < 2.5 and cur_at - thicket_at >= 2.5, "the seal's fog curtain (fog_curtain, 13.2 x 10 m, cover to 1) stands %.1f m in front of its invisible wall, %.1f m before the thicket (past the 2.5 m soft contact) [M-03]" % [cur_at - 2.0, cur_at - thicket_at])
+	var back: Dictionary = c.world_ray(World.path_point(pw0.pts, 3.0) + Vector3(0, 1.2, 0), World.path_point(pw0.pts, 1.0) + Vector3(0, 1.2, 0)) # toward the camp, at waist height
+	check.call(not m.camp_loaded and m.camp == null and m.find_child("Town", false, false) == null and back.is_empty(), "%.0f m in (past the 20 m visibility) the camp unloads behind; no seal: the way back stays open (hit %s) [Sir, 2026-11-29]" % [mid0, back.collider.name if not back.is_empty() else "nothing"])
+	put(c, World.path_point(pw0.pts, 8.0)) # turn round, back toward the camp
+	steps(c, 0.1)
+	var camp_again: bool = m.camp_loaded and m.find_child("Town", false, false) != null
+	var chunk1_gone: bool = m.next_chunk.is_empty() and m.old_chunk.is_empty()
+	put(c, World.path_point(pw0.pts, mid0 + 1.0)) # and on again
+	steps(c, 0.1)
+	var built := 0
+	while m.jobs_pending() and built < 240: # main chunk 1, rebuilt ahead: its tiles and border are build jobs
+		c.session.step(DT)
+		built += 1
+	await tree.physics_frame
+	check.call(camp_again and chunk1_gone and not m.camp_loaded and not m.next_chunk.is_empty(), "turning round on Pathway #0 loads the camp again and unloads main chunk 1 behind; turning on again swaps them back (camp %s, chunk 1 gone %s)" % [camp_again, chunk1_gone])
 	var fp: Node3D = c.training.forest_portal if c.training else null
 	var fp_solid := false
 	if fp:
@@ -440,7 +427,8 @@ static func _world(check: Callable, c: Node3D) -> void:
 	check.call(fp != null and not fp.visible and not fp_solid and not fp.is_visible_in_tree(), "the camp's Training Field portal (and its sign and frame) goes with the camp: nothing of the camp shows later")
 	# The first combat chunk.
 	var ch: Dictionary = m.next_chunk
-	check.call(not ch.is_empty() and ch.index == 1, "Pathway #0 leads to the first combat chunk")
+	var main1: int = int(c.route.main_line()[1].id)
+	check.call(not ch.is_empty() and int(ch.node) == main1 and absf(float(pw0.length) - float(c.route.nodes[0].exits[0].length)) < 3.0, "Pathway #0 (%.0f m, the tree's) leads to main chunk 1" % float(pw0.length))
 	var only_own: bool = ch.tiles.keys().all(func(k): return ch.tiles[k].visible == (k == Vector2i.ZERO))
 	put(c, ch.centre + Vector3(0, 0, World.HALF - 1.5))
 	steps(c, 0.1)
@@ -463,16 +451,17 @@ static func _world(check: Callable, c: Node3D) -> void:
 		seam_gap = maxf(seam_gap, absf(float(hit.position.y) - World.field_world(ch, pe)) if not hit.is_empty() else 99.0)
 	check.call(seam_gap < 0.08, "Pathway #0's floor blends into the field: no step where they meet (%.3f m)" % seam_gap)
 	put(c, ch.centre + Vector3(0, 0, World.HALF - 4.0))
-	steps(c, 0.1)
-	check.call(entering and c.rules.phase == "starting" and is_equal_approx(Rules.VIS.peace, 60.0), "3 m in, at 60 m visibility, the fight's blackout begins")
+	steps(c, 0.3)
+	var short_of: bool = c.rules.phase == "entering"
+	steps(c, 0.3)
+	check.call(entering and short_of and c.rules.phase == "starting" and c.rules.node_id == main1, "0.5 s inside main chunk 1, the fight's blackout begins")
 	steps(c, Rules.swap_s() - 0.3)
 	var still_closed: bool = c.rules.phase == "starting" and not m.pathways.is_empty() and not ch.wrap
 	steps(c, 0.4)
 	await tree.physics_frame
-	check.call(still_closed and c.rules.phase == "combat" and c.rules.objective.kind == "page" and m.pathways.is_empty() and not is_instance_valid(ch.border) and ch.wrap and ch.tiles.size() == 9 and ch.tiles.values().all(func(t): return t.visible), "in the 5 m blackout the border and the pathway behind go, the field wraps round (3 x 3 tiles); the first fight wants a page")
+	check.call(still_closed and c.rules.phase == "combat" and m.pathways.is_empty() and not is_instance_valid(ch.border) and ch.wrap and ch.tiles.size() == 9 and ch.tiles.values().all(func(t): return t.visible), "in the 3 m blackout the border and the pathway behind go, only the combat chunk remains, wrapped round (3 x 3 tiles)")
 	steps(c, float(Rules.T.fade_up_s) + 0.2)
-	check.call(absf(m.visibility_at(p.global_position, c.rules) - Rules.VIS.combat) < 0.01, "then a fight's 30 m visibility")
-	check.call(c.mission_hud.text.begins_with("Find a page"), "the objectives line shows the objective ('%s')" % c.mission_hud.text.get_slice("\n", 0))
+	check.call(absf(m.visibility_at(p.global_position, c.rules) - Rules.VIS.combat) < 0.01, "then a fight's 40 m visibility")
 	# The field's collider is the surface height_at reads (navigation, spawns, drops).
 	var off_ground := 0.0
 	var g := RandomNumberGenerator.new()
@@ -486,8 +475,10 @@ static func _world(check: Callable, c: Node3D) -> void:
 	var grass_n := 0
 	for k in ch.grass: grass_n += (ch.grass[k] as MultiMesh).instance_count
 	check.call(grass_n >= int(World.CHUNK * World.CHUNK * World.FIELD_GRASS * 0.9), "BinbunGrass covers the field: %d cards per tile, shared by the 9 tiles" % grass_n)
-	# Spawns: 32-40 m out, at most 5, still 32 m+ after wrapping (the diagonals), fading in.
-	for e in live(c): c._to_reserve(e) # the pathway's encounter, if any: only fresh spawns count here
+	# Spawns: 34-40 m out (the 40 m fog's edge), a group at a time, still 32 m+ after wrapping, fading in.
+	for e in live(c): c._to_reserve(e) # only fresh spawns count here
+	c.rules.queue = []
+	for i in 12: c.rules.queue.append("sprite") # the fight goes on through the checks below (chunk 1's own budget is 3)
 	var ring_ok := true
 	var wrap_ok := true
 	var faded := true
@@ -503,13 +494,13 @@ static func _world(check: Callable, c: Node3D) -> void:
 			if not e.has_meta("m1_seen"):
 				e.set_meta("m1_seen", true)
 				var d: float = flat(e.global_position).distance_to(flat(pc))
-				if d < 31.0 or d > 41.0: ring_ok = false
+				if d < 33.0 or d > 41.0: ring_ok = false
 				var dd: Vector3 = e.global_position - pc
 				var near := Vector2(fposmod(dd.x + World.HALF, World.CHUNK) - World.HALF, fposmod(dd.z + World.HALF, World.CHUNK) - World.HALF)
 				if near.length() < 31.5: wrap_ok = false
 				var geo: Array = e.find_children("*", "GeometryInstance3D", true, false)
 				if geo.is_empty() or (geo[0] as GeometryInstance3D).transparency < 0.5: faded = false
-	check.call(most > 0 and most <= 5 and ring_ok, "enemies spawn 32-40 m out, just past the fog (at most %d alive)" % most)
+	check.call(most > 0 and most <= c.rules.group and ring_ok, "enemies spawn 34-40 m out, at the fog's edge, a group of %d at most (%d alive)" % [c.rules.group, most])
 	check.call(wrap_ok, "every spawn is still 32 m+ away at its nearest image after wrapping (the diagonals)")
 	check.call(faded, "a spawn starts faded out and fades in from the mist")
 	var fade_done := true
@@ -536,7 +527,7 @@ static func _world(check: Callable, c: Node3D) -> void:
 	var spr: CharacterBody3D = c._m1_place("sprite", p.global_position + Vector3(-14.0, 0, 0)) # across the edge, in the next tile
 	var start_d: float = flat(spr.global_position).distance_to(flat(p.global_position))
 	var reached := false
-	c.rules.objective.met = true # no more spawns while it walks
+	_hold(c) # no more spawns while it walks; the fight goes on
 	for i in int(10.0 / DT):
 		c.session.step(DT)
 		if flat(spr.global_position).distance_to(flat(p.global_position)) < 2.2: reached = true
@@ -544,7 +535,6 @@ static func _world(check: Callable, c: Node3D) -> void:
 	# On the hills: a diagonal crossing, a run up and down, a drop on a slope, a
 	# fireball grazing a crest, Pounce and Charge across slopes.
 	for e in live(c): c._to_reserve(e)
-	c.rules.objective.met = false # (the cross-edge check above set it to hold spawns)
 	c.spawning = false # no spawns while these run (combat itself goes on)
 	var corner: Vector3 = ch.centre + Vector3(ch.tile.x * World.CHUNK + World.HALF - 1.0, 0, ch.tile.y * World.CHUNK + World.HALF - 1.0)
 	put(c, corner)
@@ -616,40 +606,38 @@ static func _world(check: Callable, c: Node3D) -> void:
 	check.call(charged and not m_under, "Kostas Mortus charges across the hills and stays on the ground")
 	c._to_reserve(mor)
 	c.spawning = true
-	# The objective: kill until a page drops.
-	c.rules.objective.met = false
+	# The last of the fight: each kill releases the next until the budget is spent.
 	for e in live(c): c._to_reserve(e)
+	c.rules.queue = ["sprite", "sprite", "sprite"]
+	c.rules.group = 2
 	var serial := 77000
-	var dropped := ""
-	for i in 60:
-		var e2: CharacterBody3D = c._m1_place(["sprite", "ghoul", "mortus"][i % 3], p.global_position + Vector3(4, 0, 4))
-		serial += 1
-		kill(c, e2, serial)
-		for pid in c.page_pickups:
-			if c.page_pickups[pid].visible: dropped = pid
-		if dropped != "": break
-	var drop_at: Vector3 = c.page_pickups[dropped].global_position if dropped != "" else Vector3.ZERO
-	check.call(dropped != "" and c.rules.objective.met and flat(drop_at).distance_to(flat(p.global_position + Vector3(4, 0, 4))) < 1.0, "a kill drops a page where the enemy died (%s); the objective is met" % dropped)
-	var spawned_after := 0
-	for i in int(9.0 / DT):
+	var released := 0
+	var over_group := false
+	var phase_with_alive := ""
+	for i in int(20.0 / DT):
 		p.health.reset()
-		var before: int = live(c).size()
 		c.session.step(DT)
-		if live(c).size() > before: spawned_after += 1
-	check.call(spawned_after == 0, "spawning stops at the objective")
-	var lv2: Array = live(c)
-	var phase_with_alive: String = c.rules.phase
-	for e in lv2:
-		serial += 1
-		kill(c, e, serial)
-	c.session.step(DT)
-	check.call((lv2.is_empty() and c.rules.phase in ["ending", "cooldown"]) or (phase_with_alive == "combat" and c.rules.phase == "ending"), "the fight ends only once the field is clear; its blackout begins (phase %s, %d alive)" % [c.rules.phase, c.alive_count()])
+		var lv: Array = live(c)
+		if lv.size() > c.rules.group: over_group = true
+		if c.rules.phase != "combat": break
+		phase_with_alive = c.rules.phase
+		for e in lv:
+			if e.has_meta("m1_fade"): continue # once it has faded in
+			serial += 1
+			released += 1
+			kill(c, e, serial)
+	check.call(released == 3 and not over_group and c.rules.phase in ["ending", "cooldown"] and phase_with_alive == "combat", "each kill releases the next (never more than the group out); the fight ends once the last falls; its blackout begins (phase %s, %d released)" % [c.rules.phase, released])
 	var away := p.global_position
 	steps(c, Rules.swap_s() + 0.1)
+	var build_wait := 0
+	while (ch.has("exit_job") or m.jobs_pending()) and build_wait < 240: # the ways out build behind the blackout (the rules wait for them)
+		c.session.step(DT)
+		build_wait += 1
 	await tree.physics_frame
 	var tc: Vector3 = ch.centre + Vector3(ch.tile.x * World.CHUNK, 0, ch.tile.y * World.CHUNK)
 	var exits_n: int = c.rules.exits
-	check.call(c.rules.phase == "cooldown" and exits_n in [1, 2] and flat(p.global_position).distance_to(flat(tc)) < 0.5 and not ch.wrap and is_instance_valid(ch.border) and ch.tiles.keys().all(func(k): return ch.tiles[k].visible == (k == Vector2i.ZERO)), "in the blackout the player is moved to the middle of the field (from %.0f m off), which closes in bamboo round its own tile; %d exit(s)" % [flat(away).distance_to(flat(tc)), exits_n])
+	var want_n: int = c.route.ways_out(main1).size()
+	check.call(c.rules.phase == "cooldown" and exits_n == want_n and exits_n >= 2 and flat(p.global_position).distance_to(flat(tc)) < 0.5 and not ch.wrap and is_instance_valid(ch.border) and ch.tiles.keys().all(func(k): return ch.tiles[k].visible == (k == Vector2i.ZERO)), "in the blackout the player is moved to the middle of the field (from %.0f m off), which closes in bamboo round its own tile; the tree's %d ways out load" % [flat(away).distance_to(flat(tc)), exits_n])
 	var exits: Array = m.pathways.filter(func(q): return q.get("exit", false))
 	var edge_ok: bool = exits.size() == exits_n
 	var over := 0
@@ -660,25 +648,26 @@ static func _world(check: Callable, c: Node3D) -> void:
 		for a in range(1, int(q.length), 2):
 			var pt := World.path_point(q.pts, float(a))
 			if absf(pt.x - tc.x) < World.HALF - 0.05 and absf(pt.z - tc.z) < World.HALF - 0.05: over += 1
-	if exits.size() == 2:
-		for a in range(0, int(exits[0].length), 3):
-			var p0 := World.path_point(exits[0].pts, float(a))
-			for b in range(0, int(exits[1].length), 3):
-				if flat(p0).distance_to(flat(World.path_point(exits[1].pts, float(b)))) < 2.0 * World.WALL_OFF: over += 1
+	for i in exits.size():
+		for j in range(i + 1, exits.size()):
+			for a in range(0, int(exits[i].length), 3):
+				var p0 := World.path_point(exits[i].pts, float(a))
+				for b in range(0, int(exits[j].length), 3):
+					if flat(p0).distance_to(flat(World.path_point(exits[j].pts, float(b)))) < 2.0 * World.WALL_OFF: over += 1
+	var ways_ok := true
+	for q in exits:
+		var match_way := false
+		for w in c.route.ways_out(main1):
+			if (w[0] as Vector2i) == (q.dir as Vector2i) and int(w[2]) == int(q.to) and absf(float(w[1]) - float(q.length)) < 3.0: match_way = true
+		if not match_way: ways_ok = false
+	check.call(ways_ok, "each exit is the tree's: its edge, its length, the chunk it leads to")
 	var g2: int = bamboo_gaps(m, ch)
 	check.call(g2 == 0, "the bamboo round the closed field has no gaps where its exits join it (%d gaps)" % g2)
 	var cr1: Array = card_report(m)
 	check.call(cr1[0] > 20 and cr1[1] == 0 and cr1[2] == 0 and is_instance_valid(ch.border) and ch.border.find_child("CardRows", false, false) != null, "the closed field's treeline and its exits have their cards (%d segments): none over a lane or the field (%d), stalks in the front band (%d)" % cr1)
 	check.call(edge_ok and over == 0, "each exit's pathway starts on an edge of the field and runs outside it (and clear of the other): %d points too close" % over)
 	steps(c, float(Rules.T.hold_s) * 0.5 + float(Rules.T.fade_up_s) + 0.1)
-	check.call(absf(m.visibility_at(p.global_position, c.rules) - Rules.VIS.peace) < 0.01 and c.rules.hud_line(0) == "Choose a path" and (c.NEXT_WAVE_NOTICE % "2:00") in c.notices_shown, "the next wave's 2:00 shows as a notice when the fight ends; then the closed field's 60 m visibility, on cooldown")
-	# Touch the page (it was moved into the closed field).
-	var pg_at: Vector3 = c.page_pickups[dropped].global_position
-	check.call(absf(pg_at.x - tc.x) < World.HALF and absf(pg_at.z - tc.z) < World.HALF, "a page still on the ground is inside the closed field")
-	put(c, pg_at - Vector3(0, 0.6, 0))
-	c.session.step(DT)
-	check.call(c.try_interact(true) == "page" and s.grimoire.is_found(dropped), "a dropped page is picked up by touching it (F)")
-	c.try_interact(false)
+	check.call(absf(m.visibility_at(p.global_position, c.rules) - Rules.VIS.pathway) < 0.01 and (c.NEXT_WAVE_NOTICE % "1:30") in c.notices_shown, "the next wave's 1:30 shows as a notice when the fight ends; the fog opens to the pathway's 20 m, on cooldown")
 	# Take an exit; no combat in the pathway, even past the cooldown.
 	var pw: Dictionary = exits[0]
 	put(c, World.path_point(pw.pts, 1.5))
@@ -690,7 +679,7 @@ static func _world(check: Callable, c: Node3D) -> void:
 		build_frames += 1
 	check.call(not m.jobs_pending() and m.next_chunk.has("grass_cursor") and m.next_chunk.tiles.has(Vector2i.ZERO) and m.next_chunk.tiles[Vector2i.ZERO].get_node("floor").get_child_count() >= 2, "destination floor and collision exist before deferred grass, built within 1 s of taking the exit (%d frames)" % build_frames)
 	var closed_other := true
-	if exits.size() == 2:
+	if exits.size() >= 2:
 		var o: Dictionary = exits[1]
 		var hit_o: Dictionary = c.world_ray(World.path_point(o.pts, 3.0) + Vector3(0, 1.2, 0), (o.pts[0] as Vector3) - (World.path_point(o.pts, 3.0) - (o.pts[0] as Vector3)) + Vector3(0, 1.2, 0))
 		closed_other = not hit_o.is_empty() and String(hit_o.collider.name) == "exit_closed"
@@ -698,14 +687,15 @@ static func _world(check: Callable, c: Node3D) -> void:
 	put(c, World.path_point(pw.pts, 10.0))
 	steps(c, 0.1)
 	var kept: bool = not m.old_chunk.is_empty() and is_equal_approx(m.visibility_at(p.global_position, c.rules), Rules.VIS.pathway)
-	put(c, World.path_point(pw.pts, World.UNLOAD_M + 1.0))
+	var mid: float = maxf(World.UNLOAD_M, float(pw.length) * 0.5)
+	put(c, World.path_point(pw.pts, mid + 1.0))
 	steps(c, 0.1)
 	await tree.physics_frame
-	var seal: Dictionary = c.world_ray(World.path_point(pw.pts, 3.0) + Vector3(0, 1.2, 0), World.path_point(pw.pts, 1.0) + Vector3(0, 1.2, 0)) # across the wall at 2 m
-	check.call(kept and m.old_chunk.is_empty() and ch.tiles.is_empty() and m.pathways.size() == 1 and not seal.is_empty() and String(seal.collider.name) == "seal_wall", "%.0f m in (past the 20 m visibility) the field and any other exit unload, a thicket and a wall closing the way back (kept %s, old %s, tiles %d, pathways %d, hit %s)" % [World.UNLOAD_M, kept, m.old_chunk.is_empty(), ch.tiles.size(), m.pathways.size(), seal.collider.name if not seal.is_empty() else "nothing"])
+	var seal: Dictionary = c.world_ray(World.path_point(pw.pts, 3.0) + Vector3(0, 1.2, 0), World.path_point(pw.pts, 1.0) + Vector3(0, 1.2, 0)) # toward the field behind, at waist height
+	check.call(kept and m.old_chunk.is_empty() and ch.tiles.is_empty() and m.pathways.size() == 1 and seal.is_empty(), "%.0f m in (past the 20 m visibility) the field and the other branches unload behind; no seal: the way back stays open (kept %s, old %s, tiles %d, pathways %d, hit %s)" % [mid, kept, m.old_chunk.is_empty(), ch.tiles.size(), m.pathways.size(), seal.collider.name if not seal.is_empty() else "nothing"])
 	var stays := true
 	for i in int(130.0 / DT / 10):
-		put(c, World.path_point(pw.pts, World.UNLOAD_M + 1.0))
+		put(c, World.path_point(pw.pts, mid + 1.0))
 		for k in 10: c.session.step(DT)
 		if c.rules.phase != "pathway": stays = false
 	check.call(not m.next_chunk.has("grass_cursor") and m.next_chunk.grass.size() == int(World.CHUNK / World.GRASS_CELL) ** 2, "destination grass finishes every cell during pathway traversal")
@@ -714,6 +704,6 @@ static func _world(check: Callable, c: Node3D) -> void:
 	p.health.apply(DamagePacket.new(99001, "x", "infected", 1.0e7, "blast"), s.run.time)
 	s.restart()
 	await tree.physics_frame
-	check.call(m.camp_loaded and flat(p.global_position).distance_to(flat(World.SPAWN.at)) < 0.5 and s.grimoire.is_found(dropped) and c.rules.phase == "camp" and m.pathways.size() == 1, "death: back at the camp, the corridor rebuilt from the start, the found page kept")
+	check.call(m.camp_loaded and flat(p.global_position).distance_to(flat(World.SPAWN.at)) < 0.5 and c.rules.phase == "camp" and m.pathways.size() == 1, "death: back at the camp, the route rebuilt from the start")
 	check.call(c.training.forest_portal.visible and c.training.forest_open, "the Training Field portal is back at the camp")
 	c.fixed_map_seed = -1

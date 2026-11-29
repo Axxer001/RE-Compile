@@ -43,6 +43,9 @@ func joins(c: Node3D) -> void:
 	await steps(c, 0.1)
 	c.rules.phase = "cooldown" # hold the field closed while the captures run
 	c.rules.cooldown_left = 999.0
+	if c.route != null and c.route.node(c.rules.node_id).has("cooldown_left"): # [plan-map1-branching-route] the tree holds each chunk's cooldown
+		c.route.node(c.rules.node_id).cleared = true
+		c.route.node(c.rules.node_id).cooldown_left = 999.0
 	c.rules.phase_t = 10.0
 	await around(c, mouth, -e, "entrance")
 	var end_at: Vector3 = m.path_point(pw0.pts, float(pw0.length) - 6.0)
@@ -51,7 +54,7 @@ func joins(c: Node3D) -> void:
 	c.rules.phase = "entering"
 	place(c, ch.centre, 0.0, 0.0)
 	await steps(c, 4.0)
-	c.rules.objective.met = true
+	c.rules.queue.clear() # nothing more to come [plan-map1-branching-route]: with the field clear, the fight ends
 	await steps(c, 5.5)
 	var ex: Dictionary = m.pathways.filter(func(q): return q.get("exit", false))[0]
 	var d := Vector3(ex.dir.x, 0, ex.dir.y)

@@ -10,6 +10,7 @@ signal resume_requested
 signal restart_requested
 signal new_game_requested
 signal quit_requested
+signal switch_requested(id: String) # CH-01: the other character
 
 const SettingsPanel = preload("res://scripts/ui/settings_panel.gd")
 
@@ -17,6 +18,8 @@ var root: Control
 var buttons := {}
 var panel: CanvasLayer
 var wipe_armed := false
+var block_reason: Callable        # CH-01: () -> String, "" when a switch is allowed (main.switch_block_reason)
+var switch_reason: Label          # why the Switch button is greyed out
 const WIPE_TEXT := "New game (wipe progress)"
 const WIPE_CONFIRM := "Confirm: wipe pages, rank and chant tiers"
 
@@ -38,20 +41,46 @@ func setup(settings: RefCounted) -> void:
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	title.add_theme_font_size_override("font_size", 26)
 	box.add_child(title)
-	for id in ["resume", "settings", "restart", "new_game", "quit"]:
+	for id in ["resume", "switch", "settings", "restart", "new_game", "quit"]:
 		var b := Button.new()
+		b.name = "Btn_" + id
 		b.text = {"restart": "Restart run", "new_game": WIPE_TEXT}.get(id, id.capitalize())
 		b.custom_minimum_size = Vector2(260, 40)
 		b.pressed.connect(_on.bind(id))
 		box.add_child(b)
 		buttons[id] = b
+		if id == "switch":
+			switch_reason = Label.new()
+			switch_reason.name = "SwitchReason"
+			switch_reason.add_theme_font_size_override("font_size", 13)
+			switch_reason.add_theme_color_override("font_color", Color(1.0, 0.72, 0.4))
+			switch_reason.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			switch_reason.autowrap_mode = TextServer.AUTOWRAP_WORD
+			switch_reason.custom_minimum_size = Vector2(260, 0)
+			box.add_child(switch_reason)
 	panel = SettingsPanel.new()
 	add_child(panel)
 	panel.setup(settings)
+	panel.switch_requested.connect(func(id: String) -> void: switch_requested.emit(id))
+	set_meta("settings", settings)
 	panel.closed.connect(func(): root.visible = true)
+
+## The Switch button: "Switch to <the other>", greyed out with the reason when it is not calm.
+func refresh_switch() -> void:
+	if not buttons.has("switch"): return
+	var st: RefCounted = get_meta("settings") if has_meta("settings") else null
+	var other := "wizard" if st != null and String(st.character) == "wizardess" else "wizardess"
+	var why: String = String(block_reason.call()) if block_reason.is_valid() else ""
+	buttons.switch.text = "Switch to the %s" % other.capitalize()
+	buttons.switch.disabled = why != ""
+	buttons.switch.set_meta("target", other)
+	switch_reason.text = why
+	switch_reason.visible = why != ""
+	panel.block_reason = block_reason
 
 func open() -> void:
 	_disarm()
+	refresh_switch()
 	visible = true
 	root.visible = true
 	panel.close()
@@ -88,3 +117,8 @@ func _on(id: String) -> void:
 		"settings": root.visible = false; panel.open()
 		"restart": close(); restart_requested.emit()
 		"quit": quit_requested.emit()
+		"switch":
+			refresh_switch()
+			if not buttons.switch.disabled:
+				close()
+				switch_requested.emit(String(buttons.switch.get_meta("target")))

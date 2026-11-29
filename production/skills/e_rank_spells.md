@@ -66,7 +66,8 @@ All three are removed when you leave combat.
   - pierces and hits each enemy once.
 - **Between beams:** they can't overlap. The next beam is ready 0.5 s after the previous one fades.
 - **Switching pages:** the remaining beams stay. They fire only while INT is the active page.
-- **When the beams end:** the cooldown starts when the beams run out, when you cast another spell, or after 8 s.
+- **When the beams end [playtest S-09, 2026-11-28]:** no timer. The beams stay until they're all used or you cast a different spell; then the cooldown starts. (The 8 s limit is removed.)
+- **Aim [playtest S-09]:** the magic circle sits beside the right shoulder so it doesn't block the view, but each beam goes from the circle to the crosshair point, the same way fireballs do, so it lands dead centre. The same applies to DOUBLE.
 
 ## DOUBLE: Initialized Strike [Spell | Attack]
 - **Cooldown:** 15 s.
@@ -118,7 +119,7 @@ All three are removed when you leave combat.
 ## STRING: Curse of Ra [Spell | Debuff]
 - **Cast:** LMB.
 - **Cost:** 60 MP, 20 s cooldown.
-- **The field:** cast around you, a 6 m radius that stays where it was cast for 6 s.
+- **The field [playtest S-09, 2026-11-28]:** a 6 m radius centred on you that moves with you for 6 s. (It no longer stays where it was cast.)
 - **Who it catches:** any enemy that touches it, flyers included. Each enemy is cursed once per cast.
 - **Curse of Ra, 5 s:** the enemy deals less damage, moves slower and has longer skill cooldowns.
   - The amount is 2% × the number of characters in its name, spaces included, capped at 40%.

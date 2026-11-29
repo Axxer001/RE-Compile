@@ -13,7 +13,7 @@ static func run(check: Callable, c: Node3D) -> void:
 	st.reset()
 	await tree.process_frame
 	var g: Dictionary = st.gfx
-	check.call(g.preset == "high" and not g.has("pixel_scale") and not g.has("colour16") and bool(g.vsync) and int(g.fps_cap) == 0 and is_equal_approx(float(g.fov), 90.0) and int(g.shadows) == 2 and bool(g.volumetric_fog) and is_equal_approx(float(g.tree_distance), 40.0) and int(g.effects) == 2 and int(g.film_grain) == 2 and bool(g.camera_shake), "graphics defaults: High preset, pixel scale 3x, VSync on, no cap, 90 deg FOV, the game as it was")
+	check.call(g.preset == "high" and not g.has("pixel_scale") and not g.has("colour16") and bool(g.vsync) and int(g.fps_cap) == 0 and is_equal_approx(float(g.fov), 90.0) and int(g.shadows) == 2 and bool(g.volumetric_fog) and is_equal_approx(float(g.tree_distance), 40.0) and int(g.effects) == 2 and int(g.film_grain) == 2 and is_equal_approx(float(g.camera_shake), 100.0), "graphics defaults: High preset, pixel scale 3x, VSync on, no cap, 90 deg FOV, the game as it was")
 	var win0: Vector2i = DisplayServer.window_get_size()
 	var fps0: int = Engine.max_fps
 
@@ -40,7 +40,7 @@ static func run(check: Callable, c: Node3D) -> void:
 	st.set_value("gfx_camera_shake", false)
 	await tree.process_frame
 	var lo: CanvasLayer = c.lofi
-	check.call(lo.container.stretch_shrink == 1 and is_equal_approx(c.player.tuning.fov, 100.0) and c.art.post.get_shader_parameter("colour16") == null and is_equal_approx(float(c.art.post.get_shader_parameter("grain")), 0.0) and not lo.kicks_enabled, "native resolution (no pixel scale or 16-bit colour), FOV 100, no film grain, no camera shake: all applied at once")
+	check.call(lo.container.stretch_shrink == 1 and is_equal_approx(c.player.tuning.fov, 100.0) and c.art.post.get_shader_parameter("colour16") == null and is_equal_approx(float(c.art.post.get_shader_parameter("grain")), 0.0) and not lo.kicks_enabled and is_equal_approx(lo.shake_scale, 0.0), "native resolution (no pixel scale or 16-bit colour), FOV 100, no film grain, no camera shake: all applied at once")
 	check.call(DisplayServer.window_get_size() == win0 and Engine.max_fps == fps0, "window size, VSync and frame cap are not touched while a test drives the game")
 	# Clamps.
 	st.set_value("gfx_fov", 20.0)
@@ -54,7 +54,7 @@ static func run(check: Callable, c: Node3D) -> void:
 	check.call(st.save(path) == OK, "graphics settings save")
 	var t: RefCounted = st.get_script().new()
 	t.load_from(path)
-	check.call(int(t.gfx.window_mode) == 1 and int(t.gfx.window_size) == 2 and t.gfx.preset == "custom" and not bool(t.gfx.camera_shake), "graphics settings round-trip through the settings file")
+	check.call(int(t.gfx.window_mode) == 1 and int(t.gfx.window_size) == 2 and t.gfx.preset == "custom" and is_equal_approx(float(t.gfx.camera_shake), 0.0), "graphics settings round-trip through the settings file")
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
 	# The Graphics tab.
 	var panel: CanvasLayer = SettingsPanel.new()

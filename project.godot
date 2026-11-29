@@ -27,6 +27,10 @@ window/stretch/mode="canvas_items"
 
 enabled=PackedStringArray("res://addons/godot_mcp/plugin.cfg")
 
+[gui]
+
+theme/custom_font="res://assets/fonts/EBGaramond-Variable.ttf"
+
 [input]
 
 move_forward={

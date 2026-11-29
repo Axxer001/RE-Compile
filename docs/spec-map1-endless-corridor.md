@@ -1,5 +1,8 @@
 # Spec: Map 1 endless corridor [Sir, 2026-11-20] — DRAFT for Sir's planning
 
+> **Superseded 2026-11-29** by `docs/plan-map1-branching-route.md` [review #8]: the route is a seeded
+> tree per character (scripts/core/route_tree.gd), not a corridor. Kept for history.
+
 ## Shape
 - Fixed width (proposed 70 m), side walls: impassable cliff / dense tree line + invisible collider.
 - Length: chunks (proposed 40 m) generated ahead until the map's objectives are met, then the end chunk (exit / boss) spawns and generation stops.

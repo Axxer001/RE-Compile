@@ -33,6 +33,14 @@ var kick := Vector2.ZERO
 const KICK_DECAY := 9.0   # per second (exponential)
 const KICK_MAX := 0.12    # radians
 var kicks_enabled := true
+## Screen shake [Sir, 2026-11-29]: Settings > Screen shake (0..1) scales every kick, shake and
+## rumble. They rotate only this render camera after it copies the player camera, so the aim
+## (the player camera, the crosshair point) never moves.
+var shake_scale := 1.0
+const SHAKE_RAD := 0.1     # radians per unit of shake "trauma" (0.22 -> about 1.3 deg)
+var _shakes: Array = []    # [trauma, time left, duration]
+var rumble := 0.0          # continuous trauma, set every frame by its owner (0 = none)
+var _shake_t := 0.0
 
 func setup(source_camera: Camera3D, world: World3D, shrink_factor := 3) -> void:
 	layer = -1
@@ -73,8 +81,14 @@ func sync() -> void:
 	if source == null or camera == null: return
 	camera.global_transform = source.global_transform
 	if kicks_enabled and kick.length_squared() > 1e-8:
-		camera.rotate_object_local(Vector3.RIGHT, kick.x)
-		camera.rotate_object_local(Vector3.FORWARD, kick.y)
+		camera.rotate_object_local(Vector3.RIGHT, kick.x * shake_scale)
+		camera.rotate_object_local(Vector3.FORWARD, kick.y * shake_scale)
+	var tr := shake_trauma() * SHAKE_RAD * shake_scale
+	if tr > 1e-6: # stepped noise: the crunchy shake
+		var k := floorf(_shake_t * 30.0)
+		camera.rotate_object_local(Vector3.RIGHT, tr * sin(k * 2.39))
+		camera.rotate_object_local(Vector3.UP, tr * sin(k * 1.71 + 1.0))
+		camera.rotate_object_local(Vector3.FORWARD, tr * 0.5 * sin(k * 3.07 + 2.0))
 	camera.fov = source.fov
 	camera.near = source.near
 	camera.far = source.far
@@ -82,7 +96,20 @@ func sync() -> void:
 func add_kick(pitch: float, roll: float) -> void:
 	kick = (kick + Vector2(pitch, roll)).limit_length(KICK_MAX)
 
+## A shake of `trauma` (about 0.04 light .. 0.35 heavy) that eases out over `seconds`.
+func add_shake(trauma: float, seconds: float) -> void:
+	if trauma > 0.0 and seconds > 0.0: _shakes.append([trauma, seconds, seconds])
+
+## The trauma now (shakes easing out, plus the rumble), before the setting's scale.
+func shake_trauma() -> float:
+	var t := rumble
+	for s in _shakes: t += float(s[0]) * float(s[1]) / float(s[2])
+	return t
+
 func _process(delta: float) -> void:
 	kick *= exp(-KICK_DECAY * delta)
+	_shake_t += delta
+	for s in _shakes: s[1] = float(s[1]) - delta
+	_shakes = _shakes.filter(func(s): return float(s[1]) > 0.0)
 	if kick.length() < 1e-4: kick = Vector2.ZERO
 	sync()

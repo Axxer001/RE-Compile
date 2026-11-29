@@ -34,9 +34,21 @@ func _lessons() -> Dictionary:
 			if cells.size() >= 3: out[cells[1].strip_edges()] = cells[2].strip_edges()
 	return out
 
-func _hud(c: Node3D, u: Dictionary) -> void:
-	var m := {"level": 3, "rank": "E", "hp": 700.0, "max_hp": 1000.0, "mp": 40.0, "max_mp": 100.0, "mission": "", "espells": u}
+func _hud(c: Node3D, u: Dictionary, left := false) -> void:
+	var m := {"wand_left": left, "xp": 75, "xp_required": c.session.progression.exp_required(3), "level": 3, "rank": "E", "hp": 700.0, "max_hp": 1000.0, "mp": 40.0, "max_mp": 100.0, "mission": "Defeat 20 enemies (8/20)", "in_combat": true, "espells": u}
+	if u.has("barrier"):
+		m.spell_notices = ["The Barrier is still mending"]
+	var phase: Dictionary = c.hud.spell_readout(u)
+	if not phase.is_empty():
+		m.channel = {"label": "Legacy channel readout", "frac": 0.5}
 	c.hud.refresh(m)
+	for panel in [c.hud.objective_card, c.hud.combat_card]:
+		panel.get_node("Motion").advance(0.3)
+	for panel in c.hud._spell_notices.values():
+		panel.get_node("Motion").advance(0.3)
+	if not phase.is_empty():
+		check(not c.hud.cast_bar.back.visible, "phase card owns the channel readout")
+		c.hud.spell_box.get_node("Motion").advance(0.22) # capture the settled, readable card
 
 func run(c: Node3D) -> void:
 	c.park_enemies()
@@ -47,11 +59,19 @@ func run(c: Node3D) -> void:
 	_hud(c, {"int": {"phase": "init", "t_left": 1.8, "beams": 3}, "extra_hp": 300.0, "extra_hp_max": 300.0, "extra_mp": 50.0, "extra_mp_max": 50.0})
 	await frame()
 	shot("hud-int-initialize.png")
+	if "--progress-motion" in OS.get_cmdline_user_args():
+		await _capture_progression(hud)
+	check(hud.vitals.is_ancestor_of(hud.progress_card) and hud.objective_card.global_position.y < 30, "progression lives on the wand; objectives occupy the upper-left slot")
+	check(hud.progress_card.size.x > hud.objective_card.size.x and hud.progress_card.size.y > hud.objective_card.size.y, "progression is larger than the single-objective card")
+	check(hud.combat_card.visible and is_equal_approx(hud.combat_card.global_position.y, 20.0) and is_equal_approx(hud.combat_card.get_global_rect().end.x, 1896.0), "combat appears at top right")
+	var phase_rect: Rect2 = hud.spell_box.get_global_rect()
+	check(absf(phase_rect.get_center().x - 960.0) < 2.0 and absf(phase_rect.end.y - 1060.0) < 2.0, "spell card centred at the bottom margin")
 	check(hud.spell_box.visible and hud.spell_title.text.contains("beams 3/5") and hud.spell_title.text.contains("1.8 s"), "INT Phase 1: the 3 s timer and the clicks (%s)" % hud.spell_title.text)
-	check(hud.hp_bar.extra.visible and is_equal_approx(hud.hp_bar.extra.size.x, (hud.BAR_W - 4) * 0.3) and hud.hp_bar.label.text.contains("+300"), "MAIN FUNCTION: the extra HP band on top of the bar (%s)" % hud.hp_bar.label.text)
+	check(is_equal_approx(hud.vitals.hp.w, 300.0) and hud.vitals.shown_numbers().hp == 1000, "MAIN FUNCTION: the amber extra-HP segment on the wand vitals (700 + 300 = %d)" % hud.vitals.shown_numbers().hp)
 	_hud(c, {"int": {"phase": "blast", "beams_left": 2}})
+	c.hud.on_code_traced(1, "int beams = 2;", &"step")
 	await frame()
-	check(hud.spell_title.text.contains("2 beams left") and not hud.hp_bar.extra.visible, "INT Phase 2: the beams left (%s)" % hud.spell_title.text)
+	check(hud.spell_title.text.contains("2 beams left") and is_equal_approx(hud.vitals.hp.w, 0.0), "INT Phase 2: the beams left (%s)" % hud.spell_title.text)
 	shot("hud-int-blast.png")
 	_hud(c, {"double": {"phase": "init", "t_left": 2.2, "level": 3, "mult": 1.5, "mp_next": 80}})
 	await frame()
@@ -71,14 +91,28 @@ func run(c: Node3D) -> void:
 	check(hud.spell_title.text.begins_with("PREPARING") and hud.spell_title.text.contains("4 beams") and is_equal_approx(hud.spell_meter_fill.size.x, (hud.SPELL_W - 20) * 0.25), "INT preparing: a 1 s bar (%s)" % hud.spell_title.text)
 	shot("hud-int-prep.png")
 	_hud(c, {"cin_charge": 0.46, "barrier": {"on": true, "hp": 1500.0, "max": 2000.0}})
+	c.hud.on_code_traced(1, "return 0;", &"step")
 	await frame()
 	check(hud.spell_title.text.contains("2.3 / 5 s") and is_equal_approx(hud.spell_meter_fill.size.x, (hud.SPELL_W - 20) * 0.46), "CIN: the Burn charge meter, 0-5 s (%s)" % hud.spell_title.text)
-	check(hud.barrier_bar.back.visible and hud.barrier_bar.label.text == "Barrier 1500/2000", "BOOL: the Barrier's HP (%s)" % hud.barrier_bar.label.text)
+	check(hud.vitals.shown_numbers().shield_on and hud.vitals.shown_numbers().shield == 1500, "BOOL: the shield lane over HP with the Barrier's 1500")
 	shot("hud-cin-barrier.png")
+	var refusal: Control = hud._spell_notices["The Barrier is still mending"]
+	check(refusal.get_global_rect().end.y <= hud.spell_box.global_position.y and hud.trace.get_global_rect().end.y <= refusal.global_position.y, "trace and refusal toast are above the Burn Charge card")
+	for left in [false, true]:
+		for shield_on in [false, true]:
+			_hud(c, {"barrier": {"on": shield_on, "hp": 1500, "max": 2000}}, left)
+			hud._sync_spell_notices([])
+			c.pcombat.rig.book_right = left
+			await frame()
+			var strip: Control = hud.progress_card
+			var seam: Vector2 = hud.vitals.point(-2, -16 if shield_on else -2)
+			var edge: Vector2 = strip.get_global_transform() * Vector2(0, strip.size.y)
+			check(edge.distance_to(seam) < 0.1 and (edge.x < 960) == left, "header touches the active vitals lane on the selected side")
+			if shield_on and not left: shot("combined-shield-hud.png")
 	_hud(c, {"reserve": {"hp": 150.0, "mp": 20.0, "pct": 0.15, "fills_in": 3.0}, "barrier": {"on": false, "hp": 2000.0, "max": 2000.0}})
 	await frame()
-	check(hud.hp_bar.ghost.visible and is_equal_approx(hud.hp_bar.ghost.size.x, (hud.BAR_W - 4) * 0.15) and hud.mp_bar.ghost.visible and not hud.spell_box.visible, "VARIABLE: the see-through reserve on both bars; no phase: no readout")
-	check(not hud.barrier_bar.back.visible, "a full Barrier that is down is not shown")
+	check(is_equal_approx(hud.vitals.hp.z, 150.0) and is_equal_approx(hud.vitals.mp.z, 20.0) and not hud.spell_box.visible, "VARIABLE: the see-through reserve on both lanes; no phase: no readout")
+	check(not hud.vitals.shown_numbers().shield_on, "a Barrier that is down is not shown")
 	shot("hud-variable-reserve.png")
 	_hud(c, {})
 	c.set_process(true)
@@ -123,3 +157,24 @@ func run(c: Node3D) -> void:
 			for i in 3: await frame()
 			shot("page-%s-end.png" % id)
 	finish()
+
+
+## Deterministic close-ups of the widget on the live first-person canvas.
+func _capture_progression(hud: CanvasLayer) -> void:
+	var strip = hud.progress_card
+	strip.reset_silent()
+	strip.refresh("E", 1, 12, 50)
+	for i in 88:
+		match i:
+			12: strip.refresh("E", 1, 37, 50)
+			37: strip.refresh("E", 2, 12, 123)
+			63: strip.refresh("D", 2, 12, 123)
+		strip.set_process(false)
+		strip._process(0.05)
+		await RenderingServer.frame_post_draw
+		var crop := Rect2i((strip.get_global_transform() * Rect2(Vector2.ZERO, strip.size)).grow(8))
+		var image := get_viewport().get_texture().get_image().get_region(crop)
+		check(image.save_png(out_dir + "motion-%03d.png" % i) == OK, "progress frame %d" % i)
+		if i == 12: check(strip.fill > 0.24 and strip.fill < strip.target and strip._rank_flash == 0.0, "XP animates only the player lane")
+		if i == 37: check(strip._level_flash > 0.0 and strip._rank_flash == 0.0, "player level cue")
+		if i == 63: check(strip._rank_flash > 0.0 and strip._level_flash == 0.0, "adventurer promotion cue")

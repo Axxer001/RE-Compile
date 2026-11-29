@@ -37,6 +37,7 @@ extends CharacterBody3D
 const DamagePacket = preload("res://scripts/combat/damage_packet.gd")
 const Health = preload("res://scripts/combat/health_component.gd")
 const HostileModels = preload("res://scripts/actors/hostile_models.gd")
+const SoulFlame = preload("res://scripts/render/soul_flame.gd")
 enum State { IDLE_ROAM, CHASE, WINDUP, STRIKE, DISENGAGE, DEAD, CHARGE, DIVE, STUN } # STUN: Kostas Mortus after a charge into a tree or rock
 
 const HP := 500.0             # [Sir 2026-11-15]
@@ -131,6 +132,8 @@ var frenzy_hit_at := -INF
 var hit_fx: Callable          # presentation: hit_fx.call(at) on a landed hit (main sets it)
 var health: Node
 var model: Node3D
+var soul: Node3D                # the soul burn-out on death [plan-death-animations §1]
+var _model_scale := Vector3.ONE
 var anim: AnimationPlayer
 var hp_bar: Node3D             # billboard over the head: shown once hurt, hidden at full HP [spec P3]
 var hp_fill: Sprite3D
@@ -356,6 +359,10 @@ func reset_to(at: Vector3, yaw_deg: float, _heard_before := -1) -> void:
 	visible = true
 	inert = false
 	model.position = Vector3.ZERO
+	if soul:
+		soul.visible = false
+		model.scale = _model_scale
+		model.visible = true
 	_go(State.IDLE_ROAM)
 	roam_target = position
 	timer = ROAM_PAUSE_S # first leg picks a point straight away
@@ -378,6 +385,35 @@ func _die() -> void:
 	if anim != null:
 		anim.speed_scale = 1.0
 		anim.play("death")
+	if model:
+		if soul == null:
+			soul = SoulFlame.new()
+			soul.name = "SoulFlame"
+			add_child(soul)
+			_model_scale = model.scale
+		model.scale = _model_scale
+		model.visible = true
+		soul.play(0.0)
+
+## The player has died: drop aggro and stand still, idle (the death sequence plays undisturbed).
+func calm() -> void:
+	if state != State.IDLE_ROAM or aggroed:
+		_go(State.IDLE_ROAM)
+		path.clear()
+		roam_target = position
+		if anim != null:
+			anim.speed_scale = 1.0
+			anim.play("idle")
+	velocity = Vector3.ZERO
+
+## The soul burn-out: the body shrinks into the blue flame, which burns out (timer = time since death).
+func _soul_step() -> void:
+	if soul == null or model == null: return
+	var b: Dictionary = SoulFlame.at(timer)
+	var k: float = b.body
+	model.scale = Vector3(_model_scale.x * lerpf(0.35, 1.0, k), _model_scale.y * maxf(0.001, k), _model_scale.z * lerpf(0.35, 1.0, k))
+	model.visible = k > 0.01
+	soul.play(timer)
 
 func _go(next: int) -> void:
 	state = next
@@ -419,6 +455,7 @@ static func _axis_distance(pt: Vector3, a: Vector3, b: Vector3) -> float:
 # ctx: {player, player_health, nav, los: Callable(from, to) -> bool, concuss, ray}
 func tick(delta: float, now: float, ctx: Dictionary) -> void:
 	timer += delta
+	if state == State.DEAD: _soul_step()
 	if state == State.DEAD or inert or reserve: return # the death clip plays out; an inert dummy only stands
 	if frenzy > 0 and now - frenzy_hit_at >= FRENZY_RESET_S: frenzy = 0 # 5 s without landing a hit
 	think(delta, now, ctx)

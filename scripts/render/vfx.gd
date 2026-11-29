@@ -325,7 +325,8 @@ func _flash(at: Vector3, color: Color, energy: float, rng: float, now: float) ->
 
 # A blast: particles, and a scorch on the ground under it that fades.
 ## `aoe` (m): the shot's own blast radius when it has one (CIN's charged Burn: 3-6 m); else its kind's.
-func explosion(at: Vector3, kind: String, now: float, ground_y := NAN, aoe := -1.0) -> void:
+## `burst` false: the scorch decal only (RetroFx draws the blast).
+func explosion(at: Vector3, kind: String, now: float, ground_y := NAN, aoe := -1.0, burst := true) -> void:
 	var kind_r: float = float(ProjectileService.KINDS["special" if kind == "special" else "basic"].aoe)
 	var size: float = aoe / kind_r if aoe > 0.0 else 1.0
 	if not enabled or not is_inside_tree(): return
@@ -334,7 +335,8 @@ func explosion(at: Vector3, kind: String, now: float, ground_y := NAN, aoe := -1
 		_tick_bursts = 0
 		_tick_decals = 0
 	var special := kind == "special"
-	if special or _tick_bursts < bursts_per_tick: # a special always shows
+	if not burst: pass
+	elif special or _tick_bursts < bursts_per_tick: # a special always shows
 		var gy0: float = at.y - 1.0 if is_nan(ground_y) else ground_y
 		_play_burst("special" if special else "basic", Vector3(at.x, maxf(gy0, 0.0), at.z) if special else at, size) # the nuke rises from the ground
 		_tick_bursts += 1

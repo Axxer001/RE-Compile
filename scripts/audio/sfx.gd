@@ -65,15 +65,17 @@ func _ready() -> void:
 	boom_player.stream = streams["nuke"]
 	add_child(boom_player)
 
-func play(recipe: String, at: Vector3) -> void:
+## `pitch` and `gain_db`: per play (the INT / DOUBLE clicks rise a step each; the lock-in thump).
+func play(recipe: String, at: Vector3, pitch := 1.0, gain_db := 0.0) -> void:
 	if not streams.has(recipe): return
-	played.append({"recipe": recipe, "pos": at})
+	played.append({"recipe": recipe, "pos": at, "pitch": pitch})
 	if played.size() > 64: played.pop_front()
 	if muted: return
 	var p: AudioStreamPlayer3D = players[next_player]
 	next_player = (next_player + 1) % players.size()
 	p.stream = streams[recipe]
-	p.volume_db = RECIPES[recipe][1]
+	p.volume_db = RECIPES[recipe][1] + gain_db
+	p.pitch_scale = pitch
 	p.max_distance = RECIPES[recipe][2]
 	p.global_position = at
 	p.play()
