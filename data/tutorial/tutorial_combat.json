@@ -1,0 +1,42 @@
+{
+ "part": "combat",
+ "title": "Loadout and combat",
+ "_format": "As tutorial_pages.json [plan-tutorial §6]. In the Training Field's lesson its 3 Sprites can die (one full Burn kills all 3; one tapped fireball can't kill one). `exit`: true from the step where its exit portal appears (hidden before it in this part).",
+ "steps": [
+  {"id": "enter_field", "style": "point", "title": "Into the Training Field", "text": "The seal is gone. Walk into the Training Field's portal.",
+   "target": "world:tutorial:training_seal", "wait": "training_entered", "allow": ["interact", "grimoire"], "block": "Walk into the Training Field's portal first."},
+  {"id": "loadout_intro", "style": "talk", "lines": [
+   {"text": "Welcome to the Training Field! Here you'll cast real spells.", "mood": "excited"},
+   {"text": "But your hands are empty. Spells only work from your loadout, so let's fill it.", "mood": "calm"},
+   {"text": "I've already put MAIN in your passive slot. Now you add COUT and CIN.", "mood": "excited"}
+  ]},
+  {"id": "open_book", "style": "point", "title": "Open your Grimoire", "text": "Press [Tab] to open my pages.", "key": "Tab",
+   "wait": "grimoire_opened", "allow": ["grimoire"], "block": "Press [Tab] to open the Grimoire first."},
+  {"id": "equip", "style": "point", "title": "Equip COUT and CIN", "text": "Open COUT's page and CIN's page, and put each one in a loadout slot.",
+   "wait": "loadout_ready", "allow": ["grimoire"], "block": "Equip COUT and CIN in the Grimoire first."},
+  {"id": "walk", "style": "point", "title": "Walk forward", "text": "Close the book ([Tab]) and walk up the path.",
+   "wait": "sprites_spawned", "allow": ["grimoire"], "block": "Walk up the path first."},
+  {"id": "spells", "style": "talk", "lines": [
+   {"text": "Three Blighted Sprites! Don't worry: in my lesson they won't attack.", "mood": "warning"},
+   {"text": "You're In-Combat now, so MAIN's passive, Entry Point, has switched on.", "mood": "calm"},
+   {"text": "COUT, Revelation, reveals enemies so they take more damage. CIN, Scorch and Burn, throws fire.", "mood": "calm"}
+  ]},
+  {"id": "reveal", "style": "point", "title": "Reveal them", "text": "Turn to COUT with its number key, then click to cast it at the Sprites.",
+   "wait": "revealed", "allow": ["grimoire"], "block": "Reveal the Sprites with COUT first."},
+  {"id": "revealed", "style": "talk", "lines": [
+   {"text": "Revealed! cout shows things on the screen, and COUT shows their weak spots.", "mood": "excited"}
+  ]},
+  {"id": "burn", "style": "point", "title": "Charge a Burn", "text": "Turn to CIN. One click throws a small fireball: not enough! Hold [RMB] to charge a Burn, then let go.", "key": "RMB",
+   "wait": "sprites_defeated", "allow": ["grimoire"], "block": "Defeat the Sprites first."},
+  {"id": "burned", "style": "talk", "lines": [
+   {"text": "All three, in one Burn! cin takes input in, and your Burn takes in power while you hold it.", "mood": "excited"},
+   {"text": "And MAIN's bonus kept you strong the whole fight. Everything starts at main.", "mood": "calm"}
+  ]},
+  {"id": "exit", "style": "point", "exit": true, "title": "Back to the stairs", "text": "A portal opened behind you. Walk through it.",
+   "wait": "training_left", "allow": ["grimoire"], "block": "Go through the portal first."},
+  {"id": "recap", "style": "talk", "exit": true, "lines": [
+   {"text": "My pages are scattered all over Stillmoon Heights. Find them, then unlock them.", "mood": "calm"},
+   {"text": "The boss waits at the very end. Up the stairs you go. I'll be right here in your hands!", "mood": "excited"}
+  ]}
+ ]
+}

@@ -9,7 +9,7 @@
    {"speaker": "narrator", "text": "His curse spread across the sky, and wild, hostile creatures flooded the land."}]},
   {"id": "scattered", "image": "res://assets/story/story_03_scattered.png", "caption": "The Sorcerer's grimoire bursts apart. Its pages fly to every corner of the realm.", "mood": "wonder and loss", "lines": [
    {"speaker": "narrator", "text": "The Sorcerer's grimoire broke apart. Its pages flew off like shooting stars and landed all over the realm."}]},
-  {"id": "adventurer", "image": "res://assets/story/story_04_adventurer.png", "caption": "A new adventurer holds up a freshly stamped Rank E guild card.", "mood": "hope, determination", "lines": [
+  {"id": "adventurer", "image": "res://assets/story/story_04_adventurer_ingame.png", "caption": "A new adventurer holds up a freshly stamped Rank E guild card.", "mood": "hope, determination", "lines": [
    {"speaker": "narrator", "text": "Years later, you sign up at the guild: a brand-new Rank E adventurer."},
    {"speaker": "narrator", "text": "It's the lowest rank there is. But you dream of one day beating the Demon King."}]},
   {"id": "the_find", "image": "res://assets/story/story_05_the_find.png", "caption": "On the road, a ragged leather book in the grass. Only two pages are left.", "mood": "discovery, curiosity", "lines": [

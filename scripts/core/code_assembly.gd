@@ -18,6 +18,11 @@ static func bank() -> Dictionary:
 			if j is Dictionary: _bank = j
 	return _bank
 
+## What a variant's run shows on screen [Sir, 2026-12-01]: as a real terminal, with what the player types echoed where
+## cin reads it and the Enter's new line ("terminal", made by the bank tool), else its plain output.
+static func screen(variant: Dictionary) -> String:
+	return String(variant.get("terminal", variant.get("output", "")))
+
 static func variants(page_id: String) -> Array:
 	return bank().get(page_id, {}).get("variants", [])
 
@@ -49,6 +54,7 @@ static func rule(line: String) -> String:
 			"char": return "makes a box for one letter, in single quotes"
 			"string": return "makes a box for text, in double quotes"
 			"bool": return "makes a box for true or false"
+	if t == "cout << boolalpha;": return "boolalpha makes cout write true or false, not 1 or 0" # [Sir, 2026-12-01]
 	if t.begins_with("cout"): return "cout sends text to the screen" + ("; endl starts a new line" if t.contains("endl") else "")
 	if RegEx.create_from_string("^[A-Za-z_]\\w*\\s*=").search(t) != null: return "puts a new value in the box"
 	return ""

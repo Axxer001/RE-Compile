@@ -8,6 +8,7 @@ extends RefCounted
 #   - a death resets only that character; saves survive a relaunch (and a damaged file falls back to
 #     its backup); an unreadable snapshot falls back to the camp, keeping the progression
 
+const PortalWait = preload("res://tests/simulation/portal_wait.gd") # portals build before [F] works [Sir, 2026-12-01]
 const World = preload("res://scripts/world/map1_world.gd")
 const Snap = preload("res://scripts/core/world_snapshot.gd")
 const Slots = preload("res://scripts/core/character_slots.gd")
@@ -71,6 +72,7 @@ static func round_trip(check: Callable, c: Node3D, label: String) -> void:
 static func enter(c: Node3D, portal: Node3D) -> void:
 	var q: Vector3 = portal.global_position
 	put(c, q + portal.global_transform.basis.z.normalized() * 2.2) # in front, clear of its solid box
+	await PortalWait.ready(c.get_tree(), portal) # built (and a seal deployed) before [F]
 	var ct: Dictionary = c.chant_target() # a Breakthrough Chant's seal: broken here (test_breakthrough tests the chant)
 	if not ct.is_empty(): c.chant_unlock(String(ct.key))
 	c.try_interact(false)
@@ -122,7 +124,7 @@ static func run(check: Callable, c: Node3D) -> void:
 	round_trip(check, c, "a chunk on its cooldown with portals")
 	# ---- through a portal into the next chunk ----
 	var on: Array = (m.chunk.get("portals", []) as Array).filter(func(pt): return bool(pt.main)) # the restore rebuilt them
-	enter(c, on[0].node as Node3D)
+	await enter(c, on[0].node as Node3D)
 	steps(c, 0.1)
 	check.call(int(m.chunk.get("node", -1)) == int(on[0].to), "through a portal: the next chunk")
 	steps(c, 4.0) # its fight under way

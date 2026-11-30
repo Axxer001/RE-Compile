@@ -31,6 +31,9 @@ const TIER_PAGES := {1: ["scorch_and_burn"], 2: ["scorch_and_burn", "variable_me
 	5: ["scorch_and_burn", "variable_medical_reserve", "double_initialized_strike", "const_life_drain", "char_rune_amplification"],
 	6: ["scorch_and_burn", "variable_medical_reserve", "double_initialized_strike", "const_life_drain", "char_rune_amplification", "string_curse_of_ra"],
 	7: ["scorch_and_burn", "variable_medical_reserve", "double_initialized_strike", "const_life_drain", "char_rune_amplification", "string_curse_of_ra"]}
+## A page whose chant code comes from another bank [Sir, 2026-12-01]: CIN's Code Assembly now teaches cin, and the
+## tier-1 chants keep the C++ Intro (#include, main, return 0) from its own bank. The problem still names the page.
+const SOURCE_BANK := {"scorch_and_burn": "first_program"}
 const TIER_SOURCE := {1: ["scorch_and_burn"], 2: ["variable_medical_reserve"], 3: ["double_initialized_strike"], 4: ["const_life_drain"],
 	5: ["variable_medical_reserve", "const_life_drain"], 6: ["string_curse_of_ra"], 7: ["double_initialized_strike", "char_rune_amplification", "string_curse_of_ra"]}
 const TIER_NAMES := {1: "program structure", 2: "syntax: ; { } and namespace", 3: "output: cout << endl", 4: "comments",
@@ -49,6 +52,10 @@ const PATTERNS := {
 	7: "\\b(int|float|double|bool|char|string|auto)\\b(?=\\s+[A-Za-z_]\\w*\\s*=)",
 }
 const PLATEAU_HINT := "Unlock more pages to deepen your chants."
+
+## The code a page's chants are cut from (its own Code Assembly bank, or its SOURCE_BANK).
+static func source_variants(page: String) -> Array:
+	return CodeAssembly.variants(String(SOURCE_BANK.get(page, page)))
 
 static func max_tier(unlocked: Array) -> int:
 	var best := 0
@@ -93,7 +100,7 @@ static func candidates(tier: int, unlocked: Array = []) -> Array:
 	var out := []
 	for page in TIER_SOURCE[tier]:
 		if not unlocked.is_empty() and not page in unlocked: continue
-		var vs := CodeAssembly.variants(page)
+		var vs := source_variants(page)
 		for vi in vs.size():
 			var lines: Array = vs[vi].lines
 			for li in lines.size():
@@ -138,7 +145,7 @@ static func draw(level: int, unlocked: Array, rng: RandomNumberGenerator, last_k
 static func _problem(key: String, d: Dictionary, picks: Array) -> Dictionary:
 	var page: String = picks[0].page
 	var vi: int = picks[0].variant
-	var lines: Array = (CodeAssembly.variants(page)[vi].lines as Array).duplicate()
+	var lines: Array = (source_variants(page)[vi].lines as Array).duplicate()
 	var answers := []
 	# Replace right to left within a line so earlier offsets stay valid.
 	var order := range(picks.size())
@@ -191,7 +198,7 @@ static func line_result(problem: Dictionary, n: int) -> String:
 	var at: Array = problem.get("at", [])
 	if n >= at.size(): return ""
 	var li := int(at[n])
-	var vs := CodeAssembly.variants(String(problem.page))
+	var vs := source_variants(String(problem.page))
 	var res: Dictionary = (vs[int(problem.variant)] as Dictionary).get("results", {}).get(str(li), {}) if int(problem.variant) < vs.size() else {}
 	if res.has("prints"): return "Line %d runs. The screen shows: %s" % [li + 1, String(res.prints).strip_edges(false, true)]
 	if res.has("box"):

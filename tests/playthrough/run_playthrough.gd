@@ -16,6 +16,7 @@ extends SceneTree
 #   godot --headless --fixed-fps 60 --path . -s res://tests/playthrough/run_playthrough.gd
 # Emits one `RESULT {json}` line.
 
+const PortalWait = preload("res://tests/simulation/portal_wait.gd")
 const SUITE := "playthrough"
 const NavigationGrid = preload("res://scripts/world/navigation_grid.gd")
 const World = preload("res://scripts/world/map1_world.gd")
@@ -414,8 +415,8 @@ func climb_stairs() -> bool:
 	var foot: Vector3 = World.STAIRS_FOOT
 	for a in [2.0, 12.0, 24.0, 36.0, 48.0]:
 		if not await goto(foot + Vector3(0, World.stairs_y(a), -a), "up the stairs (%.0f m)" % a): return false
-	var target: Vector3 = foot + Vector3(0, World.STAIRS_RISE, -World.STAIRS_TOP_M - 1.5)
-	return await walk_in(target, func() -> bool: return not c.map1.chunk.is_empty(), "the top of the stairs")
+	if not await goto(foot + Vector3(0, World.stairs_y(55.0), -55.0), "up the stairs (55 m)"): return false
+	return await enter_portal(c.map1.stairs_portal, func() -> bool: return not c.map1.chunk.is_empty(), "the stairs' top portal") # [F] [plan-tutorial §7]
 
 ## The page lying in this chunk (if it holds one): picked up.
 func take_page_here(found: Array) -> bool:
@@ -450,6 +451,8 @@ func enter_portal(portal: Node3D, done: Callable, label: String) -> bool:
 	if off.length() > stand + 0.2: # up to it from this side, outside its solid box (corners 3.2 m out) [Sir, 2026-11-30]
 		if not await goto(target + off.normalized() * stand, label + ": up to it"): return false
 	release_all()
+	await step()
+	await PortalWait.ready(c.get_tree(), portal) # it finishes building (and a seal deploying) before [F] [Sir, 2026-12-01]
 	await step()
 	if c.target_in_view().kind == "chant": # Breakthrough Chanting [2026-11-30]: [F], type the chant, Ctrl+Enter
 		var edge: float = Vector2(p().global_position.x - target.x, p().global_position.z - target.z).length()
@@ -520,7 +523,20 @@ func run() -> void:
 	pm.buttons.new_game.pressed.emit()
 	pm.buttons.new_game.pressed.emit()
 	await step()
-	check(s.meta.rank == "E" and s.meta.unlocked == s.meta.START_PAGES and not s.paused(), "New game (wipe progress): rank E, only the start pages, playing")
+	# [Sir, 2026-12-01] a new save begins the tutorial: COUT and CIN owned and sealed, nothing unlocked, an empty
+	# loadout, MAIN on the path, the intro playing (the tutorial itself is played through in SimForest).
+	check(s.meta.rank == "E" and s.meta.unlocked.is_empty() and s.meta.owned == ["cout_revelation", "scorch_and_burn"] and not s.paused() and c.story_ui.playing() and c.pcombat.loadout.values().all(func(pg): return pg == null) and c.page_pickups.main_function.visible, "New game (wipe progress): rank E, the tutorial's start (COUT and CIN sealed, an empty loadout, MAIN on the path), the intro playing")
+	# The bot's run is the game after the tutorial: the tutorial set aside, a profile with the old start pages.
+	c.story_ui.skip()
+	await step()
+	c.tutorial.stop()
+	c.tutorial_after_story = false
+	s.meta.tutorial = {"done": ["pages", "stat_chant", "breakthrough", "combat"], "at": "", "granted": []}
+	s.meta.roster_free = true
+	s.meta.unlocked = s.meta.START_PAGES.duplicate()
+	s.meta.owned = []
+	s.restart()
+	await step()
 	# The bot fights on page 1, CIN: Scorch held (every 0.5 s), the Burn tapped when ready [S-05].
 	check(String(c.pcombat.loadout.spell_1.id) == "scorch_and_burn" and String(c.pcombat.loadout.passive.id) == "main_function", "the run starts on the E-rank loadout: CIN on page 1, MAIN FUNCTION the passive")
 	c.banner.shown.connect(func(it) -> void: banners.append(it.kind))
@@ -671,6 +687,8 @@ func run() -> void:
 	if spell_slot != "":
 		var sid: String = String(c.pcombat.loadout.get(spell_slot).id)
 		var casts0: int = int(c.pcombat.casts.get(sid, 0))
+		keys.clear() # nothing held from before: the key's press is a fresh one, as a player's would be
+		await step()
 		await tap(KEY_3 if spell_slot == "spell_3" else KEY_4)
 		var turned := 0
 		while c.pcombat.turning(c.session.run.time) and turned < 240:
@@ -683,7 +701,7 @@ func run() -> void:
 		await tap(MOUSE_BUTTON_LEFT)
 		for i in 6: await step()
 		var aimed_none: bool = c.espells.log.slice(log0).any(func(l): return l.id == sid and l.event == "refused" and l.get("why", "") == "no_target") # CHAR or CONST with nothing in sight
-		check(int(c.pcombat.casts.get(sid, 0)) >= casts0 + 1 or aimed_none, "its key turns the book to %s; LMB casts it (or, aimed, asks for a target)" % sid)
+		check(int(c.pcombat.casts.get(sid, 0)) >= casts0 + 1 or aimed_none, "its key turns the book to %s; LMB casts it (or, aimed, asks for a target) (open: %s)" % [sid, c.pcombat.open_slot()])
 	check(not p().health.dead and deaths == 0 and not out_of_time(), "the whole loop in one life, %.0f s of game time (lowest HP %.0f)" % [frames / 60.0, lowest_hp])
 	log.append("hunts %d, kills %d, level %d, frames %d, pages %s" % [hunts, s.progression.kills, s.progression.level, frames, str(found)])
 	release_all()

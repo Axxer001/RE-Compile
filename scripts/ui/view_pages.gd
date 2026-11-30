@@ -28,6 +28,13 @@ const SLOTS := ["spell_1", "spell_2", "spell_3", "spell_4", "passive"]
 const SIDE := 74            # inner margin left / right
 const TOP := 168            # below the header rule
 const BOTTOM := 118         # above the footer
+# The Code Assembly page's budget (page px) [Sir, 2026-12-01]: its title block, one code row, one rule line, one run
+# line, the buttons' row. The code rows scroll in what the rest leaves.
+const ASSEMBLY_HEAD_H := 150.0
+const ROW_H := 46.0
+const RULE_H := 22.0
+const RUN_LINE_H := 29.0
+const ASSEMBLY_BUTTONS_H := 84.0
 
 static var serif: Font
 static var serif_bold: Font
@@ -813,10 +820,30 @@ static func _sealed(host: Node, col: VBoxContainer, pg: Dictionary) -> void:
 		label(col, "It runs! See what it shows." if not ran.is_empty() else "Click a line, then the line to swap it with.", sans, 21, FAINT, HORIZONTAL_ALIGNMENT_CENTER)
 		var lines: Array = a.lines
 		var cf := _code_font()
+		# [Sir, 2026-12-01] the run box and its buttons always show whole: the code rows go in a list that scrolls when
+		# a long program and a long run leave them too little room (the page is a fixed W x H).
+		var run_text: String = ("You type: %s\n" % ran.input if not ran.is_empty() and String(ran.input) != "" else "") + ("Screen shows:\n" + String(ran.output).strip_edges() if not ran.is_empty() else "")
+		var run_h: float = 0.0 if ran.is_empty() else float(run_text.count("\n") + 1) * RUN_LINE_H + 34.0
+		var note_h: float = 40.0 if String(a.note) != "" else 0.0
+		var room: float = float(H - TOP - BOTTOM) - ASSEMBLY_HEAD_H - run_h - ASSEMBLY_BUTTONS_H - note_h
+		var want := 0.0
+		for k in lines.size(): want += ROW_H + (RULE_H if CodeAssembly.rule(String(lines[k])) != "" else 0.0)
+		var scroll := ScrollContainer.new()
+		scroll.name = "CodeRows"
+		scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		# It takes the height the page has left (the rest of the column is laid out whole first), at least 3 rows.
+		scroll.custom_minimum_size.y = minf(want, maxf(minf(room, ROW_H * 3.0), ROW_H * 3.0))
+		scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		scroll.size_flags_stretch_ratio = 100.0
+		col.add_child(scroll)
+		var rows := VBoxContainer.new()
+		rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		rows.add_theme_constant_override("separation", int(col.get_theme_constant("separation")))
+		scroll.add_child(rows)
 		for k in lines.size():
 			var rl: String = CodeAssembly.rule(String(lines[k])) # each piece's rule, above it [Sir, 2026-11-30]
 			if rl != "":
-				var rlab := label(col, "// " + rl, cf, 15, Color("#6f6250"))
+				var rlab := label(rows, "// " + rl, cf, 15, Color("#6f6250"))
 				rlab.name = "rule_%d" % k
 			var b := Button.new()
 			b.name = "line_%d" % k
@@ -838,7 +865,7 @@ static func _sealed(host: Node, col: VBoxContainer, pg: Dictionary) -> void:
 			b.add_theme_stylebox_override("pressed", st)
 			b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 			b.pressed.connect(host.on_pick.bind(k))
-			col.add_child(b)
+			rows.add_child(b)
 		gap(col, 6)
 		var act := HBoxContainer.new()
 		act.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -850,8 +877,7 @@ static func _sealed(host: Node, col: VBoxContainer, pg: Dictionary) -> void:
 			scr.add_theme_stylebox_override("panel", _box(Color("#13110d"), GOLD, 2, 6, 10))
 			col.add_child(scr)
 			col.move_child(scr, act.get_index())
-			var txt: String = ("You type: %s\n" % ran.input if String(ran.input) != "" else "") + "Screen shows:\n" + String(ran.output).strip_edges()
-			label(scr, txt, cf, 21, Color("#a6f0b0"))
+			label(scr, run_text, cf, 21, Color("#a6f0b0"))
 			var un := plate(act, "Unlock the page")
 			un.name = "Unlock"
 			un.pressed.connect(host.on_finish_assembly)

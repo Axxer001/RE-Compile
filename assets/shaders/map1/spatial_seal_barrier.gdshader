@@ -14,6 +14,8 @@ uniform float body_strength : hint_range(0.0, 1.0) = 0.07;      // the faint fil
 uniform float hex_strength : hint_range(0.0, 1.0) = 0.22;
 uniform float ring_strength : hint_range(0.0, 4.0) = 2.2;       // the ground ring at the base
 group_uniforms motion;
+uniform float local_height = 5.0;
+uniform float deployment : hint_range(0.0, 1.0) = 1.0;
 uniform float drift : hint_range(0.0, 0.5) = 0.04;              // the hex grid's climb, in cells per second
 
 const float HEX_SCALE = 9.0;      // hex cells across the dome (around and up)
@@ -23,7 +25,7 @@ const float RING_HEIGHT = 0.06;   // the base ring: this share of the dome's hei
 varying float height01;           // 0 at the ground, 1 at the top
 
 void vertex() {
-	height01 = clamp(VERTEX.y / 5.0, 0.0, 1.0); // the dome is 5 m tall (a unit hemisphere scaled by 5)
+	height01 = clamp(VERTEX.y / local_height, 0.0, 1.0);
 }
 
 // Distance to the nearest hex cell edge (0 on an edge, ~0.5 at a cell's middle).
@@ -44,6 +46,10 @@ void fragment() {
 	float ring = (1.0 - smoothstep(0.0, RING_HEIGHT, height01)) * ring_strength;
 	float fade_top = 1.0 - smoothstep(0.85, 1.0, height01) * 0.6; // the crown thins out
 	float glow = (body_strength + rim + hex) * fade_top + ring;
+	float front = mix(-0.06, 1.06, deployment);
+	float reveal = 1.0 - smoothstep(front - 0.015, front + 0.015, height01);
+	float lip = 1.0 - smoothstep(0.008, 0.047, abs(height01 - front));
+	glow = (glow + lip * 1.9) * reveal;
 	ALBEDO = tint.rgb * glow;
 	ALPHA = clamp(glow, 0.0, 1.0);
 }

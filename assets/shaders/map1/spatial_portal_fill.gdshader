@@ -7,6 +7,7 @@ shader_type spatial;
 render_mode unshaded, blend_add, cull_disabled, depth_draw_never, shadows_disabled;
 
 group_uniforms look;
+uniform float ignition = 1.0;
 uniform vec4 tint : source_color = vec4(0.25, 0.85, 1.0, 1.0); // the bright fog
 uniform vec4 deep : source_color = vec4(0.05, 0.18, 0.4, 1.0); // the dark fog between its wisps
 uniform float strength : hint_range(0.0, 2.0) = 1.0;           // overall brightness (the way back is dimmer)
@@ -52,5 +53,5 @@ void fragment() {
 	float core = 1.0 - smoothstep(0.0, 0.55, length(c));
 	vec3 col = mix(deep.rgb, tint.rgb, clamp(n * 1.2 + core * 0.5, 0.0, 1.0));
 	ALBEDO = col * strength * (0.55 + 0.6 * n);
-	ALPHA = side * bottom;
+	ALPHA = side * bottom * ignition;
 }

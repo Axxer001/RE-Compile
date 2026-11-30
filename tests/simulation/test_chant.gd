@@ -59,10 +59,10 @@ static func run(check: Callable, c: Node3D) -> void:
 		last = pr.key
 		if not pr.page in {1: ["scorch_and_burn"], 2: ["variable_medical_reserve"], 3: ["double_initialized_strike"], 4: ["const_life_drain"]}[pr.tier]: off_topic += 1 # written out: not read back from the engine
 		var line_toks := []
-		for l in CodeAssembly.variants(pr.page)[pr.variant].lines: for tk in Chant.tokens(l, pr.tier): line_toks.append(tk.text)
+		for l in Chant.source_variants(pr.page)[pr.variant].lines: for tk in Chant.tokens(l, pr.tier): line_toks.append(tk.text)
 		for a in pr.answers:
 			if not a in line_toks: off_tier += 1
-		if fill(pr, pr.answers) != CodeAssembly.variants(pr.page)[pr.variant].lines: not_source += 1
+		if fill(pr, pr.answers) != Chant.source_variants(pr.page)[pr.variant].lines: not_source += 1
 	check.call(off_tier == 0 and off_topic == 0, "300 draws: every blank is of the chant's tier, from that tier's page [R2]")
 	check.call(repeats == 0, "never the same problem twice in a row")
 	check.call(not_source == 0, "filled in, every problem is its bank code exactly (g++-checked C++)")

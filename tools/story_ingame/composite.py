@@ -5,9 +5,11 @@ tools/story_ingame/capture_assets.gd. Each asset is warped onto the drawn object
 the panel's 320x240 grid, toned to the region it replaces, and mapped onto the panels' 5-colour sepia ramp. Hands
 that overlap the object are laid back on top from the original.
 
-    python tools/story_ingame/composite.py <captures dir> <evidence dir>
+    python tools/story_ingame/composite.py <captures dir> <evidence dir> [--all]
 
-Writes assets/story/story_NN_<id>_ingame.png, plus before/after pairs and 3x views in <evidence dir>.
+Writes assets/story/story_04_adventurer_ingame.png (the one the story uses [Sir, 2026-12-01]), plus before/after pairs
+and 3x views in <evidence dir>. Panels 3 and 5 keep Astra's originals [Sir, 2026-12-01]; --all also writes their
+in-game versions again (for comparison only).
 """
 import os
 import sys
@@ -120,13 +122,16 @@ def save_pair(name, before, after, ev):
     side.save(os.path.join(ev, name + "_before_after_x3.png"))
 
 
-def main(cap, ev):
+def main(cap, ev, everything=False):
     # 4. The guild card -> the game's Player ID card, held at its bottom-left; a portrait card, so it stands taller.
     p4 = Image.open(os.path.join(STORY, "story_04_adventurer.png")).convert("RGB")
     card = Image.open(os.path.join(cap, "player_id_card.png")).convert("RGBA")
     l4 = warp(card, [(110, 28), (204, 25), (205, 161), (111, 165)])
     thumb = [(93, 182), (94, 152), (101, 141), (110, 136), (119, 138), (125, 146), (125, 160), (121, 182)]
     save_pair("story_04_adventurer", p4, composite(p4, l4, [thumb], contrast=1.15, light=(210, 20, 0.22), outline=True), ev)
+    if not everything:
+        print("ok")
+        return
     # 5. The drawn pages -> the game's COUT and CIN spell pages, as view mode draws them.
     p5 = Image.open(os.path.join(STORY, "story_05_the_find.png")).convert("RGB")
     left = Image.open(os.path.join(cap, "page_cout.png")).convert("RGBA")
@@ -146,4 +151,4 @@ def main(cap, ev):
 
 
 if __name__ == "__main__":
-    main(sys.argv[1], sys.argv[2])
+    main(sys.argv[1], sys.argv[2], "--all" in sys.argv[3:])

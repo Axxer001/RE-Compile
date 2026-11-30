@@ -52,9 +52,9 @@ func on_kill(exp_value := EXP.kill) -> void:
 	add_exp(exp_value, "kill")
 	_check_rank()
 
-func on_page_unlocked() -> void:
+func on_page_unlocked(with_exp := true) -> void:
 	stats.unspent += PAGE_UNLOCK_POINTS
-	add_exp(EXP.page_unlock, "page_unlock")
+	if with_exp: add_exp(EXP.page_unlock, "page_unlock")
 
 # Spell Chant success [Sir R9/R10]: the stat's chant gain (x the tier) only: no EXP, no
 # level, no stat point. The streak is still counted (shown, no reward).

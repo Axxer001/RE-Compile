@@ -2,9 +2,11 @@ extends RefCounted
 ## Breakthrough Chanting [Sir, 2026-11-30; docs/plan-breakthrough-chanting.md]:
 ##   the g++ gate (every bank solution, hidden set and wrong program: the interpreter agrees with g++), the beginner
 ##   messages, the check (variables, output, hidden values), the lock odds (never two in a row), the topic rules,
-##   the per-life re-roll, the Training Field's seal on every respawn, a wrong chant's 20%, a death from it, and
+##   the per-life re-roll, a main-line portal's seal (the Training Field's is the tutorial's Part 3 only [Sir,
+##   2026-12-01]), a wrong chant's 20%, a death from it, and
 ##   the cooldown's countdown and pulse into the 3 m fog.
 
+const PortalWait = preload("res://tests/simulation/portal_wait.gd") # portals build before [F] works [Sir, 2026-12-01]
 const Interp = preload("res://scripts/core/cpp_interpreter.gd")
 const Breakthrough = preload("res://scripts/core/breakthrough.gd")
 const DT := 1.0 / 60.0
@@ -142,15 +144,37 @@ static func run(check: Callable, c: Node3D) -> void:
 	c.fixed_map_seed = 8181
 	s.restart()
 	await tree.physics_frame
-	var tf: Node3D = c.training
 	var p: CharacterBody3D = c.player
-	# ---- the Training Field's portal: sealed on every respawn (Sir's test hook), owned pages only ----
-	var prob: Dictionary = c.chant.problem(Breakthrough.TRAINING)
-	check.call(c.chant_sealed("training") and not prob.is_empty() and (prob.pages as Array).all(func(pg): return pg in s.meta.unlocked), "a respawn: the Training Field's portal is sealed; its chant uses owned pages only (%s)" % prob.get("id", "?"))
-	put(c, tf.FOREST_PORTAL)
-	c.session.step(DT)
-	check.call(not tf.active, "sealed, walking into it goes nowhere")
-	put(c, tf.FOREST_PORTAL + Vector3(5.4, 0, 0)) # at its barrier's edge (5 m)
+	# [Sir, 2026-12-01] the Training Field's portal is sealed in the tutorial's Part 3 only: never on a respawn.
+	check.call(not c.chant_sealed("training") and c.chant_target().is_empty(), "a respawn: the Training Field's portal is never sealed (only the tutorial's Part 3 seals it)")
+	# ---- the fixture: a sealed main-line portal (main chunk 2's, its fight cleared), owned pages only ----
+	var t0: RefCounted = c.route
+	var line0: Array = t0.main_line()
+	var a2: int = int(line0[2].id)
+	var a3: int = int(line0[3].id)
+	var mkey := Breakthrough.key(a2, a3)
+	t0.clear_chunk(a2)
+	c._m1_arrive(a2)
+	await tree.physics_frame
+	steps(c, 0.1)
+	t0.node(a2).cooldown_left = 600.0 # a long calm: the window stays open while it is checked
+	c.chant._lock(mkey, "2-3")
+	var prob: Dictionary = c.chant.problem(mkey)
+	var mp0: Node3D = c.map1.main_portal()
+	var front0: Vector3 = mp0.global_transform.basis.z
+	front0.y = 0.0
+	front0 = front0.normalized()
+	check.call(c.chant_sealed(mkey) and not prob.is_empty() and (prob.pages as Array).all(func(pg): return pg in s.meta.unlocked), "a sealed main-line portal: its chant uses owned pages only (%s)" % prob.get("id", "?"))
+	put(c, mp0.global_position + front0 * 2.2)
+	await PortalWait.ready_all(c)
+	c.try_interact(false)
+	var r_sealed: String = c.try_interact(true)
+	c.try_interact(false)
+	check.call(not c.portal_entry.active() and r_sealed == "chant", "sealed, [F] at it doesn't go through: it opens the chant")
+	c.chant_hud.close()
+	c._chant_close()
+	put(c, mp0.global_position + front0 * 5.4) # at its barrier's edge (5 m)
+	await PortalWait.ready_all(c)
 	c.session.step(DT)
 	c.publish(0.0)
 	check.call(c.target_in_view().kind == "chant" and c.hud.prompt.text == "F  Break the seal", "near it, the HUD offers \"F  Break the seal\"")
@@ -201,7 +225,7 @@ static func run(check: Callable, c: Node3D) -> void:
 	var wrong := "#include <iostream>\nusing namespace std;\nint main() {\n  cout << \"no\";\n  return 0;\n}"
 	hud.submitted.emit(wrong)
 	c.session.step(DT)
-	check.call(not hud.is_open() and absf((hp0 - p.health.hp) - 0.2 * p.health.max_hp) < 1.0 and c.chant_sealed("training") and s.input.look_enabled(), "a wrong chant: the window closes, the player loses 20%% of max HP (%.0f), still sealed" % (hp0 - p.health.hp))
+	check.call(not hud.is_open() and absf((hp0 - p.health.hp) - 0.2 * p.health.max_hp) < 1.0 and c.chant_sealed(mkey) and s.input.look_enabled(), "a wrong chant: the window closes, the player loses 20%% of max HP (%.0f), still sealed" % (hp0 - p.health.hp))
 	# the right one: the seal breaks; walking in enters the Training Field as usual
 	c.try_interact(false)
 	c.try_interact(true)
@@ -209,17 +233,28 @@ static func run(check: Callable, c: Node3D) -> void:
 	check.call(hud.is_open() and hud.editor.text == wrong and hud.last_box.visible and String(hud.last_label.text).contains("Your output:") and String(hud.last_label.text).contains("Expected output:"), "a retry shows the same problem, with what was typed, and last time's output beside the expected one")
 	hud.submitted.emit(String(prob.solution))
 	c.session.step(DT)
-	check.call(not hud.is_open() and not c.chant_sealed("training"), "the right chant: the seal breaks")
-	put(c, tf.FOREST_PORTAL)
-	steps(c, 0.2)
-	check.call(tf.active, "then walking in enters the Training Field as usual")
-	tf.leave()
-	s.restart()
-	await tree.physics_frame
-	check.call(c.chant_sealed("training"), "the next respawn seals it again")
+	check.call(not hud.is_open() and not c.chant_sealed(mkey), "the right chant: the seal breaks")
+	put(c, mp0.global_position + front0 * 2.2)
+	await PortalWait.ready_all(c)
+	c.try_interact(false)
+	var r_in: String = c.try_interact(true)
+	c.try_interact(false)
+	check.call(r_in == "portal" and c.portal_entry.active(), "then [F] at it goes through as usual")
+	var g0 := 0
+	while c.portal_entry.active() and g0 < 240:
+		c.session.step(DT)
+		g0 += 1
 	# ---- a wrong chant at 20% HP or less: the normal death fall ----
-	put(c, tf.FOREST_PORTAL + Vector3(5.4, 0, 0))
+	t0.clear_chunk(a2)
+	c._m1_arrive(a2)
+	await tree.physics_frame
+	steps(c, 0.1)
+	t0.node(a2).cooldown_left = 600.0
+	c.chant._lock(mkey, "2-3")
+	mp0 = c.map1.main_portal()
+	put(c, mp0.global_position + front0 * 5.4)
 	c.session.step(DT)
+	await PortalWait.ready_all(c) # built, and its seal deployed (it began on that step)
 	c.try_interact(false)
 	c.try_interact(true)
 	c.try_interact(false)
@@ -250,6 +285,7 @@ static func run(check: Callable, c: Node3D) -> void:
 	front.y = 0.0
 	front = front.normalized()
 	put(c, mp.global_position + front * 12.0)
+	await PortalWait.ready_all(c)
 	p.yaw = mp.rotation.y
 	c.session.step(DT)
 	await tree.physics_frame
@@ -295,10 +331,12 @@ static func run(check: Callable, c: Node3D) -> void:
 	front.y = 0.0
 	front = front.normalized()
 	put(c, mp.global_position + front * 3.0) # inside where its barrier will stand, clear of the arch box
+	await PortalWait.ready_all(c)
 	steps(c, 0.2)
 	var at_before: Vector3 = p.global_position
 	c.chant.locks[key] = {"band": "2-3", "problem": c.chant.locks[key].problem, "open": false}
 	steps(c, 0.5)
+	await PortalWait.ready_all(c) # the seal deployed over the player
 	var not_shoved: bool = p.global_position.distance_to(at_before) < 0.05 and mp.barrier.visible and not mp.barrier.solid()
 	c.publish(0.0)
 	var f_inside: bool = c.target_in_view().kind == "chant"

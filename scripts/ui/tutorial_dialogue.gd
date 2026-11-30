@@ -5,12 +5,14 @@ extends CanvasLayer
 ##     bottom ~25% with a "Grimoire" name tab, a typewriter reveal and a ▶ marker. [Space] finishes the line, then
 ##     asks for the next (`advance_requested`). The model and the blur run only while talking.
 ##   point (B): a callout bubble with an arrow beside the target (a HUD control or a world object), the target
-##     outlined with a soft glow and the rest dimmed a little, no blur. It moves on when the player does the
-##     action (the runner's `notify`), not on Space. Off screen, it points to the screen edge toward the target.
+##     outlined with a soft glow and the rest dimmed a little, no blur. Off screen, it points to the screen edge
+##     toward the target. [Sir, 2026-12-01] It freezes the player until [Space] dismisses it (`dismissed`); its
+##     instruction then stays up as the objective (top left) until the player does the action (the runner's `notify`).
 ## The world supplies `resolver`: target string -> {"rect": Rect2 (screen), "on": bool}, or {} when unknown.
 
 signal advance_requested
 signal closed_tip
+signal dismissed                  # [Space] on a coach mark: its instruction moves to the objective
 
 const BOOK := preload("res://assets/held_grimoire/rose_compass_grimoire.glb")
 const VoiceBlip := preload("res://scripts/ui/voice_blip.gd")
@@ -22,7 +24,7 @@ const BRONZE_DARK := Color("#5c3f26")
 const INK := Color("#33291e")
 const GLOW := Color("#f4bf75")
 const CPS := 45.0                 # typewriter: characters a second
-const POSE_PITCH := 62.0          # the open book tipped up to face the reader (degrees)
+const POSE_FIT := 0.30            # the closed book's longest side in the portrait (metres; the camera sees ~0.38 tall)
 const BOX_H := 0.25               # the talk box: this much of the screen's height
 const DIM_POINT := 0.28           # how much a callout dims what isn't its target
 const BLUR_SHADER := """
@@ -57,6 +59,11 @@ var bubble_title: Label
 var bubble_text: Label
 var bubble_key: Label
 var bubble_close: Button
+var bubble_space: Label           # "[Space] Got it" under a coach mark
+var objective: PanelContainer     # the instruction kept up after [Space], until the action is done
+var objective_title: Label
+var objective_text: Label
+var frozen := false               # a coach mark is up, waiting on [Space]
 var arrow: Control
 var target_rect := Rect2()
 var target_on := false
@@ -125,16 +132,17 @@ func _build_talk() -> void:
 	book = BOOK.instantiate()
 	book.name = "GrimoireModel"
 	viewport.add_child(book)
-	_fit_book()
-	# Posed open, as it is held: its own player seeks the "Equip" clip and stops. The clip is the held book's too
-	# (one imported resource), so it is only played here, never changed (a looping clip wraps the held book shut).
+	# Closed, cover out [Sir, 2026-12-01: the open book was cut off]: its own player seeks the "Equip" clip's start
+	# (shut) and stops. The clip is the held book's too (one imported resource), so it is only seeked here, never
+	# changed (a looping clip wraps the held book shut).
 	for n in book.find_children("*", "AnimationPlayer", true, false):
 		var ap := n as AnimationPlayer
 		if ap.has_animation("Equip"):
 			ap.play("Equip")
-			ap.seek(ap.get_animation("Equip").length, true) # fully open
+			ap.seek(0.0, true) # shut
 			ap.pause()
 		break
+	_fit_book()
 	# The box along the bottom, with its name tab.
 	box = PanelContainer.new()
 	box.name = "TalkBox"
@@ -196,10 +204,9 @@ func _fit_book() -> void:
 		first = false
 	var big := maxf(aabb.size.x, maxf(aabb.size.y, aabb.size.z))
 	if big <= 0.0: return
-	var k := 0.36 / big
+	var k := POSE_FIT / big
 	book.scale = Vector3.ONE * k
-	book.position = -aabb.get_center() * k
-	book.set_meta("base_position", book.position)
+	book.set_meta("centre", aabb.get_center())
 	book.set_meta("fit_scale", k)
 
 func _build_point() -> void:
@@ -261,6 +268,37 @@ func _build_point() -> void:
 	bubble_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	bubble_key = _label(col, 21, BRONZE)
 	bubble_key.name = "CalloutKey"
+	bubble_space = _label(col, 18, BRONZE_DARK)
+	bubble_space.name = "CalloutSpace"
+	bubble_space.text = "[Space]  Got it"
+	bubble_space.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	# The objective: the coach mark's instruction, small, top left, while the step waits on the player.
+	objective = PanelContainer.new()
+	objective.name = "Objective"
+	objective.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var ob := StyleBoxFlat.new()
+	ob.bg_color = Color(PARCH, 0.92)
+	ob.border_color = BRONZE
+	ob.set_border_width_all(2)
+	ob.border_width_left = 6
+	ob.set_corner_radius_all(8)
+	ob.content_margin_left = 16
+	ob.content_margin_right = 16
+	ob.content_margin_top = 8
+	ob.content_margin_bottom = 10
+	objective.add_theme_stylebox_override("panel", ob)
+	add_child(objective)
+	var oc := VBoxContainer.new()
+	oc.add_theme_constant_override("separation", 2)
+	objective.add_child(oc)
+	var head2 := _label(oc, 16, BRONZE)
+	head2.name = "ObjectiveHead"
+	head2.text = "OBJECTIVE"
+	objective_title = _label(oc, 24, BRONZE_DARK)
+	objective_title.name = "ObjectiveTitle"
+	objective_text = _label(oc, 19, INK)
+	objective_text.name = "ObjectiveText"
+	objective_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 
 func _label(parent: Control, size: int, ink: Color) -> Label:
 	var l := Label.new()
@@ -271,9 +309,12 @@ func _label(parent: Control, size: int, ink: Color) -> Label:
 	return l
 
 # ---------------------------------------------------------------- show
-## Show a runner step: a talk step with its current `line`, or a point step. {} hides everything.
-func show_step(s: Dictionary, line := {}) -> void:
+## Show a runner step: a talk step with its current `line`, or a point step (its coach mark, or once `acked` its
+## objective). {} hides everything.
+func show_step(s: Dictionary, line := {}, acked := false) -> void:
 	step = s
+	frozen = false
+	objective.visible = false
 	match String(s.get("style", "")):
 		"talk":
 			var new_line := style != "talk" or text_label.text != String(line.get("text", ""))
@@ -292,7 +333,11 @@ func show_step(s: Dictionary, line := {}) -> void:
 			voice.stop() # callouts are silent
 			talk_root.visible = false
 			viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
-			point_root.visible = true
+			frozen = not acked
+			point_root.visible = frozen
+			objective.visible = not frozen
+			objective_title.text = String(s.get("title", ""))
+			objective_text.text = String(s.get("text", ""))
 			bubble_title.text = String(s.get("title", ""))
 			bubble_text.text = String(s.get("text", ""))
 			bubble_key.text = ("Press [%s]" % s.key) if s.has("key") else ""
@@ -307,8 +352,10 @@ func hide_all() -> void:
 	style = ""
 	step = {}
 	if voice: voice.stop()
+	frozen = false
 	if talk_root: talk_root.visible = false
 	if point_root: point_root.visible = false
+	if objective: objective.visible = false
 	if viewport: viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
 
 func talking() -> bool:
@@ -318,8 +365,12 @@ func talking() -> bool:
 func typing() -> bool:
 	return talking() and shown < float(text_label.text.length())
 
-## [Space]: mid-line it finishes the line; on a finished line it asks for the next. Returns what it did.
+## [Space]: mid-line it finishes the line; on a finished line it asks for the next; on a coach mark it dismisses
+## it. Returns what it did.
 func space() -> String:
+	if frozen:
+		dismissed.emit()
+		return "dismissed"
 	if not talking(): return ""
 	if typing():
 		voice.stop() # the rest of the line shows at once, silently
@@ -330,7 +381,7 @@ func space() -> String:
 	return "next"
 
 func _input(event: InputEvent) -> void:
-	if not talking(): return
+	if not visible or (not talking() and not frozen): return # hidden under the pause menu: Space is the menu's
 	if event is InputEventKey and event.pressed and not event.echo and (event.physical_keycode == KEY_SPACE or event.is_action_pressed("jump")):
 		get_viewport().set_input_as_handled() # Space speaks to the Grimoire only: no jump, nothing else
 		space()
@@ -347,7 +398,7 @@ func _process(delta: float) -> void:
 		marker.visible = not typing()
 		marker.modulate.a = 0.55 + 0.45 * sin(_t * 5.0)
 		_animate_book()
-	elif style == "point":
+	elif style == "point" and frozen:
 		_place()
 		(halo as _Halo).t = _t
 		halo.queue_redraw()
@@ -355,16 +406,16 @@ func _process(delta: float) -> void:
 ## Idle float with a per-mood bob and tilt: calm drifts, excited bounces, warning leans back.
 func _animate_book() -> void:
 	if book == null: return
-	var base: Vector3 = book.get_meta("base_position", Vector3.ZERO)
 	var amp := {"calm": 0.008, "excited": 0.02, "warning": 0.005}.get(mood, 0.008) as float
 	var speed := {"calm": 1.6, "excited": 4.2, "warning": 1.0}.get(mood, 1.6) as float
-	book.position = base + Vector3(0, sin(_t * speed) * amp, 0)
 	var tilt := {"calm": 0.0, "excited": 6.0, "warning": -9.0}.get(mood, 0.0) as float
-	# Spine upright (a quarter turn about the book's own up), tipped toward the reader, swaying a little.
-	var sway := deg_to_rad(sin(_t * 0.6) * 8.0)
+	# Standing closed, cover to the reader (the model's cover faces +z; a quarter turn about the view stands it
+	# upright, spine left), floating, swaying and tipping a little per mood.
+	var sway := deg_to_rad(sin(_t * 0.6) * 10.0)
 	var roll := deg_to_rad(sin(_t * speed * 0.5) * (4.0 if mood == "excited" else 1.5))
 	var k: float = book.get_meta("fit_scale", 1.0)
-	book.basis = (Basis(Vector3.UP, sway) * Basis(Vector3.RIGHT, deg_to_rad(POSE_PITCH + tilt + sin(_t * 0.9) * 2.0)) * Basis(Vector3.FORWARD, roll) * Basis(Vector3.UP, PI * 0.5)).scaled(Vector3.ONE * k)
+	book.basis = (Basis(Vector3.UP, sway) * Basis(Vector3.RIGHT, deg_to_rad(tilt + sin(_t * 0.9) * 2.0)) * Basis(Vector3.FORWARD, roll + PI * 0.5)).scaled(Vector3.ONE * k)
+	book.position = -(book.basis * (book.get_meta("centre", Vector3.ZERO) as Vector3)) + Vector3(0, sin(_t * speed) * amp, 0) # turned about its own middle
 
 func _layout() -> void:
 	var vs := get_viewport().get_visible_rect().size if is_inside_tree() else Vector2(1920, 1080)
@@ -385,6 +436,12 @@ func _layout() -> void:
 	bubble_text.add_theme_font_size_override("font_size", int(round(22 * k)))
 	bubble_key.add_theme_font_size_override("font_size", int(round(22 * k)))
 	bubble.custom_minimum_size.x = 420.0 * k
+	bubble_space.add_theme_font_size_override("font_size", int(round(19 * k)))
+	objective.position = Vector2(32, 32) * k
+	objective.custom_minimum_size.x = 380.0 * k
+	objective.size = objective.get_combined_minimum_size()
+	objective_title.add_theme_font_size_override("font_size", int(round(24 * k)))
+	objective_text.add_theme_font_size_override("font_size", int(round(19 * k)))
 
 ## The callout beside its target (above if there's room, else below), the dim around it, the arrow to it.
 func _place() -> void:

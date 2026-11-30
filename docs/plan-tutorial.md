@@ -24,13 +24,17 @@ colours and wording are our own: the parchment and bronze palette, EB Garamond.
 
 **B. Pointing (coach mark)**: used when the player must click or do something.
 - A rounded callout bubble with an arrow, anchored next to the exact UI element or
-  world object (the [Q] slot, a stat's Chant button, the dome, a Sprite).
+  world object (the Grimoire's [Tab], a stat's Chant button, the dome, a Sprite).
 - It holds a short title ("Open your Grimoire"), 1-2 lines of what to do and why, and
   the key to press.
 - No blur. The target gets a soft glowing outline and everything else dims slightly,
   so the target stays clickable and visible.
-- It advances by doing the action, not by Space. A close × appears only on optional
-  tips.
+- **[Sir, 2026-12-01] It freezes the player** (no movement, look, keys or casting) until
+  [Space] dismisses it. Its instruction then moves to the objective panel (top left), and the
+  step completes by doing the action (pick up the page, open the Grimoire...). This replaces
+  "advances by doing the action, not by Space". A close × appears only on optional tips.
+- While paused, the coach mark and the objective hide under the pause menu and come back on
+  resume.
 - The arrow re-anchors when the target moves (world targets track on screen); if the
   target is off screen, the bubble points to the screen edge toward it.
 
@@ -40,7 +44,7 @@ colours and wording are our own: the parchment and bronze palette, EB Garamond.
   touching code.
 - Lines are short, at a 10-12-year-old level, stored as data (`data/tutorial/*.json`)
   so they can be edited without touching code.
-- While a step waits on the player, a coach mark (B) shows the instruction ("Press [Q] to
+- While a step waits on the player, a coach mark (B) shows the instruction ("Press [Tab] to
   open the Grimoire").
 - Anything the step doesn't allow is blocked with a reason: climbing the stairs, other
   menus, or a character switch.
@@ -58,11 +62,14 @@ colours and wording are our own: the parchment and bronze palette, EB Garamond.
   the map.
 - Part 1 opens with the Grimoire speaking to the player for the first time. The story
   already told why the pages scattered, so it isn't repeated.
-- MAIN lies on the path. The player picks it up, then [Q] opens view mode.
+- MAIN lies on the path. The player picks it up, then [Tab] opens view mode (the Grimoire).
 - The Grimoire explains that every page is sealed and its puzzle unlocks it.
 - "Magical preview": a panel fades in above the book and plays the solution being
   assembled step by step, with a one-line reason for each piece. It's a reusable
   system that Parts 2 and 3 use too.
+- **CIN's Code Assembly teaches cin [Sir, 2026-12-01]:** each of its 8 variants declares an
+  int box, reads into it with `cin >>` and shows it with cout (the run shows what was typed
+  in). The C++ Intro it used to share is now the stat chant's tier-1 source only.
 - The player unlocks MAIN, then COUT and CIN, which are already in the book but
   sealed. Before each one, the Grimoire explains what the command does.
 - After the third unlock, a fixed XP grant takes the player exactly to level 2.
@@ -91,6 +98,17 @@ colours and wording are our own: the parchment and bronze palette, EB Garamond.
 
 ## 6. Part 4: Loadout and combat (the new Training Field)
 - The Training Field becomes a linear combat chunk in the Stillmoon look.
+- **Built [Sir, 2026-12-01: option A, a full replacement].** The old 200 x 200 m daylight practice ground is gone:
+  its movement drills, rock formations, 18-dummy yard, 13-dummy AoE cluster and target range, and the tests that
+  covered only them (scripts/world/training_field.gd, tests/simulation/test_training.gd, the Render suite's
+  daylight shots). It used no asset files of its own, so none were deleted. The new chunk is a 24 m-wide,
+  90 m-long walled path at Stillmoon's night (its ground and grass, dead trees, graves, lanterns). Walking 22 m
+  up it brings the 3 Sprites (all within 1.7 m of their middle). MAIN takes the passive slot by itself in the
+  lesson. The lesson's Sprites have 1.5 x the player's Pow in HP (a tapped fireball and its whole Burn: 0.35 x;
+  a full Burn: 1.8 x up front). The exit portal sits behind the arrival pad.
+- **Seal rule [Sir, 2026-12-01].** The Training Field portal is sealed only in the tutorial's Part 3, never
+  after it and never on a pre-tutorial save (Breakthrough.lock_training, called at Part 3's first step).
+  test_breakthrough's fixture moved to a main-line portal seal.
 - Steps:
   1. Open the loadout and equip spells (COUT and CIN).
   2. Walk forward: 3 stationary Blighted Sprites spawn and don't attack. In-Combat
@@ -115,7 +133,18 @@ colours and wording are our own: the parchment and bronze palette, EB Garamond.
 - An open portal stands at the top of the stairs. Entering it ([F]) leads to main
   chunk 1, which replaces stepping straight into the first combat chunk.
 
+- **Built [2026-12-01].** The portal is a NodePortal on the stairs' top landing ("F  Enter"); walking to
+  the top no longer starts the fight. Like every node portal it builds itself first (Sir's assembly
+  animation); [F] works once it is done.
+
 ## 8. Save, skip and replay
+- **Built [2026-12-01].** "Skip this part" (pause menu, while a part runs; an in-menu confirm saying what
+  it gives) pays the part's results once each through the grant ledger: Part 1 MAIN, COUT and CIN
+  unlocked and level 2; Part 2 nothing; Part 3 the Training Field opened; Part 4 COUT and CIN equipped,
+  MAIN the passive. "Tutorials" (pause menu) lists the 4 parts; Replay runs a finished one alone, from the
+  field and when calm. Its done steps move on by themselves, nothing is paid again (no level, XP, points,
+  grants; the Training Field's Sprites give no EXP), no next part follows, and a Part 3 replay stopped
+  early leaves no seal. During a replay, Skip reads "Stop replaying Part N?".
 - One tutorial per save, whichever character starts it. Character switching is
   locked until it's done.
 - Progress is saved per part. Quitting mid-part resumes at the start of that part.
@@ -123,6 +152,23 @@ colours and wording are our own: the parchment and bronze palette, EB Garamond.
   pages unlocked, level 2, and the Training Field opened.
 - Replay from a menu ("Tutorials"): any part can be replayed on its own. It never
   takes away progress or gives rewards twice.
+- **"Restart Tutorial" (pause menu) is a pages reset [Sir, 2026-12-01]**, replacing "never
+  takes away progress" for this button. After an in-menu confirm ("Restart the tutorial? This
+  resets your pages, level and spells to the tutorial start."; calm only, as for Switch):
+  - pages back to the tutorial start: only COUT and CIN owned, both sealed; MAIN back on the
+    path; every other found or unlocked page (INT, BOOL...) removed, to be found again on the
+    map. The loadout is emptied and not given back;
+  - level and XP back to a new save's (level 1, 0 XP); rank, records and chant tiers stay;
+  - the rewards ledger is cleared, so this pass pays level 2 and the three pages again (each
+    still once per pass);
+  - the Training Field portal is gone until Part 3 summons it;
+  - then the intro from panel 1, the Grimoire's hello, the walk-in and Part 1.
+- **Tutorial entry [Sir, 2026-12-01]:** the intro panels, then the Grimoire's hello (world
+  blurred), then a walk-in: the player walks in from ~30 m down the road, holding the Grimoire
+  and wand, for 4.5 s, ending ~8 m short of the MAIN page (which lies on the path between there
+  and the stairs). Only then do the controls, the HUD and "Pick up the page" appear. No Training
+  Field portal exists until Part 3. During the tutorial the loadout is empty; the first spells
+  are equipped in Part 4, and after the tutorial only MAIN, CIN and COUT are available.
 - **Saves from before the tutorial: Sir's decision [2026-11-30].** A profile saved before the tutorial
   existed counts it as done (its player has played on without it); a new save gets the tutorial.
   (`MetaProfile.load_from`: a missing `tutorial` key loads as all four parts done.)

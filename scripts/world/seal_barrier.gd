@@ -12,6 +12,7 @@ const REACH := R + 0.8           # [F] reaches a sealed portal this far (a playe
 const CLEAR := 0.5               # the player (0.3 m round) this far outside: clear of it
 const SHADER := preload("res://assets/shaders/map1/spatial_seal_barrier.gdshader")
 
+var deployment := 1.0
 var on := false
 var body: StaticBody3D
 var _shape: CollisionShape3D
@@ -53,9 +54,23 @@ func set_on(sealed: bool) -> void:
 	visible = sealed
 	if not sealed and _shape: _shape.disabled = true
 
+func fit_portal(height: float) -> void:
+	var local_height := _mesh.mesh.get_aabb().size.y
+	_mesh.scale.y = height / local_height
+	(_mesh.material_override as ShaderMaterial).set_shader_parameter("local_height", local_height)
+	var cylinder := _shape.shape as CylinderShape3D
+	cylinder.height = height + 1.0
+	_shape.position.y = (height - 1.0) * 0.5
+
+func set_deployment(value: float) -> void:
+	deployment = clampf(value, 0.0, 1.0)
+	_mesh.visible = deployment > 0.0
+	var material := _mesh.material_override as ShaderMaterial
+	material.set_shader_parameter("deployment", deployment)
+
 ## Each frame: solid once the player is clear of it (never while they stand inside).
 func arm(p: Vector3) -> void:
-	if on and _shape and _shape.disabled and clear_of(p): _shape.disabled = false
+	if on and deployment >= 1.0 and _shape and _shape.disabled and clear_of(p): _shape.disabled = false
 
 func clear_of(p: Vector3) -> bool:
 	return Vector2(p.x - global_position.x, p.z - global_position.z).length() > R + CLEAR

@@ -17,17 +17,22 @@ func _init(meta_profile: RefCounted) -> void:
 	meta = meta_profile
 	for id in PageLibrary.E_IDS: pages[id] = PageLibrary.make(id)
 	for id in meta.unlocked: found[id] = true
+	for id in meta.get("owned") if meta.get("owned") is Array else []: found[id] = true # owned, still sealed [plan-tutorial §3]
 
 func page(id: String) -> Resource:
 	return pages.get(id)
 
 # The start loadout's pages are always found and unlocked [S-05]: no Code Assembly,
-# no forest drop, nothing saved to the meta profile.
+# no forest drop, nothing saved to the meta profile. Not on a profile that started the tutorial [plan-tutorial §3]:
+# there every page is found and unlocked like any other.
 func is_found(id: String) -> bool:
-	return found.has(id) or id in PageLibrary.ROSTER_IDS
+	return found.has(id) or (roster_free() and id in PageLibrary.ROSTER_IDS)
 
 func is_unlocked(id: String) -> bool:
-	return id in meta.unlocked or id in PageLibrary.ROSTER_IDS
+	return id in meta.unlocked or (roster_free() and id in PageLibrary.ROSTER_IDS)
+
+func roster_free() -> bool:
+	return meta.get("roster_free") != false
 
 # Listed pages in library order (unfound pages never appear).
 func listed() -> Array:

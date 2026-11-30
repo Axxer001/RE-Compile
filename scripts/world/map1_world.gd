@@ -82,6 +82,8 @@ var tree: RefCounted             # RouteTree: each chunk's ways out
 var ground_mat: Material
 var field: Node3D                # the field (and the sign), while loaded
 var stairs: Node3D               # the stairs, while loaded
+var stairs_portal: Node3D        # the open portal on the landing at their top: [F] to main chunk 1 [plan-tutorial §7]
+const STAIRS_PORTAL_TO := -3     # (portal_in_reach's `to` for it: main's arrive maps it to main chunk 1)
 var camp_loaded := false         # the field is loaded (callers' name)
 var stairs_closed := false       # the fog wall has shut the way down
 var pathways: Array = []         # none since Stillmoon Heights (callers read it)
@@ -275,8 +277,7 @@ func _build_sign() -> void:
 	sign_node.position = SIGN_AT
 	sign_node.rotation.y = deg_to_rad(12.0)
 	field.add_child(sign_node)
-	var board := MeshInstance3D.new()
-	board.mesh = preload("res://assets/stillmoon_retro/pilgrim_sign.obj")
+	var board := preload("res://assets/stillmoon_retro/pilgrim_warning.glb").instantiate() as Node3D
 	sign_node.add_child(board)
 	var title := Label3D.new()
 	title.name = "Title"
@@ -307,27 +308,10 @@ func _build_stairs() -> void:
 	_stairs_pw = STAIRS_PW.duplicate(true) # entered afresh
 	add_child(stairs)
 	stairs_closed = false
-	var stone := StandardMaterial3D.new()
-	stone.albedo_color = Color(0.42, 0.42, 0.44)
-	stone.roughness = 0.95
-	var steps := int(STAIRS_LEN / 0.9)
-	var step_mesh := BoxMesh.new()
-	step_mesh.size = Vector3(STAIRS_HALF_W * 2.0, STAIRS_RISE / steps, STAIRS_LEN / steps)
-	step_mesh.material = stone
-	var xforms := []
-	for i in steps:
-		var f := (i + 0.5) / steps
-		xforms.append(Transform3D(Basis(), STAIRS_FOOT + Vector3(0, STAIRS_RISE * f - STAIRS_RISE / steps * 0.5, -STAIRS_LEN * f)))
-	DarkForest._multimesh(stairs, step_mesh, xforms, "Steps", false)
-	for s in [-1.0, 1.0]: # low stone kerbs either side
-		var kerb := MeshInstance3D.new()
-		var km := BoxMesh.new()
-		km.size = Vector3(0.4, 0.5, STAIRS_LEN)
-		km.material = stone
-		kerb.mesh = km
-		kerb.position = STAIRS_FOOT + Vector3(s * (STAIRS_HALF_W + 0.2), STAIRS_RISE * 0.5 + 0.2, -STAIRS_LEN * 0.5)
-		kerb.rotation.x = atan2(STAIRS_RISE, STAIRS_LEN)
-		stairs.add_child(kerb)
+	var flight := preload("res://assets/stillmoon_retro/penitent_stair.glb").instantiate() as Node3D
+	flight.name = "Steps"
+	flight.position = STAIRS_FOOT
+	stairs.add_child(flight)
 	var ramp := StaticBody3D.new()
 	ramp.name = "stairs_floor"
 	ramp.collision_layer = 1
@@ -350,6 +334,10 @@ func _build_stairs() -> void:
 	top.add_child(tcs)
 	top.position = STAIRS_FOOT + Vector3(0, STAIRS_RISE - 0.25, -STAIRS_LEN - 2.5)
 	stairs.add_child(top)
+	# [Sir, 2026-12-01; plan-tutorial §7] an open portal stands on the landing, facing down the stairs: [F] enters main
+	# chunk 1 (no longer a walk straight into its fight).
+	stairs_portal = NodePortal.make(stairs, STAIRS_FOOT + Vector3(0, STAIRS_RISE, -STAIRS_LEN - 3.0), 0.0, "node")
+	stairs_portal.name = "StairsPortal"
 	var solids := []
 	_build_hill(solids)
 	for s in [-1.0, 1.0]: # walls only at the hillside's cliff edges, inside the climb's fog
@@ -485,6 +473,7 @@ func _unload_field(log_it := true) -> void:
 	for l in _lamps: l.visible = false
 
 func _unload_stairs() -> void:
+	stairs_portal = null
 	if stairs != null and is_instance_valid(stairs): stairs.free()
 	stairs = null
 
@@ -993,7 +982,7 @@ func update(p: Vector3, dt: float) -> Array:
 			_unload_field()
 			out.append({"event": "camp_unloaded"})
 		if a >= STAIRS_UNLOAD_M and not stairs_closed: _close_stairs()
-		if a >= STAIRS_TOP_M: out.append({"event": "stairs_top"})
+		if a >= STAIRS_TOP_M: out.append({"event": "stairs_top"}) # (the portal ahead; main enters only through it)
 	if not chunk.is_empty():
 		var t := tile_of(chunk, p)
 		if t != chunk.tile:
@@ -1033,7 +1022,12 @@ var PORTAL_USE_R: float = NodePortal.reach() # [F] enters a portal this close: p
 ## The portal within [F]'s reach of `p` (the nearest): {node, to, kind}, or {} . The way back from the
 ## Boss node answers with to = -2.
 func portal_in_reach(p: Vector3) -> Dictionary:
-	if chunk.is_empty(): return {}
+	if chunk.is_empty():
+		if stairs != null and is_instance_valid(stairs_portal): # the stairs' top portal [plan-tutorial §7]
+			var q0: Vector3 = stairs_portal.global_position
+			if Vector2(p.x - q0.x, p.z - q0.z).length() <= PORTAL_USE_R and absf(p.y - q0.y) < 3.0:
+				return {"node": stairs_portal, "to": STAIRS_PORTAL_TO, "kind": "node"}
+		return {}
 	var best := {}
 	var best_d := PORTAL_USE_R
 	for pt in chunk.get("portals", []):

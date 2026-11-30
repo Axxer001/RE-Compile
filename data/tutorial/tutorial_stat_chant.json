@@ -1,0 +1,30 @@
+{
+ "part": "stat_chant",
+ "title": "Stat chanting",
+ "_format": "As tutorial_pages.json [plan-tutorial §4]. A point step whose action is already done when it starts (the Grimoire open, the Player ID showing, no points left) moves on by itself. preview with `chant`: true plays a stat chant being filled in.",
+ "steps": [
+  {"id": "points_intro", "style": "talk", "lines": [
+   {"text": "Every level and every page you unlock gives you stat points. You have some to spend!", "mood": "excited"},
+   {"text": "Your stats live on your Player ID card, at the back of my pages.", "mood": "calm"}
+  ]},
+  {"id": "open_book", "style": "point", "title": "Open your Grimoire", "text": "Press [Tab] to open my pages.", "key": "Tab",
+   "wait": "grimoire_opened", "allow": ["grimoire"], "block": "Press [Tab] to open the Grimoire first."},
+  {"id": "to_card", "style": "point", "title": "Your Player ID", "text": "Press [A] or [D] to turn to your Player ID card.", "key": "A / D",
+   "wait": "player_id_opened", "allow": ["grimoire"], "block": "Open the Grimoire and turn to your Player ID first."},
+  {"id": "spend", "style": "point", "title": "Spend your stat points", "text": "Click a stat's + to raise it. Spend every point you have.",
+   "wait": "points_spent", "allow": ["grimoire"], "block": "Spend your stat points on the Player ID card first."},
+  {"id": "chant_intro", "style": "talk", "lines": [
+   {"text": "Now a secret. A Chant raises a stat without any points at all.", "mood": "excited"},
+   {"text": "Usually only high-ranked mages can chant, but I know the incantations.", "mood": "calm"},
+   {"text": "A chant is a line of code with blanks. Fill them in, one at a time, with code from the pages you own.", "mood": "calm"},
+   {"text": "One rule: a stat at its cap can't be chanted any higher.", "mood": "warning"},
+   {"text": "Watch me fill one in first.", "mood": "excited"}
+  ]},
+  {"id": "preview_chant", "style": "preview", "chant": true, "title": "A stat chant", "wait": "preview_done", "allow": ["grimoire"]},
+  {"id": "do_chant", "style": "point", "title": "Chant a stat", "text": "Press a stat's Chant button, then fill in the blanks.",
+   "wait": "chant_done", "allow": ["grimoire"], "block": "Finish a stat chant on the Player ID card first."},
+  {"id": "chant_done", "style": "talk", "lines": [
+   {"text": "The chant took hold! Your stat went up, and it didn't cost a single point.", "mood": "excited"}
+  ]}
+ ]
+}

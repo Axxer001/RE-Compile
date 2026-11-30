@@ -331,6 +331,7 @@ func _ready() -> void:
 	portal_entry.held_rig = pcombat.rig
 	portal_entry.arrive_fn = func(to: int, _kind: String) -> void:
 		if to == -2: _m1_arrive(int(route.node(route.boss_id).parent), true) # Mortis fallen: back to chunk 5, its portals out
+		elif to == Map1World.STAIRS_PORTAL_TO: _m1_arrive(int(route.main_line()[1].id)) # the stairs' top portal: main chunk 1
 		else: _m1_arrive(to)
 	add_child(portal_entry)
 	grimoire_panel = GrimoirePanel.new()
@@ -378,6 +379,9 @@ func _ready() -> void:
 	pause_menu.block_reason = switch_block_reason # CH-01: the Switch button, greyed out with the reason
 	pause_menu.switch_requested.connect(func(id: String) -> void: request_switch(id))
 	pause_menu.tutorial_reason = calm_block_reason # "Restart Tutorial": only when calm, with the reason
+	pause_menu.tutorial_info = tutorial_menu_info # [plan-tutorial §8] Skip this part, the Tutorials list
+	pause_menu.tutorial_skip_requested.connect(func() -> void: skip_tutorial_part())
+	pause_menu.tutorial_replay_requested.connect(func(id: String) -> void: replay_tutorial_part(id))
 	pause_menu.tutorial_restart_requested.connect(func() -> void: restart_tutorial())
 	_load_user_settings.call_deferred()
 	reset_run()
@@ -415,10 +419,19 @@ func _make_hud() -> void:
 	story_ui.name = "StoryPanels"
 	add_child(story_ui)
 	story_ui.finished.connect(_story_done)
+	tutorial_ui.dismissed.connect(func() -> void: tutorial.acknowledge()) # [Space] on a coach mark
+	tutorial.part_finished.connect(func(_p: String) -> void:
+		if tutorial.replaying: # a replay from the Tutorials menu ends on its own [§8]
+			tutorial.replaying = false
+			_tutorial_world()
+			return
+		if tutorial.complete(): _give_start_loadout()
+		elif tutorial.next_part() != "": tutorial.start.call_deferred(tutorial.next_part())) # the parts run on, one after another
 	move_child.call_deferred(story_ui, -1) # over everything, its keys first
 	preview = MagicPreview.new()
 	preview.name = "MagicPreview"
 	add_child(preview)
+	preview.finished.connect(func() -> void: tutorial_event("preview_done"))
 
 # The real game only: a test runner never has main as its current scene, so a
 # player's saved bindings cannot change what the suites press.
@@ -431,6 +444,18 @@ func _load_user_settings() -> void:
 		session.restart() # rebuild the run on the loaded profile
 		var snap := slots.load_slot(session.settings.character)
 		if not snap.is_empty(): restore_character(snap) # where this character left off
+		_tutorial_on_launch()
+
+## The real game's launch [plan-tutorial §8]: a new save begins the tutorial; one quit mid-part resumes that part at
+## its start; a done (or pre-tutorial) save plays on.
+func _tutorial_on_launch() -> void:
+	if tutorial.complete(): return
+	var p: Dictionary = tutorial.progress()
+	if (p.get("done", []) as Array).is_empty() and String(p.get("at", "")) == "": begin_tutorial()
+	else:
+		var part: String = tutorial.next_part()
+		if part == "pages": _walk_place(0.0)
+		if part != "": tutorial.start(part)
 
 # "New game (wipe progress)" [Sir R12]: the meta profile back to nothing
 # (pages, rank, chant tiers; saved so in the real game), then a fresh run with
@@ -441,6 +466,7 @@ func new_game() -> void:
 	session.meta.save() # path "" under tests: nothing written
 	session.restart()
 	show_notice("New game: progress wiped", 2.5)
+	if not external_driver: begin_tutorial() # a new save gets the tutorial [plan-tutorial §8]
 
 # A damage number for an applied hit on an enemy [R14]: orange for Burn ticks
 # (merged per enemy), larger for the special's blast, white otherwise.
@@ -535,6 +561,7 @@ func on_pause_changed(is_paused: bool) -> void:
 	if pause_menu != null:
 		if is_paused: pause_menu.open()
 		else: pause_menu.close()
+	if tutorial_ui != null: tutorial_ui.visible = not is_paused # [Sir, 2026-12-01] the coach mark and its objective wait under the menu
 	if not external_driver:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if is_paused else Input.MOUSE_MODE_CAPTURED
 
@@ -612,10 +639,10 @@ func target_in_view() -> Dictionary:
 	var near_page := page_in_reach()
 	if near_page != null: return {"kind": "page", "target": near_page}
 	var ct := chant_target()
-	if not ct.is_empty(): return {"kind": "chant", "target": ct}
+	if not ct.is_empty() and (not ct.node.has_method("can_interact") or ct.node.can_interact()): return {"kind": "chant", "target": ct}
 	if map1 != null and not (portal_entry != null and portal_entry.active()):
 		var pt: Dictionary = map1.portal_in_reach(player.global_position)
-		if not pt.is_empty(): return {"kind": "portal", "target": pt}
+		if not pt.is_empty() and pt.node.can_interact() and not pt.node.sealed: return {"kind": "portal", "target": pt}
 	var hit: Dictionary = player.look_target()
 	if hit.is_empty(): return {"kind": "", "target": null}
 	var col: Object = hit.collider
@@ -644,6 +671,7 @@ func try_interact(down: bool) -> String:
 func pick_up_page(id: String) -> String:
 	if not session.grimoire.find(id): return ""
 	_sync_page_pickups()
+	tutorial_event("page_found", id)
 	show_notice("New page: %s  -  open the Grimoire (Tab) to unlock" % session.grimoire.page(id).title, 4.0)
 	sfx.play("pickup", player.global_position)
 	return "page"
@@ -801,7 +829,7 @@ func _build_interactables() -> void:
 	var root := Node3D.new()
 	root.name = "Interactables"
 	add_child(root)
-	if map1: for id in DarkForest.page_ids(): page_spots[id] = zones[0].at # Map 1: every page waits for a drop
+	if map1: for id in DarkForest.page_ids() + MAP_TUTORIAL_PAGES + [TUTORIAL_PAGE]: page_spots[id] = zones[0].at # Map 1: every page waits for a drop
 	for id in page_spots:
 		var pg: StaticBody3D = Interactable3D.new()
 		root.add_child(pg)
@@ -834,6 +862,7 @@ func _build_interactables() -> void:
 		glow.position.y = 0.3
 		pg.add_child(glow)
 		page_pickups[id] = pg
+		pg.add_to_group("world:page:" + id) # a coach mark's world target [plan-tutorial §1]
 func hide_overlays() -> void:
 	if chant_hud != null and chant_hud.is_open(): _chant_close(false)
 	if grimoire_panel != null and grimoire_panel.visible:
@@ -1061,6 +1090,7 @@ func actors_step(delta: float, now: float) -> void:
 		enemies[id].tick(delta, now, ctx)
 		if enemies[id].aggroed: any_aggro = true
 	_respawn(now)
+	if training and training.wants_combat(): any_aggro = true # the Training Field's Sprites: In-Combat while they stand [plan-tutorial §6]
 	director.update(now, any_aggro)
 
 # The 20 Sprites allowed awake [Sir, 2026-11-15]: every fighting one first, then
@@ -1410,28 +1440,32 @@ var notices_shown: Array[String] = [] # the last notices shown (tests read it; t
 ## While the Grimoire talks the world waits (the session skips its tick) and Space only speaks to it.
 func tutorial_paused() -> bool:
 	if story_ui != null and story_ui.playing(): return true # the story panels: the world waits under them
-	return tutorial != null and tutorial.running() and tutorial.talking()
+	# The Grimoire talks, a coach mark waits on [Space] (the player frozen [Sir, 2026-12-01]), or the walk-in plays.
+	return tutorial != null and tutorial.running() and (tutorial.talking() or tutorial.frozen() or tutorial.scene())
 
-## The introduction's story panels, full screen; the world waits until they end or are skipped.
-## "Restart Tutorial" [Sir, 2026-12-01; plan-tutorial §8]: the save's tutorial back to not done, a fresh run at the
-## foot of the stairs (the field before Stillmoon Heights) carrying this run's level, XP, stats, found pages and
-## loadout, the Training Field as it was, then the intro from panel 1 and Part 1 after it. Unlocked pages live in
-## the profile and stay; rewards already paid stay paid (Tutorial.grant). "" when done, else why not (calm only).
+## "Restart Tutorial" [Sir, 2026-12-01; plan-tutorial §8]: a pages reset. Only when calm; "" when done, else why not.
 func restart_tutorial() -> String:
 	var why := calm_block_reason()
 	if why != "":
 		show_notice(why, 2.0)
 		return why
+	begin_tutorial()
+	return ""
+
+## A tutorial from its start [plan-tutorial §3, §8] (a new save, New game, or "Restart Tutorial"): the profile's pages
+## back to the tutorial's start (COUT and CIN owned and sealed; MAIN on the path; the rest to find on the map), the
+## rewards ledger cleared, a fresh run (level 1, no XP, an empty loadout, no Training Field portal), the player down
+## the road for the walk-in; then the intro from panel 1, the Grimoire's hello, the walk-in and Part 1.
+func begin_tutorial() -> void:
 	if session.paused(): session.handle_action("pause")
-	var snap := capture_character()
-	var field_open := chant != null and not chant.locked(Breakthrough.TRAINING)
+	session.meta.tutorial_start()
 	tutorial.restart() # also ends any part showing now
-	session.restart() # back to the field and the stairs
-	WorldSnapshot.apply_profile(self, snap)
-	if field_open and chant.locked(Breakthrough.TRAINING): chant_unlock(Breakthrough.TRAINING)
+	session.grimoire.found.clear() # found but sealed pages go too (a death keeps them; this does not)
+	session.restart()
+	_walk_place(0.0)
 	tutorial_after_story = true
 	if not play_story(): _story_done(false) # no story data: straight to Part 1
-	return ""
+	_tutorial_hud()
 
 ## The intro has ended (watched or skipped): a tutorial waiting on it starts its next part.
 func _story_done(_skipped: bool) -> void:
@@ -1440,7 +1474,9 @@ func _story_done(_skipped: bool) -> void:
 		var p: String = tutorial.next_part()
 		if p != "": tutorial.start(p)
 	tutorial_sync()
+	_tutorial_hud()
 
+## The introduction's story panels, full screen; the world waits until they end or are skipped.
 func play_story() -> bool:
 	var ok: bool = story_ui != null and story_ui.play()
 	tutorial_sync()
@@ -1452,7 +1488,197 @@ func tutorial_blocks(action: String) -> String:
 
 ## What the player did, for a point step waiting on it.
 func tutorial_event(event: String, arg := "") -> void:
-	if tutorial != null: tutorial.notify(event, arg)
+	if tutorial == null: return
+	tutorial.notify(event, arg)
+	if event == "equipped" and _equipped("cout_revelation") and _equipped("scorch_and_burn"): tutorial.notify("loadout_ready") # Part 4 [§6]
+
+func _equipped(id: String) -> bool:
+	return pcombat.loadout.values().any(func(pg): return pg != null and String(pg.id) == id)
+
+# ---- the tutorial's world [Sir, 2026-12-01; plan-tutorial §3, §5, §8] ------------------------------------------------
+## The walk-in: from down the road (well away from the stairs) up the field, ending short of the MAIN page.
+const WALK_FROM := Vector3(75, 0, 158)
+const WALK_TO := Vector3(75, 0, 134)
+const WALK_S := 4.5
+const MAIN_AT := Vector3(75, 0, 126)   # MAIN on the path, between the walk-in's end and the stairs (z 100)
+const TUTORIAL_PAGE := "main_function"
+var walk_t := -1.0                     # seconds into the walk-in (-1: not walking)
+
+## The start pages go free (and into every run's loadout) on a profile from before the tutorial, or once it is done;
+## a profile in the tutorial starts each run with an empty loadout [§3, §6].
+func loadout_free() -> bool:
+	return session.meta.roster_free or tutorial == null or tutorial.complete()
+
+## The tutorial's world after a run starts or a step changes: MAIN on the path while it is to find, the Training
+## Field's portal gone until Part 3 summons it, the HUD hidden through the intro and the walk-in.
+func _tutorial_world() -> void:
+	if map1 != null and page_pickups.has(TUTORIAL_PAGE):
+		var pg: Node3D = page_pickups[TUTORIAL_PAGE]
+		var lie: bool = not session.meta.roster_free and map1.camp_loaded and not session.grimoire.is_found(TUTORIAL_PAGE) and not session.grimoire.is_unlocked(TUTORIAL_PAGE)
+		if lie: pg.global_position = MAIN_AT + Vector3(0, 0.6, 0)
+		pg.set_meta("dropped", lie)
+		_sync_page_pickups()
+	if training != null and map1 != null:
+		if tutorial_hides_field(): training.set_forest_portal(false)
+		elif tutorial != null and tutorial.part in ["breakthrough", "combat"] and map1.camp_loaded and not training.forest_open and not training.active: training.set_forest_portal(true)
+	if chant != null and chant.locked(Breakthrough.TRAINING) and (tutorial == null or tutorial.part != "breakthrough"):
+		chant_unlock(Breakthrough.TRAINING) # the seal is Part 3's only: a replay stopped early leaves none behind [§5, §8]
+	if training != null: # Part 4: the lesson's Sprites can die; its exit portal waits for the end [§6]
+		var in_part4: bool = tutorial != null and tutorial.part == "combat"
+		training.lesson = in_part4
+		if in_part4 and training.active and pcombat.loadout.get("passive") == null and session.grimoire.is_unlocked("main_function"):
+			pcombat.equip("passive", session.grimoire.page("main_function")) # MAIN takes the passive slot by itself [§6]
+		training.set_exit(not in_part4 or bool(tutorial.step().get("exit", false)))
+	_tutorial_hud()
+
+## No Training Field portal (sealed or not) while this save's tutorial runs, until Part 3 summons it.
+func tutorial_hides_field() -> bool:
+	if training != null and training.forest_portal != null and not training.forest_portal.is_in_group("world:tutorial:training_seal"):
+		training.forest_portal.add_to_group("world:tutorial:training_seal") # Part 3's coach mark points at it
+	return tutorial != null and tutorial.switch_locked() and not tutorial.done("breakthrough") and tutorial.part != "breakthrough"
+
+## The HUD waits through the story, the Grimoire's hello and the walk-in (a step marked "hud": false).
+func _tutorial_hud() -> void:
+	if hud == null: return
+	var hide: bool = (story_ui != null and story_ui.playing()) or tutorial_after_story or (tutorial != null and tutorial.running() and not bool(tutorial.step().get("hud", true)))
+	hud.visible = not hide
+
+## The player at the walk-in's point `f` (0 = down the road, 1 = its end), facing up the field toward the stairs.
+func _walk_place(f: float) -> void:
+	if map1 == null: return # the field is Map 1's
+	var e := f * f * (3.0 - 2.0 * f) # eased: a start and a stop, not a slide
+	player.global_position = WALK_FROM.lerp(WALK_TO, e)
+	player.velocity = Vector3.ZERO
+	player.yaw = 0.0 # north, up the field
+	player.pitch = deg_to_rad(-4.0)
+	player.apply_look()
+
+## The walk-in's clock (the world waits; the player is carried, holding the Grimoire and the wand).
+func _walk_step(delta: float) -> void:
+	if tutorial == null or not tutorial.scene() or String(tutorial.step().get("id", "")) != "walk_in" or session.paused():
+		return
+	if walk_t < 0.0: walk_t = 0.0
+	walk_t = minf(walk_t + delta, WALK_S)
+	_walk_place(walk_t / WALK_S)
+	if walk_t >= WALK_S:
+		walk_t = -1.0
+		tutorial.notify("walk_done")
+
+## A tutorial reward, paid once per pass (Tutorial.grant) [§3, §8]: "level2" takes a level-1 player exactly to level 2.
+func _tutorial_grant(reward: String) -> void:
+	if not tutorial.grant(reward): return
+	match reward:
+		"level2":
+			var pr: RefCounted = session.progression
+			while pr.level < 2: pr.add_exp(pr.exp_required(pr.level) - pr.exp, "tutorial")
+			pr.exp = 0
+			show_notice("Level 2!", 2.5)
+
+# ---- skip and replay [Sir, 2026-12-01; plan-tutorial §8] ----------------------------------------------------------
+const SKIP_GIVES := {"pages": "MAIN, COUT and CIN unlocked, and level 2", "stat_chant": "nothing to collect (stat chanting is yours to try any time)",
+	"breakthrough": "the Training Field opened", "combat": "COUT and CIN equipped, MAIN as your passive"}
+
+## What the pause menu shows: the part running (Skip), and each part for the Tutorials list with why it can't replay.
+func tutorial_menu_info() -> Dictionary:
+	var parts := []
+	for id in tutorial.PARTS:
+		var d: Dictionary = tutorial.load_part(id)
+		parts.append({"id": id, "title": String(d.get("title", id)), "done": tutorial.done(id), "why": replay_block_reason(id)})
+	var run: String = tutorial.part
+	var skip_text := ""
+	if run != "":
+		var k: int = tutorial.PARTS.find(run) + 1
+		skip_text = ("Stop replaying Part %d?" % k) if tutorial.replaying else ("Skip Part %d: %s? You'll get its results: %s." % [k, String(tutorial.data.get("title", run)), String(SKIP_GIVES.get(run, ""))])
+	return {"running": run, "replaying": tutorial.replaying, "skip_text": skip_text, "parts": parts}
+
+## Why part `id` can't be replayed now ("" = it can): only a finished part, from the field, when calm, with no part running.
+func replay_block_reason(id: String) -> String:
+	if not tutorial.done(id): return "Play it in the tutorial first"
+	if tutorial.running(): return "Finish (or skip) the part running now first"
+	if map1 == null or not map1.camp_loaded or (training != null and training.active): return "Replay from the field before Stillmoon Heights"
+	return calm_block_reason()
+
+## "Skip this part" [§8]: the part's results, each paid once (the grant ledger), the part marked done; the next runs on.
+## Stopping a replay just ends it.
+func skip_tutorial_part() -> String:
+	if not tutorial.running(): return "none"
+	var id: String = tutorial.part
+	if session.paused(): session.handle_action("pause")
+	if preview != null and preview.playing(): preview.close()
+	if tutorial.replaying:
+		tutorial.finish()
+		return "stopped"
+	if grimoire_panel != null and grimoire_panel.visible: hide_overlays()
+	if chant_hud != null and chant_hud.is_open(): _chant_close()
+	walk_t = -1.0
+	match id:
+		"pages":
+			for pid in ["main_function", "cout_revelation", "scorch_and_burn"]:
+				if session.grimoire.is_unlocked(pid) or not tutorial.grant("page:" + pid): continue
+				session.grimoire.found[pid] = true
+				if session.grimoire.unlock(pid): session.progression.on_page_unlocked(false) # its stat points, as an unlock in the lesson
+				session.meta.owned.erase(pid)
+			_sync_page_pickups()
+			_tutorial_grant("level2")
+		"breakthrough":
+			if tutorial.grant("training_open") and chant != null and chant.locked(Breakthrough.TRAINING): chant_unlock(Breakthrough.TRAINING)
+		"combat":
+			if tutorial.grant("loadout"):
+				for pair in [["spell_1", "scorch_and_burn"], ["spell_2", "cout_revelation"], ["passive", "main_function"]]:
+					if session.grimoire.is_unlocked(pair[1]) and not _equipped(pair[1]): pcombat.equip(pair[0], session.grimoire.page(pair[1]))
+	tutorial.finish()
+	show_notice("Skipped: %s" % String(SKIP_GIVES.get(id, "")), 3.0)
+	_tutorial_world()
+	return "skipped"
+
+## "Tutorials" > Replay [§8]: the part again on its own, from the field; steps already done move on by themselves,
+## and nothing is paid again (the ledger; the Training Field's Sprites give no EXP).
+func replay_tutorial_part(id: String) -> String:
+	var why := replay_block_reason(id)
+	if why != "":
+		show_notice(why, 2.0)
+		return why
+	if session.paused(): session.handle_action("pause")
+	if id == "pages": _walk_place(0.0)
+	tutorial.start(id, true)
+	return ""
+
+## A preview step's steps: a page's Code Assembly (`page`), a stat chant (`chant`), or the part's seal problem.
+func _preview_steps(st: Dictionary) -> Array:
+	if st.has("page"):
+		var vs: Array = load("res://scripts/core/code_assembly.gd").variants(String(st.page))
+		return [] if vs.is_empty() else MagicPreview.for_assembly(vs[0])
+	if bool(st.get("chant", false)):
+		var rng := RandomNumberGenerator.new()
+		rng.seed = 11
+		var pr: Dictionary = load("res://scripts/core/chant_engine.gd").draw(1, session.meta.unlocked, rng)
+		return [] if pr.is_empty() else MagicPreview.for_chant(pr)
+	var bp := Breakthrough.problem_by_id(String(tutorial.data.get("problem", "")))
+	return [] if bp.is_empty() else MagicPreview.for_breakthrough(bp, chant_hud.SKELETON)
+
+## A coach mark whose action is already done when its objective goes up moves on (the book already open...).
+func _tutorial_already(st: Dictionary) -> void:
+	if tutorial.step() != st: return
+	var done := false
+	match String(st.get("wait", "")):
+		"grimoire_opened": done = grimoire_panel != null and grimoire_panel.visible
+		"player_id_opened": done = grimoire_panel != null and grimoire_panel.visible and String(grimoire_panel.tab) == "player_id"
+		"points_spent": done = session.stats.unspent <= 0
+		"page_found": done = session.grimoire.is_found(String(st.get("arg", ""))) # (a replay: MAIN is in the book already)
+		"page_unlocked": done = session.grimoire.is_unlocked(String(st.get("arg", "")))
+		"loadout_ready": done = _equipped("cout_revelation") and _equipped("scorch_and_burn")
+		"training_entered": done = training != null and training.active
+	if done: tutorial.notify(String(st.wait), String(st.get("arg", "")))
+
+## Unlocking a page in Part 1 pays no EXP (the tutorial's level-2 grant replaces it) [§3].
+func unlock_exp() -> bool:
+	return tutorial == null or tutorial.part != "pages"
+
+## The tutorial is done: the start pages it unlocked go into the empty loadout (Part 4 does this once it exists).
+func _give_start_loadout() -> void:
+	for slot in pcombat.START:
+		var id: String = pcombat.START[slot]
+		if pcombat.loadout.get(slot) == null and session.grimoire.is_unlocked(id): pcombat.equip(slot, session.grimoire.page(id))
 
 ## The input context follows the talking: an overlay ("tutorial") while it talks over the open world.
 func tutorial_sync() -> void:
@@ -1465,7 +1691,15 @@ func tutorial_sync() -> void:
 
 func _tutorial_show(_s := {}) -> void:
 	if tutorial_ui == null: return
-	tutorial_ui.show_step(tutorial.step(), tutorial.line())
+	var st: Dictionary = tutorial.step()
+	if st.has("grant"): _tutorial_grant(String(st.grant))
+	if String(st.get("id", "")) == "summon" and tutorial.part == "breakthrough" and chant != null: chant.lock_training() # Part 3: the seal [§5]
+	if String(st.get("id", "")) == "walk_in" and walk_t < 0.0: _walk_place(0.0)
+	if String(st.get("style", "")) == "preview" and preview != null and not preview.playing(): # the magical preview [§3-5]
+		if not preview.play(String(st.get("title", "")), _preview_steps(st)): tutorial.notify.call_deferred("preview_done")
+	if String(st.get("style", "")) == "point": _tutorial_already.call_deferred(st) # already done: no coach mark needed
+	tutorial_ui.show_step(st, tutorial.line(), tutorial.acked)
+	_tutorial_world()
 	tutorial_sync()
 	if not tutorial_paused(): session.input.flush() # a Space held through the last line doesn't jump
 
@@ -1480,7 +1714,12 @@ func tutorial_target(target: String) -> Dictionary:
 		if n is Control and (n as Control).is_visible_in_tree():
 			return {"rect": (n as Control).get_global_rect(), "on": true}
 		return {}
-	var node: Node = get_tree().get_first_node_in_group(target) if is_inside_tree() else null
+	var node: Node = null # the first one showing (a page's pickup is hidden once taken)
+	if is_inside_tree():
+		for n in get_tree().get_nodes_in_group(target):
+			if n is Node3D and (n as Node3D).is_visible_in_tree():
+				node = n
+				break
 	var cam := get_viewport().get_camera_3d() if is_inside_tree() else null
 	if not (node is Node3D) or cam == null: return {}
 	var at: Vector3 = (node as Node3D).global_position
@@ -1508,6 +1747,7 @@ func show_notice(text: String, seconds := 1.5, spell := false) -> void:
 # Presentation: the campfire breathes, old tubes flicker (not simulation state).
 func _process(delta: float) -> void:
 	if switch_seq and switch_seq.active(): switch_seq.tick(delta)
+	_walk_step(delta)
 	flicker_t += delta
 	for i in lamps.size():
 		var lamp: OmniLight3D = lamps[i]
@@ -1722,12 +1962,18 @@ func reset_run() -> void:
 	was_on_floor = true
 	for l in lamps: l.light_energy = l.get_meta("base_energy", 0.7)
 	if prompt: prompt.text = ""
+	walk_t = -1.0
+	if tutorial != null: _tutorial_world() # MAIN on the path, no Training Field portal, while the tutorial runs
 
 # ---- Map 1, the Dark Forest [Sir, 2026-11-20; docs/spec-map1-dark-forest.md] ----------
 
+## The old start pages a profile in the tutorial finds on the map like any other [Sir, 2026-12-01; plan-tutorial §3]
+## (MAIN lies on the path; COUT and CIN are owned).
+const MAP_TUTORIAL_PAGES := ["int_initialized_blast", "bool_barrier"]
+
 ## Pages still to find (Map 1's page pool): available and not yet found.
 func page_pool() -> Array:
-	return DarkForest.page_ids().filter(func(id): return not session.grimoire.is_found(id) and not bool(page_pickups[id].get_meta("dropped", false)) if page_pickups.has(id) else false)
+	return (DarkForest.page_ids() + MAP_TUTORIAL_PAGES).filter(func(id): return not session.grimoire.is_found(id) and not bool(page_pickups[id].get_meta("dropped", false)) if page_pickups.has(id) else false)
 
 func pages_missing() -> bool:
 	return not page_pool().is_empty()
@@ -1844,7 +2090,7 @@ func _m1_place(kind: String, at: Vector3, fade := false) -> CharacterBody3D:
 ## unloaded behind a seal) fall: any well under the ground goes back to the pool.
 func _m1_lost() -> void:
 	for e in enemies.values():
-		if e.reserve or not e.visible: continue
+		if e.reserve or not e.visible or e.has_meta("training"): continue # (the Training Field stands off the map)
 		if e.global_position.y < map1.height_at(Vector2(e.global_position.x, e.global_position.z)) - 5.0:
 			if rules.phase == "combat" and not e.health.dead: rules.queue.push_front(String(e.kind)) # the budget keeps it: it comes again
 			_to_reserve(e)
@@ -1917,9 +2163,8 @@ func _map1_step(delta: float, now: float) -> void:
 				if training: training.set_forest_portal(false)
 				if audio: audio.seal()
 				nav_dirty = true
-			"stairs_top": # the top: In-Combat in main chunk 1 behind the 3 m fog [plan-map1-hills §3]
-				_m1_arrive(route.main_line()[1].id)
-				p = player.global_position
+			"stairs_top": # the top: its open portal now leads on ([F]: main chunk 1) [plan-tutorial §7]
+				pass
 			"portal": # a node portal [plan-map1-hills §5]: the field, a combat chunk or the Boss node
 				_m1_arrive(int(ev.to))
 				p = player.global_position
@@ -2040,7 +2285,7 @@ func chant_target() -> Dictionary:
 ## [F] at a sealed portal: the chant's window, its problem fixed for this life; the world keeps running.
 func open_chant(tg: Dictionary) -> void:
 	var k := String(tg.key)
-	var p := chant.problem(k)
+	var p := chant_problem(k)
 	if p.is_empty(): # no problem fits (no owned page at all): the seal yields
 		chant.unlock(k)
 		return
@@ -2052,13 +2297,25 @@ func open_chant(tg: Dictionary) -> void:
 	session.input.open_overlay("breakthrough") # movement, F, spells and the camera stop; the world does not
 	chant_hud.open(p, String(tg.depth), session.meta.unlocked, titles, String(chant_drafts.get(k, "")), chant_last.get(k, {}))
 	if not external_driver: Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	tutorial_event("chant_opened", k)
+
+## The seal's problem: the Training Field's in the tutorial's Part 3 is the part's fixed one [plan-tutorial §5].
+func chant_problem(k: String) -> Dictionary:
+	if k == Breakthrough.TRAINING and tutorial_lesson_chant():
+		var fixed := Breakthrough.problem_by_id(String(tutorial.data.get("problem", "")))
+		if not fixed.is_empty(): return fixed
+	return chant.problem(k)
+
+## Part 3 runs: the Training Field's seal is the lesson (a fixed problem; a wrong chant costs no HP) [§5].
+func tutorial_lesson_chant() -> bool:
+	return tutorial != null and tutorial.part == "breakthrough"
 
 ## Ctrl+Enter: an interpreter error stays in the window; a wrong chant closes it and costs 20% of max HP; a right
 ## one breaks the seal ([F] then enters as usual).
 func _chant_submit(text: String) -> void:
 	if chant_key == "": return
 	chant_drafts[chant_key] = text
-	var r: Dictionary = Breakthrough.check(chant.problem(chant_key), text)
+	var r: Dictionary = Breakthrough.check(chant_problem(chant_key), text)
 	if String(r.kind) == "error":
 		chant_hud.set_result(String(r.message))
 		return
@@ -2068,9 +2325,13 @@ func _chant_submit(text: String) -> void:
 		chant_unlock(k)
 		show_notice("The seal breaks", 2.5)
 		sfx.play("pickup", player.global_position)
+		tutorial_event("seal_broken", k)
 		return
 	chant.failures += 1
 	chant_last[k] = {"got": r.get("got", ""), "expected": r.get("expected", ""), "hint": r.get("hint", r.message)}
+	if k == Breakthrough.TRAINING and tutorial_lesson_chant(): # the lesson's seal: no HP lost [§5]
+		show_notice("The seal rejects the chant (no HP lost in the lesson). " + String(r.message), 5.0)
+		return
 	show_notice("The seal rejects the chant. " + String(r.message), 5.0)
 	var hurt: float = player.health.max_hp * Breakthrough.DAMAGE_PCT
 	player.health.apply(DamagePacket.new(CombatController.next_id(), "breakthrough", "infected", hurt, "spell"), session.run.time)

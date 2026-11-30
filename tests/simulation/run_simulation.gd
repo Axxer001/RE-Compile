@@ -98,7 +98,8 @@ func run_forest() -> void:
 	await preload("res://tests/simulation/test_character_snapshot.gd").run(check, forest) # CH-01: per-character saves, exact snapshots
 	preload("res://tests/simulation/test_map1_presentation.gd").run(check)
 	await preload("res://tests/simulation/test_training.gd").run(check, forest)
-	preload("res://tests/simulation/test_tutorial.gd").run_restart(check, forest) # "Restart Tutorial" [Sir, 2026-12-01]
+	await preload("res://tests/simulation/test_tutorial.gd").run_restart(check, forest) # "Restart Tutorial" [Sir, 2026-12-01]
+	await preload("res://tests/simulation/test_tutorial.gd").run_phase6(check, forest) # skip, saved parts, Tutorials replay [Sir, 2026-12-01]
 	await preload("res://tests/simulation/test_terrain_trap.gd").run(check, forest) # the side-chunk-8 trap: the player's safe margin [2026-11-30]
 	await preload("res://tests/simulation/test_grimoire_updates.gd").run_pages(check, forest)
 	await preload("res://tests/simulation/test_roster.gd").run_forest(check, forest)

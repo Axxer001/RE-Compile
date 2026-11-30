@@ -469,6 +469,11 @@ func _unhandled_key_input(event: InputEvent) -> void:
 # Click-to-equip: the selected (unlocked) page goes into `slot`; with nothing
 # selectable it empties the slot. Returns the loadout's answer.
 func equip_selected(slot: String) -> String:
+	var r := _equip_selected(slot)
+	if r == "ok" and world.has_method("tutorial_event"): world.tutorial_event("equipped", selected) # Part 4 [plan-tutorial §6]
+	return r
+
+func _equip_selected(slot: String) -> String:
 	if selected == "":
 		status_text = "Open an ability's page, then click a slot to equip it."
 		refresh()
@@ -545,11 +550,13 @@ func submit() -> Dictionary:
 ## After the run: the page unlocks (+3 stat points, +150 EXP once [GDD]).
 func finish_assembly() -> bool:
 	if mode != "assembly" or not bool(attempt.get("ran", false)): return false
+	var exp_ok: bool = not world.has_method("unlock_exp") or world.unlock_exp() # the tutorial's Part 1 pays a level instead [plan-tutorial §3]
 	if grimoire().unlock(selected):
-		session().progression.on_page_unlocked()
+		session().progression.on_page_unlocked(exp_ok)
+		if world.has_method("tutorial_event"): world.tutorial_event("page_unlocked", selected)
 	mode = "browse"
 	attempt = {}
-	status_text = "Page unlocked: %s  (+3 stat points, +150 EXP)" % grimoire().page(selected).title
+	status_text = "Page unlocked: %s  (+3 stat points%s)" % [grimoire().page(selected).title, ", +150 EXP" if exp_ok else ""]
 	if world.has_method("show_notice"): world.show_notice("Page unlocked: %s" % grimoire().page(selected).title, 2.5)
 	refresh()
 	return true
@@ -557,7 +564,7 @@ func finish_assembly() -> bool:
 ## What the assembled program printed (the bank's g++ run), with the input typed into it when it reads one.
 func assembly_output() -> Dictionary:
 	if attempt.is_empty() or not bool(attempt.get("ran", false)): return {}
-	return {"output": String(attempt.variant.get("output", "")), "input": String(attempt.variant.get("input", ""))}
+	return {"output": CodeAssembly.screen(attempt.variant), "input": String(attempt.variant.get("input", ""))}
 
 func cancel_assembly() -> void:
 	mode = "browse"
@@ -580,6 +587,7 @@ func allocate(stat: String) -> bool:
 	status_text = ("+1 %s" % STAT_LABELS.get(stat, stat)) if ok else ("No stat points to spend." if session().stats.unspent <= 0 else "%s is at its cap." % STAT_LABELS.get(stat, stat))
 	refresh()
 	if ok: _stat_feedback.call_deferred(stat, true) # the stat table is laid out next frame
+	if ok and session().stats.unspent <= 0 and world.has_method("tutorial_event"): world.tutorial_event("points_spent")
 	return ok
 
 # Reset stats [Sir R4]: a first press arms it, the second resets (every stat to
@@ -691,6 +699,7 @@ func submit_chant(answers: Array) -> Dictionary:
 		refresh()
 		# The sparkle waits for the card to turn from the chant back to its stats side.
 		get_tree().create_timer(CHANT_SPARKLE_DELAY).timeout.connect(_stat_feedback.bind(chant_stat, true))
+		if world.has_method("tutorial_event"): world.tutorial_event("chant_done")
 	else:
 		session().progression.on_chant_fail()
 		status_text = "Arcane fizzle. A new chant takes its place."
@@ -842,6 +851,7 @@ func show_tab(which: String) -> void:
 	if switching and view != null and visible:
 		if which == "grimoire": view.from_card()
 		else: view.to_card()
+	if switching and which == "player_id" and world.has_method("tutorial_event"): world.tutorial_event("player_id_opened")
 	if mode == "chant": # the chant carries on: back on the card it is waiting
 		card_side = "back"
 		status_text = "Spell Chant in progress: press D for the Player ID to finish it." if which == "grimoire" else "Fill in the blanks."

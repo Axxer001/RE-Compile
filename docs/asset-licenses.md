@@ -190,6 +190,7 @@ Moved to `outputs/RECompile-Archive/2026-11-11/` (outside the Godot project, not
 | Date | Path | Source | Licence | Attribution | Added by |
 |---|---|---|---|---|---|
 | 2026-11-30 | `assets/story/story_01_sorcerer.png` … `story_06_stillmoon.png` (story panels 1-6, 320x240 pixel art) | Story panels 1-6, Astra (team artist), original work for RE:Compile | Original project art (details to be confirmed by Sir) | Original art by Astra | Technical Art |
+| 2026-12-01 | `assets/story/story_04_adventurer_ingame.png` (panel 4 as the story shows it [Sir, 2026-12-01]) | Astra's panel 4 with the game's own Player ID card painted in on her palette by `tools/story_ingame/composite.py` (her original `story_04_adventurer.png` kept) | Original project art (as panel 4) | Original art by Astra; the card is the game's own UI | Technical Art |
 
 ## Dialogue voice blips (2026-11-30)
 

@@ -44,7 +44,8 @@ static func for_assembly(variant: Dictionary) -> Array:
 		var why := CodeAssembly.rule(String(lines[i]))
 		out.append({"lines": lines.slice(0, i + 1), "focus": i, "reason": _sentence(why) if why != "" else "This line goes here."})
 	if variant.has("output"):
-		out.append({"lines": lines, "focus": -1, "reason": "It runs! The screen shows: " + String(variant.output).strip_edges()})
+		var typed := ("You type %s. " % variant.input) if String(variant.get("input", "")) != "" else ""
+		out.append({"lines": lines, "focus": -1, "reason": "It runs! %sThe screen shows: %s" % [typed, CodeAssembly.screen(variant).strip_edges()]})
 	return out
 
 ## A rule as a sentence: a capital first letter, unless it starts with code (cout, cin, const... stay as written).

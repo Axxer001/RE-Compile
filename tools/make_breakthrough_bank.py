@@ -23,7 +23,10 @@ def lit(t, v):
 
 def P(pid, band, title, pages, task, vars_, body, hidden=(), const=()):
     """vars_: [(type, name, value)] the problem's declared values; body: the solution's lines after the
-    declarations; const: names declared const."""
+    declarations; const: names declared const. A problem that prints a bool starts with cout << boolalpha; [Sir,
+    2026-12-01]: the screen shows true / false, as the code on screen says."""
+    if any(t == "bool" for (t, _, _) in vars_) or any(b.startswith("bool ") for b in body):
+        body = ["cout << boolalpha;"] + list(body)
     return {"id": pid, "band": band, "title": title, "pages": list(pages), "task": list(task),
         "vars": [{"type": t, "name": n, "value": v, "const": n in const} for (t, n, v) in vars_],
         "body": list(body), "hidden": [dict(h) for h in hidden]}
@@ -188,6 +191,9 @@ WRONG = [
  prog("bool open = 5;", "cout << open;"),
  prog("bool on = false;", "on = !on;", "cout << on;"),
  prog("int x = 3;", "bool none = !x;", "cout << none;"),
+ prog("bool b = true;", "cout << boolalpha;", "cout << b << (3 > 4);"),
+ prog("bool b = false;", "cout << b;", "cout << std::boolalpha << b << \" \" << b;"),
+ prog("bool b = true;", "cout << boolalpha << b << endl << !b;"),
 ]
 
 # The pages-only gate [Sir, 2026-11-30: never require C++ that no page in the game teaches]. A reference solution
@@ -205,6 +211,7 @@ TAUGHT = [re.compile(p) for p in [
     r"(const )?(int|double|char|string|bool) %s = %s;" % (NAME, EXPR),
     r"%s = %s;" % (NAME, EXPR),
     r"cout << %s;" % VALUE,
+    r"cout << boolalpha;", # BOOL [Sir, 2026-12-01]: a bool prints as true / false
 ]]
 
 def untaught(src):
@@ -259,6 +266,8 @@ def main():
             q = dict(p)
             if p["id"] not in TEXT:
                 print("FAIL %s: no kid-level task text in tools/breakthrough_text.py" % p["id"]); bad += 1; continue
+            if "cout << boolalpha;" in p["body"] and not any("boolalpha" in t for t in TEXT[p["id"]]["task"]):
+                print("FAIL %s: it prints a bool, but its task never says cout << boolalpha;" % p["id"]); bad += 1; continue
             q["task"] = TEXT[p["id"]]["task"]
             q["remember"] = TEXT[p["id"]]["remember"]
             q["warn"] = TEXT[p["id"]]["warn"]

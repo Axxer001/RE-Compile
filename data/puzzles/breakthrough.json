@@ -115,7 +115,8 @@
 			"task": [
 				"This gate only asks one question: is it open? Answer it with a bool.",
 				"1. Make a bool called open, exactly as shown in Variables. A bool holds true or false, nothing else. Your BOOL page shows how.",
-				"2. Print it with cout << open;. A bool shows on the screen as 1 for true and 0 for false.",
+				"2. Start with cout << boolalpha; so a bool shows as the word true or false. Your BOOL page shows how.",
+				"3. Print it with cout << open;. It shows true or false.",
 				"Yes or no: you're already thinking like a coder."
 			],
 			"vars": [
@@ -127,6 +128,7 @@
 				}
 			],
 			"body": [
+				"cout << boolalpha;",
 				"cout << open;"
 			],
 			"hidden": [
@@ -139,10 +141,10 @@
 				"text": "Remember: your BOOL page showed that true and false are a bool's only values."
 			},
 			"warn": "Don't forget: true has no quotes around it.",
-			"solution": "#include <iostream>\n#include <string>\nusing namespace std;\nint main() {\n  bool open = true;\n  cout << open;\n  return 0;\n}",
-			"expected": "1",
+			"solution": "#include <iostream>\n#include <string>\nusing namespace std;\nint main() {\n  bool open = true;\n  cout << boolalpha;\n  cout << open;\n  return 0;\n}",
+			"expected": "true",
 			"hidden_expected": [
-				"0"
+				"false"
 			]
 		},
 		{
@@ -157,9 +159,10 @@
 			"task": [
 				"A lamp hangs over the gate. Tell the seal the gate's number, and whether the lamp is lit.",
 				"1. Make an int called gate (a whole number) and a bool called lit (true or false), exactly as shown in Variables. Your INT and BOOL pages show how.",
-				"2. Print gate.",
-				"3. Print a space with cout << \" \";.",
-				"4. Print lit. false shows on the screen as 0.",
+				"2. Start with cout << boolalpha; so a bool shows as the word true or false. Your BOOL page shows how.",
+				"3. Print gate.",
+				"4. Print a space with cout << \" \";.",
+				"5. Print lit. It shows false.",
 				"Two boxes, two answers. Nicely done!"
 			],
 			"vars": [
@@ -177,6 +180,7 @@
 				}
 			],
 			"body": [
+				"cout << boolalpha;",
 				"cout << gate;",
 				"cout << \" \";",
 				"cout << lit;"
@@ -193,14 +197,14 @@
 			],
 			"remember": {
 				"page": "bool_barrier",
-				"text": "Remember: your BOOL page showed that a bool prints as 1 or 0."
+				"text": "Remember: your BOOL page showed that cout << boolalpha; makes a bool print as true or false."
 			},
 			"warn": "Don't forget: false is written without quotes.",
-			"solution": "#include <iostream>\n#include <string>\nusing namespace std;\nint main() {\n  int gate = 5;\n  bool lit = false;\n  cout << gate;\n  cout << \" \";\n  cout << lit;\n  return 0;\n}",
-			"expected": "5 0",
+			"solution": "#include <iostream>\n#include <string>\nusing namespace std;\nint main() {\n  int gate = 5;\n  bool lit = false;\n  cout << boolalpha;\n  cout << gate;\n  cout << \" \";\n  cout << lit;\n  return 0;\n}",
+			"expected": "5 false",
 			"hidden_expected": [
-				"9 1",
-				"0 0"
+				"9 true",
+				"0 false"
 			]
 		},
 		{
@@ -590,7 +594,8 @@
 				"The seal asks a yes-or-no question: is your rune the letter K?",
 				"1. Make a char called rune, exactly as shown in Variables. Your CHAR page shows how.",
 				"2. Make a bool called match that asks the question: bool match = rune == 'K';. == checks whether two things are the same.",
-				"3. Print match. Yes shows as 1, no shows as 0.",
+				"3. Start with cout << boolalpha; so a bool shows as the word true or false. Your BOOL page shows how.",
+				"4. Print match. It shows true or false.",
 				"Asking the right question is half the magic!"
 			],
 			"vars": [
@@ -602,6 +607,7 @@
 				}
 			],
 			"body": [
+				"cout << boolalpha;",
 				"bool match = rune == 'K';",
 				"cout << match;"
 			],
@@ -618,11 +624,11 @@
 				"text": "Remember: your CHAR page showed how == checks whether two letters match."
 			},
 			"warn": "Don't forget: == has two equals signs. One = puts a value in a box.",
-			"solution": "#include <iostream>\n#include <string>\nusing namespace std;\nint main() {\n  char rune = 'K';\n  bool match = rune == 'K';\n  cout << match;\n  return 0;\n}",
-			"expected": "1",
+			"solution": "#include <iostream>\n#include <string>\nusing namespace std;\nint main() {\n  char rune = 'K';\n  cout << boolalpha;\n  bool match = rune == 'K';\n  cout << match;\n  return 0;\n}",
+			"expected": "true",
 			"hidden_expected": [
-				"0",
-				"0"
+				"false",
+				"false"
 			]
 		},
 		{
@@ -906,9 +912,10 @@
 			"task": [
 				"Something is moving in the hills. Tell the seal what it is, and whether it's hunting you.",
 				"1. Make a string called foe and a bool called hunting, exactly as shown in Variables.",
-				"2. Print foe.",
-				"3. Print a space.",
-				"4. Print hunting. true shows as 1. Your BOOL page shows how.",
+				"2. Start with cout << boolalpha; so a bool shows as the word true or false. Your BOOL page shows how.",
+				"3. Print foe.",
+				"4. Print a space.",
+				"5. Print hunting. It shows true. Your BOOL page shows how.",
 				"You spotted it first. Good hunter!"
 			],
 			"vars": [
@@ -926,6 +933,7 @@
 				}
 			],
 			"body": [
+				"cout << boolalpha;",
 				"cout << foe;",
 				"cout << \" \";",
 				"cout << hunting;"
@@ -942,14 +950,14 @@
 			],
 			"remember": {
 				"page": "bool_barrier",
-				"text": "Remember: your BOOL page showed that true prints as 1."
+				"text": "Remember: your BOOL page showed that cout << boolalpha; makes true print as true."
 			},
 			"warn": "Don't forget: true is a bool, so no quotes around it.",
-			"solution": "#include <iostream>\n#include <string>\nusing namespace std;\nint main() {\n  string foe = \"Ghoul\";\n  bool hunting = true;\n  cout << foe;\n  cout << \" \";\n  cout << hunting;\n  return 0;\n}",
-			"expected": "Ghoul 1",
+			"solution": "#include <iostream>\n#include <string>\nusing namespace std;\nint main() {\n  string foe = \"Ghoul\";\n  bool hunting = true;\n  cout << boolalpha;\n  cout << foe;\n  cout << \" \";\n  cout << hunting;\n  return 0;\n}",
+			"expected": "Ghoul true",
 			"hidden_expected": [
-				"Sprite 0",
-				"Mortus 1"
+				"Sprite false",
+				"Mortus true"
 			]
 		},
 		{
@@ -1204,8 +1212,9 @@
 				"The seal compares your rune with the foe's name.",
 				"1. Make a char called rune and a string called foe, exactly as shown in Variables.",
 				"2. Make a bool called same with bool same = rune == 'M';. == checks whether two letters match. Your CHAR page shows how.",
-				"3. Print how many letters foe has with foe.length().",
-				"4. Print a space, then print same.",
+				"3. Start with cout << boolalpha; so a bool shows as the word true or false. Your BOOL page shows how.",
+				"4. Print how many letters foe has with foe.length().",
+				"5. Print a space, then print same.",
 				"Comparing like a true rune master!"
 			],
 			"vars": [
@@ -1223,6 +1232,7 @@
 				}
 			],
 			"body": [
+				"cout << boolalpha;",
 				"bool same = rune == 'M';",
 				"cout << foe.length();",
 				"cout << \" \";",
@@ -1243,11 +1253,11 @@
 				"text": "Remember: your CHAR page showed how == compares two letters."
 			},
 			"warn": "Don't forget: == has two equals signs.",
-			"solution": "#include <iostream>\n#include <string>\nusing namespace std;\nint main() {\n  char rune = 'M';\n  string foe = \"Mortus\";\n  bool same = rune == 'M';\n  cout << foe.length();\n  cout << \" \";\n  cout << same;\n  return 0;\n}",
-			"expected": "6 1",
+			"solution": "#include <iostream>\n#include <string>\nusing namespace std;\nint main() {\n  char rune = 'M';\n  string foe = \"Mortus\";\n  cout << boolalpha;\n  bool same = rune == 'M';\n  cout << foe.length();\n  cout << \" \";\n  cout << same;\n  return 0;\n}",
+			"expected": "6 true",
 			"hidden_expected": [
-				"5 0",
-				"13 1"
+				"5 false",
+				"13 true"
 			]
 		},
 		{
@@ -1389,9 +1399,10 @@
 			"task": [
 				"Waves of foes are coming. Tell the seal the wave number, and whether the gate is open.",
 				"1. Make an int called wave and a bool called open, exactly as shown in Variables.",
-				"2. Print wave, then print open, with no space between them.",
-				"3. Change wave with wave = 2;. Your VARIABLE page shows how.",
-				"4. Print a space, then print wave again.",
+				"2. Start with cout << boolalpha; so a bool shows as the word true or false. Your BOOL page shows how.",
+				"3. Print wave, then print open, with no space between them.",
+				"4. Change wave with wave = 2;. Your VARIABLE page shows how.",
+				"5. Print a space, then print wave again.",
 				"You kept count through the waves. Brave!"
 			],
 			"vars": [
@@ -1409,6 +1420,7 @@
 				}
 			],
 			"body": [
+				"cout << boolalpha;",
 				"cout << wave;",
 				"cout << open;",
 				"wave = 2;",
@@ -1430,11 +1442,11 @@
 				"text": "Remember: your VARIABLE page showed how to change what's in a box."
 			},
 			"warn": "Don't forget: no space between wave and open the first time.",
-			"solution": "#include <iostream>\n#include <string>\nusing namespace std;\nint main() {\n  int wave = 1;\n  bool open = false;\n  cout << wave;\n  cout << open;\n  wave = 2;\n  cout << \" \";\n  cout << wave;\n  return 0;\n}",
-			"expected": "10 2",
+			"solution": "#include <iostream>\n#include <string>\nusing namespace std;\nint main() {\n  int wave = 1;\n  bool open = false;\n  cout << boolalpha;\n  cout << wave;\n  cout << open;\n  wave = 2;\n  cout << \" \";\n  cout << wave;\n  return 0;\n}",
+			"expected": "1false 2",
 			"hidden_expected": [
-				"61 2",
-				"00 2"
+				"6true 2",
+				"0false 2"
 			]
 		},
 		{
@@ -1762,10 +1774,11 @@
 			"task": [
 				"Mortis's own chant binds this portal. Turn his chant around to set it free.",
 				"1. Make a string called chant and a bool called bound, exactly as shown in Variables.",
-				"2. Print chant, a space, then bound.",
-				"3. Change chant with chant = \"Soul Steal\";. Your VARIABLE page shows how.",
-				"4. Flip bound with bound = !bound;. ! turns true into false. Your BOOL page shows how.",
-				"5. Print a space, chant, a space, then bound.",
+				"2. Start with cout << boolalpha; so a bool shows as the word true or false. Your BOOL page shows how.",
+				"3. Print chant, a space, then bound.",
+				"4. Change chant with chant = \"Soul Steal\";. Your VARIABLE page shows how.",
+				"5. Flip bound with bound = !bound;. ! turns true into false. Your BOOL page shows how.",
+				"6. Print a space, chant, a space, then bound.",
 				"You turned the Necromancer's own chant. Brilliant!"
 			],
 			"vars": [
@@ -1783,6 +1796,7 @@
 				}
 			],
 			"body": [
+				"cout << boolalpha;",
 				"cout << chant;",
 				"cout << \" \";",
 				"cout << bound;",
@@ -1808,11 +1822,11 @@
 				"text": "Remember: your BOOL page showed how ! flips true and false."
 			},
 			"warn": "Don't forget: !bound has no space after the !.",
-			"solution": "#include <iostream>\n#include <string>\nusing namespace std;\nint main() {\n  string chant = \"Soul Shackle\";\n  bool bound = true;\n  cout << chant;\n  cout << \" \";\n  cout << bound;\n  chant = \"Soul Steal\";\n  bound = !bound;\n  cout << \" \";\n  cout << chant;\n  cout << \" \";\n  cout << bound;\n  return 0;\n}",
-			"expected": "Soul Shackle 1 Soul Steal 0",
+			"solution": "#include <iostream>\n#include <string>\nusing namespace std;\nint main() {\n  string chant = \"Soul Shackle\";\n  bool bound = true;\n  cout << boolalpha;\n  cout << chant;\n  cout << \" \";\n  cout << bound;\n  chant = \"Soul Steal\";\n  bound = !bound;\n  cout << \" \";\n  cout << chant;\n  cout << \" \";\n  cout << bound;\n  return 0;\n}",
+			"expected": "Soul Shackle true Soul Steal false",
 			"hidden_expected": [
-				"Call of the Undead 0 Soul Steal 1",
-				"Soul Field 1 Soul Steal 0"
+				"Call of the Undead false Soul Steal true",
+				"Soul Field true Soul Steal false"
 			]
 		},
 		{
@@ -1829,7 +1843,8 @@
 				"The Boss Node's gate opens only for the right rune key.",
 				"1. Make a char called key and an int called depth, exactly as shown in Variables.",
 				"2. Make a bool called opens with bool opens = key == 'R';. Your CHAR page shows how.",
-				"3. Print opens, a space, then depth.",
+				"3. Start with cout << boolalpha; so a bool shows as the word true or false. Your BOOL page shows how.",
+				"4. Print opens, a space, then depth.",
 				"The right key in the right lock. Well done!"
 			],
 			"vars": [
@@ -1847,6 +1862,7 @@
 				}
 			],
 			"body": [
+				"cout << boolalpha;",
 				"bool opens = key == 'R';",
 				"cout << opens;",
 				"cout << \" \";",
@@ -1867,11 +1883,11 @@
 				"text": "Remember: your CHAR page showed how == checks a letter."
 			},
 			"warn": "Don't forget: 'R' needs single quotes.",
-			"solution": "#include <iostream>\n#include <string>\nusing namespace std;\nint main() {\n  char key = 'R';\n  int depth = 6;\n  bool opens = key == 'R';\n  cout << opens;\n  cout << \" \";\n  cout << depth;\n  return 0;\n}",
-			"expected": "1 6",
+			"solution": "#include <iostream>\n#include <string>\nusing namespace std;\nint main() {\n  char key = 'R';\n  int depth = 6;\n  cout << boolalpha;\n  bool opens = key == 'R';\n  cout << opens;\n  cout << \" \";\n  cout << depth;\n  return 0;\n}",
+			"expected": "true 6",
 			"hidden_expected": [
-				"0 2",
-				"1 11"
+				"false 2",
+				"true 11"
 			]
 		},
 		{
@@ -2008,10 +2024,11 @@
 			"task": [
 				"This is the last seal before Mortis. Tell it everything: who, how deep, which rune, and whether he is awake.",
 				"1. Make the four variables exactly as shown in Variables: a string, an int, a char and a bool.",
-				"2. Print foe, then a space.",
-				"3. Print depth, then a space.",
-				"4. Print rune, then a space.",
-				"5. Print awake. true shows as 1.",
+				"2. Start with cout << boolalpha; so a bool shows as the word true or false. Your BOOL page shows how.",
+				"3. Print foe, then a space.",
+				"4. Print depth, then a space.",
+				"5. Print rune, then a space.",
+				"6. Print awake. It shows true.",
 				"The final seal trembles. Go and face him!"
 			],
 			"vars": [
@@ -2041,6 +2058,7 @@
 				}
 			],
 			"body": [
+				"cout << boolalpha;",
 				"cout << foe;",
 				"cout << \" \";",
 				"cout << depth;",
@@ -2065,14 +2083,14 @@
 			],
 			"remember": {
 				"page": "bool_barrier",
-				"text": "Remember: your BOOL page showed that true prints as 1."
+				"text": "Remember: your BOOL page showed that cout << boolalpha; makes true print as true."
 			},
 			"warn": "Don't forget: a space between every value.",
-			"solution": "#include <iostream>\n#include <string>\nusing namespace std;\nint main() {\n  string foe = \"Mortis\";\n  int depth = 6;\n  char rune = 'M';\n  bool awake = true;\n  cout << foe;\n  cout << \" \";\n  cout << depth;\n  cout << \" \";\n  cout << rune;\n  cout << \" \";\n  cout << awake;\n  return 0;\n}",
-			"expected": "Mortis 6 M 1",
+			"solution": "#include <iostream>\n#include <string>\nusing namespace std;\nint main() {\n  string foe = \"Mortis\";\n  int depth = 6;\n  char rune = 'M';\n  bool awake = true;\n  cout << boolalpha;\n  cout << foe;\n  cout << \" \";\n  cout << depth;\n  cout << \" \";\n  cout << rune;\n  cout << \" \";\n  cout << awake;\n  return 0;\n}",
+			"expected": "Mortis 6 M true",
 			"hidden_expected": [
-				"Kostas 2 K 0",
-				"Ghoul 9 G 1"
+				"Kostas 2 K false",
+				"Ghoul 9 G true"
 			]
 		},
 		{
@@ -2359,6 +2377,21 @@
 			"source": "#include <iostream>\nusing namespace std;\nint main() {\n  int x = 3;\n  bool none = !x;\n  cout << none;\n  return 0;\n}",
 			"gpp_ok": true,
 			"gpp_output": "0"
+		},
+		{
+			"source": "#include <iostream>\nusing namespace std;\nint main() {\n  bool b = true;\n  cout << boolalpha;\n  cout << b << (3 > 4);\n  return 0;\n}",
+			"gpp_ok": true,
+			"gpp_output": "truefalse"
+		},
+		{
+			"source": "#include <iostream>\nusing namespace std;\nint main() {\n  bool b = false;\n  cout << b;\n  cout << std::boolalpha << b << \" \" << b;\n  return 0;\n}",
+			"gpp_ok": true,
+			"gpp_output": "0false false"
+		},
+		{
+			"source": "#include <iostream>\nusing namespace std;\nint main() {\n  bool b = true;\n  cout << boolalpha << b << endl << !b;\n  return 0;\n}",
+			"gpp_ok": true,
+			"gpp_output": "true\nfalse"
 		}
 	]
 }

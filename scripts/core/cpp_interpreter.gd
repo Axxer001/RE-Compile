@@ -6,6 +6,7 @@ extends RefCounted
 ## Supported (each from a page's lesson or its Code Assembly code):
 ##   #include <iostream> / <string>; using namespace std; int main() { ... return 0; }     (CIN intro, MAIN)
 ##   cout << a << b << endl;  std:: prefixes                                              (COUT)
+##   cout << boolalpha;  (bools print as true / false from then on, as C++ does)           (BOOL)
 ##   [const] int / double / char / string / bool  name [= expr] [, name2 [= expr]] ;     (INT, DOUBLE, CHAR,
 ##   name = expr;  += -= *= /=                                                             STRING, BOOL, VARIABLE,
 ##   + - * / % ( ), == != < > <= >=, !, s.length() / s.size(), true / false, // and /* */  CONST)
@@ -28,6 +29,7 @@ var out := ""
 var decls: Array = []
 var overrides := {}
 var has_iostream := false
+var boolalpha := false    # [Sir, 2026-12-01] cout << boolalpha: a bool prints as true / false, not 1 / 0
 var has_using := false
 var err := {}
 
@@ -250,7 +252,7 @@ func _statement(dead: bool) -> void:
 	if _is("const"):
 		is_const = true
 		i += 1
-	if _is("std") and _is("::", 1) and _peek(2).k == "id" and String(_peek(2).v) in ["string", "cout", "endl"]: i += 2
+	if _is("std") and _is("::", 1) and _peek(2).k == "id" and String(_peek(2).v) in ["string", "cout", "endl", "boolalpha"]: i += 2
 	var tt := _peek()
 	if tt.k == "id" and String(tt.v) in TYPES:
 		i += 1
@@ -275,7 +277,7 @@ func _statement(dead: bool) -> void:
 	if tt.k == "id" and (_is("++", 1) or _is("--", 1)) or _is("++") or _is("--"):
 		_error(line, "++ and -- aren't on your pages yet: write x = x + 1; instead.")
 		return
-	if tt.k == "id" and not vars.has(String(tt.v)) and not String(tt.v) in ["std", "endl"]:
+	if tt.k == "id" and not vars.has(String(tt.v)) and not String(tt.v) in ["std", "endl", "boolalpha"]:
 		_error(line, _unknown(String(tt.v)))
 		return
 	_error(line, "The seal can't read this line. Inside main, a line makes a box, changes a box, or prints with cout.")
@@ -340,6 +342,7 @@ func _assign(dead: bool) -> void:
 func _cout(dead: bool) -> void:
 	var line: int = int(_peek(-1).line)
 	var printed := ""
+	var ba := boolalpha
 	if not _is("<<"):
 		_error(line, "cout prints with <<: cout << value;")
 		return
@@ -350,14 +353,21 @@ func _cout(dead: bool) -> void:
 			i += 1
 			printed += "\n"
 			continue
+		if _is("boolalpha") or (_is("std") and _is("::", 1) and _is("boolalpha", 2)):
+			if _is("std"): i += 2
+			i += 1
+			ba = true # prints nothing itself: every bool after it shows as a word
+			continue
 		var e := _additive()
 		if not err.is_empty(): return
-		printed += _text(e)
+		printed += _text(e, ba)
 	if _is("==") or _is("!=") or _is("<") or _is(">") or _is("<=") or _is(">="):
 		_error(line, "To print a comparison, put it in brackets: cout << (a == b);")
 		return
 	if not _expect(";", ";"): return
-	if not dead: out += printed
+	if not dead:
+		out += printed
+		boolalpha = ba
 
 # ---- expressions -------------------------------------------------------------------------------------
 # A value: {t: int|double|char|bool|string|strlit, v}
@@ -439,11 +449,11 @@ func _postfix() -> Dictionary:
 		"id":
 			var name := String(t.v)
 			if name == "true" or name == "false": v = {"t": "bool", "v": name == "true"}
-			elif name == "endl":
-				_error(line, "endl goes straight after <<: cout << x << endl;")
+			elif name == "endl" or name == "boolalpha":
+				_error(line, "%s goes straight after <<: cout << %s;" % [name, "x << endl" if name == "endl" else "boolalpha"])
 				return {}
 			elif name == "std" and _is("::"):
-				_error(line, "std:: goes before cout, string or endl.")
+				_error(line, "std:: goes before cout, string, endl or boolalpha.")
 				return {}
 			elif not vars.has(name):
 				_error(line, _unknown(name))
@@ -588,10 +598,10 @@ static func typed_literal(x: Variant, type: String) -> Dictionary:
 	return {"t": "int", "v": int(f)} if f == roundf(f) else {"t": "double", "v": f}
 
 ## What cout prints for a value.
-func _text(e: Dictionary) -> String:
+func _text(e: Dictionary, ba := false) -> String:
 	match e.t:
 		"double": return fmt_double(float(e.v))
-		"bool": return "1" if e.v else "0"
+		"bool": return ("true" if e.v else "false") if ba else ("1" if e.v else "0")
 		"char", "string", "strlit": return String(e.v)
 	return str(int(e.v))
 
@@ -625,7 +635,7 @@ func _unknown(name: String) -> String:
 			best_d = d
 			best = String(k)
 	if best != "": return "There's no box called '%s' yet. Did you mean '%s'?" % [name, best]
-	if name == "cout" or name == "string" or name == "endl": return "'%s' needs using namespace std; (or std::%s)." % [name, name]
+	if name in ["cout", "string", "endl", "boolalpha"]: return "'%s' needs using namespace std; (or std::%s)." % [name, name]
 	return "There's no box called '%s' yet. Make it first, like int %s = 5;" % [name, name]
 
 static func _distance(a: String, b: String) -> int:

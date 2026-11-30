@@ -1,4 +1,6 @@
 extends Node
+const PortalWaitR = preload("res://tests/simulation/portal_wait.gd")
+const CodeAssemblyR = preload("res://scripts/core/code_assembly.gd")
 # GPU render suite (needs a real renderer, not --headless).
 #   godot --path . res://tests/render/baseline.tscn -- --out=<dir>
 # Captures the first-person view and checks it changes for the right reasons.
@@ -546,20 +548,70 @@ func run(c: Node3D) -> void:
 	await frame()
 	var portal_shot := shot("fp-portal.png")
 	var night_l := luma(portal_shot, 0.6)
+	# [Sir, 2026-12-01] the Training Field is a linear Stillmoon chunk at night: its path, then its 3 Sprites up ahead.
+	# Seen as a save right after the tutorial: MAIN, COUT and CIN unlocked, nothing else (not the default profile's
+	# pre-tutorial start pages).
+	var mt: RefCounted = c.session.meta
+	var keep_meta := {"roster_free": mt.roster_free, "unlocked": mt.unlocked.duplicate(), "owned": mt.owned.duplicate(), "tutorial": mt.tutorial.duplicate(true)}
+	mt.roster_free = false
+	mt.unlocked = ["main_function", "cout_revelation", "scorch_and_burn"]
+	mt.owned = []
+	mt.tutorial = {"done": ["pages", "stat_chant", "breakthrough", "combat"], "at": "", "granted": ["level2"]}
+	c.pcombat.reset()
+	var lo_ids: Array = c.pcombat.loadout.values().filter(func(pg): return pg != null).map(func(pg): return String(pg.id))
+	lo_ids.sort()
+	check(lo_ids == ["cout_revelation", "main_function", "scorch_and_burn"], "the Training Field's shots use a post-tutorial save: MAIN, CIN and COUT only (%s)" % str(lo_ids))
 	tfield.enter()
-	var views := [["fp-field-arrival.png", TFs.ARRIVE, 0.0, 0.0], ["fp-field-dummies.png", Vector3(50, 0, 188), 0.0, -3.0],
-		["fp-field-range.png", Vector3(150, 0, 192), 0.0, 2.0], ["fp-field-rocks.png", Vector3(165, 0, 60), 0.0, 8.0],
-		["fp-field-drills.png", Vector3(65, 0, 100), 0.0, 5.0], ["fp-field-cluster.png", TFs.CLUSTER_AT + Vector3(0, 0, 13), 0.0, -6.0]]
-	var day_l := 0.0
-	for v in views:
-		place(c, TFs.ORIGIN + v[1], v[2], v[3])
-		await frame()
-		await frame()
-		var img := shot(v[0])
-		if v[0] == "fp-field-arrival.png": day_l = luma(img, 0.6)
+	place(c, TFs.ORIGIN + TFs.ARRIVE, 0.0, 0.0)
+	await frame()
+	await frame()
+	var arrival := shot("fp-field-arrival.png")
+	var field_l := luma(arrival, 0.6)
+	place(c, TFs.ORIGIN + Vector3(0, 0, TFs.TRIGGER_Z - 1.0), 0.0, -4.0)
+	for i in 3: c.session.step(1.0 / 60.0)
+	for i in 3: await frame()
+	var sprites_shot := shot("fp-field-sprites.png")
+	var sprites_ok: bool = tfield.alive().size() == 3
+	# Part 4's lesson [plan-tutorial §6]: a full charged Burn (CIN's RMB) into the 3, from 9 m; it takes all of them.
+	tfield.reset()
+	tfield.enter()
+	tfield.lesson = true
+	place(c, TFs.ORIGIN + Vector3(0, 0, TFs.TRIGGER_Z - 1.0), 0.0, -4.0)
+	c.session.step(1.0 / 60.0)
+	var mid_z: float = (TFs.SPRITES[0].z + TFs.SPRITES[1].z + TFs.SPRITES[2].z) / 3.0
+	place(c, TFs.ORIGIN + Vector3(0, 0, mid_z + 9.0), 0.0, -7.0)
+	c.pcombat.mp = c.pcombat.max_mp()
+	c.pcombat.special_ready = 0.0
+	var tnow: float = c.session.run.time
+	c.espells.cin_charge_start = tnow - 5.0 # held the whole 5 s: a full charge
+	c.espells.burn_release(c.pcombat.open_slot(), tnow)
+	for i in 4: c.session.step(1.0 / 60.0)
+	for i in 2: await frame()
+	shot("fp-field-burn-flight.png")
+	var bg := 0
+	while c.projectiles.shots.size() > 0 and bg < 120:
+		c.session.step(1.0 / 60.0)
+		bg += 1
+	for i in 3: c.session.step(1.0 / 60.0)
+	for i in 2: await frame()
+	shot("fp-field-burn-impact.png")
+	var gone: bool = tfield.alive().is_empty()
+	tfield.lesson = false
+	check(gone, "Part 4: one full charged Burn from 9 m takes all 3 Sprites (%d left)" % tfield.alive().size())
+	var lantern: OmniLight3D = tfield.field.get_node_or_null("SpriteLantern")
+	check(lantern != null and lantern.light_energy > 0.0, "a lantern hangs over the Sprites' ground")
+	place(c, TFs.ORIGIN + TFs.ARRIVE + Vector3(0, 0, -2.0), 180.0, 0.0)
+	await frame()
+	await frame()
+	shot("fp-field-exit.png")
 	tfield.leave()
 	c.park_enemies()
-	check(day_l > night_l + 0.1, "the Training Field is in daylight (view luma %.3f, the forest at night %.3f)" % [day_l, night_l])
+	mt.roster_free = keep_meta.roster_free
+	mt.unlocked = keep_meta.unlocked
+	mt.owned = keep_meta.owned
+	mt.tutorial = keep_meta.tutorial
+	c.pcombat.reset()
+	check(sprites_ok and distinct(arrival, sprites_shot) and field_l < night_l + 0.25, "the Training Field: a Stillmoon path at night (luma %.3f; the field %.3f), its 3 Sprites up ahead, its exit behind" % [field_l, night_l])
 
 	# Phase 4: a lost page is a Fantasy Props scroll, glowing on the forest floor (Map 1: lying in its chunk).
 	var qs: Vector3 = field(c) + Vector3(0, 0, -6)
@@ -1192,6 +1244,7 @@ func run(c: Node3D) -> void:
 	await barrier_captures(c)
 	await spread_captures(c)
 	await tutorial_captures(c)
+	await new_save_captures(c)
 	c.session.restart()
 	finish()
 
@@ -1324,6 +1377,11 @@ func tutorial_captures(c: Node3D) -> void:
 	var ui: CanvasLayer = c.tutorial_ui
 	var keep: Dictionary = s.meta.tutorial.duplicate(true)
 	s.meta.tutorial = {"done": [], "at": ""}
+	var keep_rf: bool = s.meta.roster_free # a tutorial's own start: MAIN not yet in the book
+	var keep_un: Array = s.meta.unlocked.duplicate()
+	s.meta.roster_free = false
+	s.meta.unlocked = []
+	s.grimoire.found.erase("main_function")
 	var cam: Camera3D = get_viewport().get_camera_3d()
 	var mark := Node3D.new()
 	c.add_child(mark)
@@ -1344,9 +1402,18 @@ func tutorial_captures(c: Node3D) -> void:
 		var box_r: Rect2 = ui.box.get_global_rect()
 		var vh: float = get_viewport().get_visible_rect().size.y # the canvas (stretched to the window)
 		check(ui.talking() and box_r.size.y > vh * 0.2 and box_r.end.y <= vh and ui.portrait.get_global_rect().end.y <= box_r.position.y + 30.0 and ui.marker.visible, "%dx%d: the Grimoire talks: the box along the bottom (%.0f px), its model above it, the line whole with its marker" % [res.x, res.y, box_r.size.y])
+		var at0: Vector3 = c.player.global_position
+		var yaw0: float = c.player.yaw
+		var pitch0: float = c.player.pitch
 		while c.tutorial.talking():
 			ui.space()
 			ui.space()
+		c.tutorial.notify("walk_done") # past the walk-in [Sir, 2026-12-01]: back where the mark was placed
+		c.player.global_position = at0
+		c.player.yaw = yaw0
+		c.player.pitch = pitch0
+		c.player.apply_look()
+		if c.page_pickups.has("main_function"): c.page_pickups.main_function.global_position = mark.global_position # the real page, in view
 		for i in 6: await frame()
 		var point := shot("tutorial-point-%dx%d.png" % [res.x, res.y])
 		check(ui.style == "point" and ui.target_on and ui.bubble.get_global_rect().intersection(ui.target_rect).has_area() == false and distinct(talk, point), "%dx%d: a callout beside the page, not over it; the page outlined and lit" % [res.x, res.y])
@@ -1356,6 +1423,11 @@ func tutorial_captures(c: Node3D) -> void:
 		# sharp, above the narrator's line box; then the skip question.
 		var st: CanvasLayer = c.story_ui
 		c.play_story()
+		while st.scene_i < 3: st.next()
+		st.finish_line()
+		for i in 3: await frame()
+		shot("story-panel4-%dx%d.png" % [res.x, res.y]) # [Sir, 2026-12-01] panel 4: the in-game version (the game's Player ID card)
+		check(String(st.scene().id) == "adventurer" and st.art.visible and st.art.texture != null and st.art.texture.resource_path.ends_with("story_04_adventurer_ingame.png"), "%dx%d: story panel 4 shows its in-game version" % [res.x, res.y])
 		while st.scene_i < 4: st.next()
 		st.finish_line() # the line whole for the shot
 		for i in 3: await frame()
@@ -1424,6 +1496,210 @@ func tutorial_captures(c: Node3D) -> void:
 	win.size = size0
 	mark.queue_free()
 	s.meta.tutorial = keep
+	s.meta.roster_free = keep_rf
+	s.meta.unlocked = keep_un
+	s.grimoire.found.clear()
+	for id in keep_un: s.grimoire.found[id] = true
+	for i in 3: await frame()
+
+## A new save's tutorial start [Sir, 2026-12-01; plan-tutorial §1, §3, §8] at 1920x1080: the Grimoire's hello with
+## its closed book (whole in its portrait), a walk-in frame, the frozen coach mark, the objective after [Space] with
+## MAIN on the path, MAIN up close, the empty loadout.
+func new_save_captures(c: Node3D) -> void:
+	var s: RefCounted = c.session
+	var ui: CanvasLayer = c.tutorial_ui
+	var win := get_window()
+	var size0: Vector2i = win.size
+	win.size = Vector2i(1920, 1080)
+	var keep := {"tutorial": s.meta.tutorial.duplicate(true), "unlocked": s.meta.unlocked.duplicate(), "roster_free": s.meta.roster_free, "owned": s.meta.owned.duplicate()}
+	c.park_enemies()
+	c.begin_tutorial()
+	c.story_ui.skip()
+	for i in 3: await frame()
+	c.tutorial.line_i = 1 # a calm line
+	c._tutorial_show()
+	ui.space()
+	for i in 20: await frame()
+	shot("tutorial-portrait-closed-1920x1080.png")
+	var pimg: Image = ui.viewport.get_texture().get_image()
+	var used := pimg.get_used_rect() # the book's opaque pixels in the portrait
+	var margin := mini(mini(used.position.x, used.position.y), mini(pimg.get_width() - used.end.x, pimg.get_height() - used.end.y))
+	check(ui.talking() and used.size.x > 20 and margin >= 4 and used.size.y > used.size.x, "the Grimoire's portrait: the closed book standing cover out, whole inside its frame (%s in %dx%d, margin %d px)" % [used, pimg.get_width(), pimg.get_height(), margin])
+	while c.tutorial.talking(): c._tutorial_advance()
+	c._walk_step(1.6)
+	for i in 3: await frame()
+	var walk := shot("tutorial-walk-in-1920x1080.png")
+	check(c.tutorial.scene() and not c.hud.visible and c.pcombat.rig.book.visible and not ui.point_root.visible, "a walk-in frame: carried up the road, the Grimoire and wand held, no HUD, no callout")
+	c._walk_step(3.0)
+	for i in 6: await frame()
+	var frozen := shot("tutorial-coach-frozen-1920x1080.png")
+	check(c.tutorial.frozen() and ui.frozen and ui.bubble.visible and ui.bubble_space.visible and ui.target_on and c.hud.visible and distinct(walk, frozen), "the coach mark at the MAIN page, the player frozen until [Space]")
+	ui.space()
+	s.step(1.0 / 60.0)
+	for i in 4: await frame()
+	var obj := shot("tutorial-objective-1920x1080.png")
+	var vs: Rect2 = get_viewport().get_visible_rect()
+	check(ui.objective.visible and not ui.point_root.visible and vs.encloses(ui.objective.get_global_rect()) and ui.objective.get_global_rect().position.y < vs.size.y * 0.3 and distinct(frozen, obj), "[Space]: \"Pick up the page\" moves to the objective, top left; MAIN lies ahead on the path")
+	c.player.global_position = c.MAIN_AT + Vector3(0.4, 0, 3.5)
+	c.player.pitch = deg_to_rad(-22.0)
+	c.player.apply_look()
+	for i in 4: await frame()
+	shot("tutorial-main-on-path-1920x1080.png")
+	var mp: Node3D = c.page_pickups.main_function
+	check(mp.visible and not get_viewport().get_camera_3d().is_position_behind(mp.global_position), "MAIN's page on the path, in view")
+	c.pick_up_page("main_function")
+	ui.space() # the open-book coach mark
+	s.step(1.0 / 60.0)
+	s.handle_action("grimoire")
+	var vw: Node = c.grimoire_panel.view
+	var rig: Node3D = c.pcombat.rig
+	for i in int((vw.TUCK_WAIT_S + vw.RISE_S + vw.OPEN_TOTAL_S) * 60.0) + 30:
+		rig.step(1.0 / 60.0)
+		vw.step(1.0 / 60.0)
+	while c.tutorial.talking(): c._tutorial_advance() # the Grimoire's lines over the book, past for the shot
+	if c.preview.playing(): c.preview.close()
+	if c.tutorial.frozen(): ui.space()
+	ui.visible = false # the book alone for this one
+	for i in 4: await frame()
+	shot("tutorial-empty-loadout-1920x1080.png")
+	ui.visible = true
+	check(vw.mode == "view" and c.grimoire_panel.visible, "the open Grimoire (its Loadout page on the left) %s" % str([vw.mode, c.grimoire_panel.visible, s.input.context, s.input.overlay, c.tutorial.step().get("id", ""), c.tutorial.frozen(), c.preview.playing()]))
+	check(c.pcombat.loadout.values().all(func(pg): return pg == null) and c.session.grimoire.is_found("cout_revelation") and not c.session.grimoire.is_unlocked("cout_revelation"), "the loadout is empty; COUT and CIN in the book, sealed")
+	# [Sir, 2026-12-01] CIN's Code Assembly teaches cin: its sealed page's pieces, then its run with what was typed in.
+	var gp: Node = c.grimoire_panel
+	gp.select_page("scorch_and_burn")
+	gp.start_assembly("scorch_and_burn")
+	vw.flip = {}
+	vw.rebuild()
+	vw.interrupt()
+	vw.idle = 0.0
+	for i in 90:
+		rig.step(1.0 / 60.0)
+		vw.step(1.0 / 60.0)
+	ui.visible = false
+	for i in 3: await frame()
+	shot("tutorial-cin-puzzle-1920x1080.png")
+	var cin_lines: Array = gp.attempt.variant.lines
+	check(gp.mode == "assembly" and cin_lines.any(func(l): return String(l).contains("cin >>")), "CIN's Code Assembly: a cin >> line among its pieces (%s)" % str(cin_lines))
+	gp.attempt.order = range(gp.attempt.order.size())
+	gp.submit()
+	vw.rebuild()
+	for i in 30: vw.step(1.0 / 60.0)
+	for i in 3: await frame()
+	shot("tutorial-cin-run-1920x1080.png")
+	check(bool(gp.attempt.get("ran", false)) and String(gp.attempt.variant.get("input", "")) != "" and String(gp.assembly_output().output).contains(String(gp.attempt.variant.input) + "
+"), "...run: a real terminal: what was typed, echoed where cin reads it, then a new line (%s)" % String(gp.assembly_output().output).c_escape())
+	# [Sir, 2026-12-01] the run box and both buttons always whole and clickable, at the longest run and the longest
+	# program in any bank (STRING's "Name an enemy": 10 lines, a 4-line run) and CIN's, at both window sizes.
+	var size_keep: Vector2i = get_window().size
+	for res in [Vector2i(1280, 720), Vector2i(1920, 1080)]:
+		get_window().size = res
+		for case in [["scorch_and_burn", 6], ["string_curse_of_ra", 4]]:
+			gp.cancel_assembly()
+			c.session.grimoire.found[case[0]] = true
+			gp.select_page(case[0])
+			gp.start_assembly(case[0])
+			gp.attempt.variant = CodeAssemblyR.variants(case[0])[case[1]]
+			gp.attempt.order = range((gp.attempt.variant.lines as Array).size())
+			gp.submit()
+			vw.flip = {}
+			vw.rebuild()
+			vw.interrupt()
+			vw.idle = 0.0
+			for i in 60:
+				rig.step(1.0 / 60.0)
+				vw.step(1.0 / 60.0)
+			for i in 4: await frame()
+			shot("assembly-run-%s-%dx%d.png" % [case[0], res.x, res.y])
+			var runbox: Control = vw.right_vp.find_child("AssemblyRun", true, false)
+			var unb: Control = vw.right_vp.find_child("Unlock", true, false)
+			var canb: Control = vw.right_vp.find_child("Cancel", true, false)
+			var page := Rect2(Vector2.ZERO, Vector2(vw.right_vp.size))
+			var ok: bool = runbox != null and unb != null and canb != null and unb.is_visible_in_tree() and canb.is_visible_in_tree()
+			if ok:
+				var rr: Rect2 = runbox.get_global_rect()
+				for bb in [unb.get_global_rect(), canb.get_global_rect()]:
+					if not page.encloses(bb) or bb.intersects(rr) or bb.position.y < rr.end.y: ok = false
+				ok = ok and page.encloses(rr)
+			check(ok, "%dx%d, %s's longest run: the run box (%s) and Unlock / Cancel (%s, %s) all whole on the page, the buttons clear below it" % [res.x, res.y, case[0], runbox.get_global_rect() if runbox else "-", unb.get_global_rect() if unb else "-", canb.get_global_rect() if canb else "-"])
+	get_window().size = size_keep
+	for i in 3: await frame()
+	# [Sir, 2026-12-01] a bool's run reads true / false (its code says cout << boolalpha;).
+	gp.cancel_assembly()
+	c.session.grimoire.found["bool_barrier"] = true
+	gp.select_page("bool_barrier")
+	gp.start_assembly("bool_barrier")
+	gp.attempt.order = range(gp.attempt.order.size())
+	gp.submit()
+	vw.flip = {}
+	vw.rebuild()
+	vw.interrupt()
+	vw.idle = 0.0
+	for i in 90:
+		rig.step(1.0 / 60.0)
+		vw.step(1.0 / 60.0)
+	for i in 3: await frame()
+	shot("bool-run-true-false-1920x1080.png")
+	var bo := String(gp.assembly_output().output)
+	check((bo.contains("true") or bo.contains("false")) and not bo.contains("1") and (gp.attempt.variant.lines as Array).has("  cout << boolalpha;"), "BOOL's run: the screen reads %s, as its cout << boolalpha; says" % bo.c_escape())
+	gp.cancel_assembly()
+	c.session.grimoire.found.erase("bool_barrier")
+	ui.visible = true
+	c.grimoire_panel.close()
+	c.hide_overlays()
+	if s.input.context == s.input.Context.OVERLAY: s.input.close_overlay()
+	c.tutorial.stop()
+	s.meta.tutorial = keep.tutorial
+	s.meta.unlocked = keep.unlocked
+	s.meta.roster_free = keep.roster_free
+	s.meta.owned = keep.owned
+	s.grimoire.found.clear()
+	s.restart()
+	# Phase 6 [Sir, 2026-12-01; plan-tutorial §7, §8]: the skip prompt mid-part, the Tutorials menu, the stairs' portal.
+	c.begin_tutorial()
+	c.story_ui.skip()
+	s.step(1.0 / 60.0)
+	var pmn: CanvasLayer = c.pause_menu
+	s.handle_action("pause")
+	pmn._on("skip")
+	for i in 3: await frame()
+	shot("pause-skip-prompt-1920x1080.png")
+	var vr: Rect2 = get_viewport().get_visible_rect()
+	check(pmn.skip_confirm.visible and vr.encloses(pmn.skip_confirm.get_global_rect()) and vr.encloses(pmn.box.get_global_rect()), "the skip prompt, on screen: \"%s\"" % pmn.skip_label.text)
+	pmn._on("skip_no")
+	pmn._on("resume")
+	c.tutorial.stop()
+	s.meta.tutorial = keep.tutorial
+	s.meta.unlocked = keep.unlocked
+	s.meta.roster_free = keep.roster_free
+	s.meta.owned = keep.owned
+	s.grimoire.found.clear()
+	s.restart()
+	var keep_tu: Dictionary = s.meta.tutorial.duplicate(true)
+	s.meta.tutorial = {"done": ["pages", "stat_chant", "breakthrough", "combat"], "at": "", "granted": ["level2"]} # a save past the tutorial
+	for i in 3: await frame()
+	s.handle_action("pause")
+	pmn._on("tutorials")
+	for i in 3: await frame()
+	shot("pause-tutorials-menu-1920x1080.png")
+	var replay_on: bool = pmn.tutorial_rows.get_children().all(func(r): return not (r.get_node("Replay") as Button).disabled)
+	check(pmn.tutorials.visible and vr.encloses(pmn.tutorials.get_global_rect()) and pmn.tutorial_rows.get_child_count() == 4 and replay_on, "the Tutorials menu: the 4 parts, each with Replay (in the field, calm), on screen")
+	pmn._on("tutorials_back")
+	pmn._on("resume")
+	s.meta.tutorial = keep_tu
+	var spt: Node3D = c.map1.stairs_portal
+	place(c, spt.global_position + Vector3(0, 0, 5.5), 0.0, 4.0)
+	await PortalWaitR.ready(get_tree(), spt) # built, as a player would see it
+	for i in 3: c.session.step(1.0 / 60.0)
+	c.publish(0.0)
+	for i in 3: await frame()
+	shot("stairs-top-portal-1920x1080.png")
+	place(c, spt.global_position + Vector3(0, 0, 2.2), 0.0, 4.0)
+	c.session.step(1.0 / 60.0)
+	c.publish(0.0)
+	check(is_instance_valid(spt) and c.target_in_view().kind == "portal" and c.hud.prompt.text == "F  Enter", "the stairs' top: an open portal, [F] Enter (%s)" % c.hud.prompt.text)
+	s.restart()
+	win.size = size0
 	for i in 3: await frame()
 
 func breakthrough_captures(c: Node3D) -> void:
@@ -1724,6 +2000,7 @@ func portal_entry_captures(c: Node3D) -> void:
 	var mp: Node3D = c.map1.main_portal()
 	check(mp != null, "chunk 1's main-line portal is out")
 	if mp == null: return
+	await PortalWaitR.ready(get_tree(), mp) # it builds itself first [Sir, 2026-12-01]; [F] once it is done
 	# Solid [Sir, 2026-11-30]: walked at, from the front and from the side, the player stops at its edge
 	# with the [F] prompt up.
 	var front: Vector3 = mp.global_transform.basis.z

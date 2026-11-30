@@ -19,6 +19,12 @@ var chant_tier := {}    # stat -> chant difficulty level (P6)
 const RECORDS := {"chants": 0, "best_hit": 0.0, "best_kills": 0, "total_kills": 0, "deaths": 0, "best_level": 1, "longest_run_s": 0.0}
 var records := RECORDS.duplicate()
 var card_no := ""       # the guild card number, drawn once per profile
+## The tutorial's start [Sir, 2026-12-01; plan-tutorial §3]: a new save owns COUT and CIN, sealed; MAIN lies on the path
+## and every other page is found on the map. `roster_free` false = this profile no longer gets the old start pages
+## (MAIN, COUT, CIN, INT, BOOL) found and unlocked for free; a profile from before the tutorial keeps them (true).
+const TUTORIAL_OWNED := ["cout_revelation", "scorch_and_burn"]
+var roster_free := true
+var owned: Array = []   # pages owned but still sealed (found in every run until unlocked)
 var tutorial := {"done": [], "at": ""} # the tutorial [plan-tutorial §8]: parts done, the part under way (resumes at its start)
 
 func unlock(page_id: String) -> bool:
@@ -41,6 +47,8 @@ func save(to := "") -> int:
 	cf.set_value("meta", "records", records)
 	cf.set_value("meta", "card_no", card_no)
 	cf.set_value("meta", "tutorial", tutorial)
+	cf.set_value("meta", "roster_free", roster_free)
+	cf.set_value("meta", "owned", owned)
 	var err := cf.save(p + ".tmp")
 	if err == OK and FileAccess.file_exists(p):
 		var previous := ConfigFile.new()
@@ -62,10 +70,14 @@ func load_from(from := "") -> bool:
 		cf = ConfigFile.new()
 		if cf.load(p + ".bak") != OK or not cf.has_section_key("meta", "unlocked"): return false
 		push_warning("Recovered profile from backup")
+	roster_free = bool(cf.get_value("meta", "roster_free", true)) # missing: a profile from before the tutorial's start
+	var o = cf.get_value("meta", "owned", [])
+	owned = (o as Array).duplicate() if o is Array else []
 	var u = cf.get_value("meta", "unlocked", START_PAGES)
 	unlocked = (u as Array).duplicate() if u is Array else START_PAGES.duplicate()
-	for sp in START_PAGES:
-		if not sp in unlocked: unlocked.append(sp)
+	if roster_free:
+		for sp in START_PAGES:
+			if not sp in unlocked: unlocked.append(sp)
 	rank = String(cf.get_value("meta", "rank", "E"))
 	var t = cf.get_value("meta", "chant_tier", {})
 	chant_tier = (t as Dictionary).duplicate() if t is Dictionary else {}
@@ -87,6 +99,16 @@ func reset() -> void:
 	records = RECORDS.duplicate()
 	card_no = ""
 	tutorial = {"done": [], "at": ""}
+	roster_free = true
+	owned = []
+
+## The tutorial's start for this profile [plan-tutorial §3, §8]: only COUT and CIN owned, both sealed; nothing
+## unlocked (MAIN back on the path, INT, BOOL and the rest to find on the map). Rank, records and chant tiers stay.
+func tutorial_start() -> void:
+	roster_free = false
+	unlocked = []
+	owned = TUTORIAL_OWNED.duplicate()
+	save()
 
 # The card number: "AG-" + a 4-digit year-like block + 5 digits, drawn once (kept).
 func ensure_card_no(rng: RandomNumberGenerator) -> String:

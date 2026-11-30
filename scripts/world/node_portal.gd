@@ -23,6 +23,15 @@ const LOOK := {
 	"back": {"tint": Color(0.72, 0.8, 0.86), "deep": Color(0.14, 0.16, 0.2), "rose": Color(0.78, 0.62, 0.64), "ring": Color(0.85, 0.88, 0.92), "energy": 0.55},
 }
 
+const MASONRY_END := 5.50
+const IGNITION_END := MASONRY_END + 0.90
+const SEAL_SECONDS := 2.20
+var build_time := 0.0
+var seal_time := 0.0
+static var _soil_mesh: MultiMesh
+var _soil: MultiMeshInstance3D
+var _assembly: ShaderMaterial
+
 var kind := "node"
 var rings: Array[Node3D] = []
 var body: StaticBody3D
@@ -47,7 +56,7 @@ static func make(parent: Node3D, at: Vector3, yaw: float, kind_in := "node") -> 
 static var _leaf: StandardMaterial3D
 
 static func arch_mesh() -> Mesh:
-	return preload("res://assets/stillmoon_retro/vesper_gate.obj")
+	return preload("res://assets/stillmoon_retro/vesper_ruin.obj")
 
 ## The apex of the arch (local), for the fill and the rings.
 static func apex_y() -> float:
@@ -62,6 +71,7 @@ func _build() -> void:
 	var look: Dictionary = LOOK[kind]
 	barrier = (load("res://scripts/world/seal_barrier.gd") as GDScript).new()
 	add_child(barrier)
+	barrier.fit_portal(arch_mesh().get_aabb().end.y + 1.1)
 	body = StaticBody3D.new()
 	body.name = "Solid"
 	body.collision_layer = 1
@@ -210,6 +220,90 @@ func _build() -> void:
 	light.shadow_enabled = false
 	light.position = centre + Vector3(0, 0, 0.6)
 	add_child(light)
+	arch.mesh = preload("res://assets/stillmoon_retro/vesper_gate_assembly.res")
+	_assembly = ShaderMaterial.new()
+	_assembly.shader = preload("res://assets/shaders/map1/spatial_portal_assembly.gdshader")
+	_assembly.set_shader_parameter("palette", preload("res://assets/stillmoon_retro/vesper_ruin_ink.png"))
+	arch.material_override = _assembly
+	_soil = MultiMeshInstance3D.new()
+	_soil.multimesh = _soil_clumps(arch.mesh)
+	var mud := ShaderMaterial.new()
+	mud.shader = preload("res://assets/shaders/map1/spatial_portal_soil.gdshader")
+	_soil.material_override = mud
+	_soil.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_soil.custom_aabb = AABB(Vector3(-4,-2,-3), Vector3(8,11,6))
+	add_child(_soil)
+	_draw_build()
+
+# Sample exposed vertices on each stone once, then reuse one instanced draw per active gate.
+static func _soil_clumps(masonry: ArrayMesh) -> MultiMesh:
+	if _soil_mesh: return _soil_mesh
+	var arrays := masonry.surface_get_arrays(0)
+	var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var centers: PackedColorArray = arrays[Mesh.ARRAY_COLOR]
+	var anchors := {}
+	for i in vertices.size():
+		var code := centers[i]
+		if vertices[i].z < (code.b - 0.5) * 4.0: continue
+		if not anchors.has(code): anchors[code] = []
+		if not anchors[code].has(vertices[i]): anchors[code].append(vertices[i])
+	var clod := SphereMesh.new()
+	clod.radius = 1.0
+	clod.height = 2.0
+	clod.radial_segments = 5
+	clod.rings = 1
+	_soil_mesh = MultiMesh.new()
+	_soil_mesh.transform_format = MultiMesh.TRANSFORM_3D
+	_soil_mesh.use_custom_data = true
+	_soil_mesh.mesh = clod
+	_soil_mesh.instance_count = anchors.size() * 6
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7931
+	var index := 0
+	for code: Color in anchors:
+		var points: Array = anchors[code]
+		for j in 6:
+			var point: Vector3 = points[rng.randi_range(0, points.size()-1)]
+			var next: Vector3 = points[rng.randi_range(0, points.size()-1)]
+			point = point.lerp(next, rng.randf_range(0.1, 0.8))
+			point.z = maxf(point.z, (code.b - 0.5) * 4.0) + 0.075
+			_soil_mesh.set_instance_transform(index, Transform3D(Basis.IDENTITY, point))
+			_soil_mesh.set_instance_custom_data(index, Color(code.r, code.g, point.y / 8.0, rng.randf()))
+			index += 1
+	return _soil_mesh
+
+func can_interact() -> bool:
+	return build_time >= IGNITION_END and (not sealed or seal_time >= SEAL_SECONDS)
+
+func _draw_build() -> void:
+	if _soil:
+		if build_time >= IGNITION_END:
+			_soil.queue_free()
+			_soil = null
+		else:
+			_soil.material_override.set_shader_parameter("seconds", build_time)
+	if _assembly:
+		if build_time < MASONRY_END:
+			_assembly.set_shader_parameter("seconds", build_time)
+		else:
+			$Arch.mesh = arch_mesh()
+			$Arch.material_override = null
+			_assembly = null
+	var power := smoothstep(MASONRY_END, IGNITION_END, build_time)
+	$Fill.visible = power > 0.0
+	$Fill.material_override.set_shader_parameter("ignition", power)
+	$Glow.light_energy = 2.4 * float(LOOK[kind].energy) * power
+	for ring in rings:
+		ring.visible = power > 0.0
+		ring.scale = Vector3.ONE * maxf(0.001, power)
+	$Sparkles.emitting = power > 0.25
+	var vines := smoothstep(3.05, MASONRY_END, build_time)
+	for plant in [$Roses, $Leaves]:
+		plant.visible = vines > 0.0
+		plant.scale.y = maxf(0.001, vines)
+	for mist in _entry_mist:
+		mist.visible = build_time > 0.05
+		mist.scale.y = maxf(0.001, smoothstep(0.05, 1.1, build_time))
 
 ## Breakthrough Chanting's lock [plan-breakthrough-chanting §1]: sealed, the rings burn chant-blue and the [F]
 ## prompt offers the chant; open again, they take back the portal's own colour.
@@ -217,7 +311,10 @@ func set_sealed(on: bool) -> void:
 	if on == sealed: return
 	sealed = on
 	if _ring_mat: _ring_mat.albedo_color = Color(0.25, 0.72, 1.0, 0.95) if on else _ring_color
-	if barrier: barrier.set_on(on) # the 5 m dome: shown now, solid once the player is clear (arm)
+	seal_time = 0.0
+	if barrier:
+		barrier.set_on(on)
+		barrier.set_deployment(0.0)
 
 ## Whether the box stops the player now.
 func solid() -> bool:
@@ -233,7 +330,7 @@ func clear_of(p: Vector3) -> bool:
 
 ## Each frame (map1.update): the box comes on once the player is clear of it, never while entering.
 func arm(p: Vector3) -> void:
-	if not entering and not solid() and clear_of(p): set_solid(true)
+	if build_time >= MASONRY_END and not entering and not solid() and clear_of(p): set_solid(true)
 	if barrier: barrier.arm(p)
 
 ## The farthest a player stopped against the box can stand from the portal's middle (a corner), so
@@ -281,5 +378,14 @@ func draw_entry(time: float, eye: Vector3) -> void:
 
 func _process(delta: float) -> void:
 	if entering: return
+	var remaining := delta
+	if build_time < IGNITION_END:
+		var dt := minf(remaining, IGNITION_END - build_time)
+		build_time = minf(IGNITION_END, build_time + dt)
+		remaining -= dt
+		_draw_build()
+	if sealed and build_time >= IGNITION_END and seal_time < SEAL_SECONDS:
+		seal_time = minf(SEAL_SECONDS, seal_time + remaining)
+		barrier.set_deployment(smoothstep(0.0, SEAL_SECONDS, seal_time))
 	for i in rings.size(): # slowly, each its own way
 		rings[i].rotate_object_local(Vector3.FORWARD if i == 0 else Vector3.UP, delta * (0.35 + 0.12 * i) * (1.0 if i % 2 == 0 else -1.0))

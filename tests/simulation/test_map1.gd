@@ -6,6 +6,7 @@ extends RefCounted
 # closing, In-Combat at the top), node portals (after a clear, round the player, looping with the field,
 # the way back marked, arrival rules), and death back to the field.
 
+const PortalWait = preload("res://tests/simulation/portal_wait.gd") # portals build before [F] works [Sir, 2026-12-01]
 const DT := 1.0 / 60.0
 const Rules = preload("res://scripts/core/map1_rules.gd")
 const RouteTree = preload("res://scripts/core/route_tree.gd")
@@ -25,6 +26,7 @@ static func put(c: Node3D, at: Vector3) -> void:
 static func enter(c: Node3D, portal: Node3D) -> void:
 	var q: Vector3 = portal.global_position
 	put(c, q + portal.global_transform.basis.z.normalized() * 2.2) # in front, clear of its solid box
+	await PortalWait.ready(c.get_tree(), portal) # built (and a seal deployed) before [F]
 	var ct: Dictionary = c.chant_target() # a Breakthrough Chant's seal: broken here (test_breakthrough tests the chant)
 	if not ct.is_empty(): c.chant_unlock(String(ct.key))
 	c.try_interact(false)
@@ -213,10 +215,17 @@ static func _world(check: Callable, c: Node3D) -> void:
 	check.call(still_climbing and dusk < 7.0 and World.STAIRS_TOP_M <= World.STAIRS_LEN - 4.0, "near the top the fog closes in (%.1f m); the fight waits for the last steps, not a walk past them" % dusk)
 	put(c, foot + Vector3(0, 0, -(World.STAIRS_TOP_M + 0.6)))
 	steps(c, 0.05)
+	var sp: Node3D = m.stairs_portal
+	put(c, sp.global_position + sp.global_transform.basis.z.normalized() * 2.2)
+	await PortalWait.ready(tree, sp)
+	c.session.step(DT)
+	c.publish(0.0)
+	check.call(m.chunk.is_empty() and is_instance_valid(sp) and c.target_in_view().kind == "portal" and c.hud.prompt.text == "F  Enter", "at the top: an open portal on the landing; walking there doesn't start a fight, [F] is offered (%s)" % c.hud.prompt.text)
+	await enter(c, sp) # [F]: through it [plan-tutorial §7]
 	await tree.physics_frame
 	var ch: Dictionary = m.chunk
 	var arrive_vis: float = m.visibility_at(p.global_position, c.rules)
-	check.call(not ch.is_empty() and int(ch.node) == main1 and bool(ch.wrap) and (ch.tiles as Dictionary).size() == 9 and m.stairs == null and c.rules.phase in ["starting", "combat"] and arrive_vis < 8.0, "at the top: In-Combat in main chunk 1, out of the 3 m fog (%.0f m); the stairs unload; the chunk loops (3 x 3 tiles)" % arrive_vis)
+	check.call(not ch.is_empty() and int(ch.node) == main1 and bool(ch.wrap) and (ch.tiles as Dictionary).size() == 9 and m.stairs == null and c.rules.phase in ["starting", "combat"], "through the stairs' portal: In-Combat in main chunk 1 (%s, fog %.0f m); the stairs unload; the chunk loops (3 x 3 tiles)" % [c.rules.phase, arrive_vis])
 	steps(c, float(Rules.T.hold_s) + float(Rules.T.fade_up_s) + 0.3)
 	check.call(c.rules.phase == "combat" and absf(m.visibility_at(p.global_position, c.rules) - 60.0) < 0.01, "then a fight at 60 m")
 	# Spawns at the fog's edge, a group at a time.
@@ -277,6 +286,7 @@ static func _world(check: Callable, c: Node3D) -> void:
 	front.y = 0.0
 	front = front.normalized()
 	put(c, mp.global_position + front * 8.0)
+	await PortalWait.ready(tree, mp) # built: solid and usable
 	c.player.yaw = mp.rotation.y # facing it
 	c.session.step(DT)
 	await c.get_tree().physics_frame
@@ -286,6 +296,7 @@ static func _world(check: Callable, c: Node3D) -> void:
 	var gap: float = (mp.to_local(p.global_position)).z
 	check.call(was_solid and flat(p.global_position).distance_to(flat(walk_from)) > 4.0 and gap > mp.SOLID.z + 0.2 and gap < mp.SOLID.z + 0.6 and int(m.chunk.get("node", -1)) == main1 and not c.portal_entry.active(), "walking straight at a portal stops at its edge (%.2f m from its middle), not through it" % gap)
 	c.session.step(DT)
+	await PortalWait.ready_all(c)
 	c.publish(0.0)
 	var prompt_txt: String = c.hud.prompt.text
 	check.call(c.target_in_view().kind == "portal" and prompt_txt == "F  Enter", "near a portal the HUD offers \"F  Enter\" (%s)" % prompt_txt)
@@ -320,12 +331,12 @@ static func _world(check: Callable, c: Node3D) -> void:
 	clear_fight(c)
 	var back2: Array = (m.chunk.portals as Array).filter(func(pt): return pt.kind == "back")
 	check.call(back2.size() == 1 and int(back2[0].to) == main1, "chunk 2 cleared: its way back leads to chunk 1")
-	enter(c, (back2[0].node as Node3D))
+	await enter(c, (back2[0].node as Node3D))
 	c.session.step(DT)
 	steps(c, 0.2)
 	check.call(int(m.chunk.get("node", -1)) == main1 and c.rules.phase == "cooldown" and c.alive_count() == 0 and (m.chunk.portals as Array).size() == ways.size(), "back through it: chunk 1, on its cooldown: its portals at once, no fight")
 	var home: Array = (m.chunk.portals as Array).filter(func(pt): return int(pt.to) == 0)
-	enter(c, (home[0].node as Node3D))
+	await enter(c, (home[0].node as Node3D))
 	c.session.step(DT)
 	await tree.physics_frame
 	check.call(m.camp_loaded and m.chunk.is_empty() and c.rules.phase == "camp" and flat(p.global_position).distance_to(flat(World.SPAWN.at)) < 0.5 and c.training.forest_portal.visible, "chunk 1's way back: the field again, at the foot of the stairs")

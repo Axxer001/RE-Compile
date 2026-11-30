@@ -91,7 +91,12 @@ func rank() -> String:
 func _default_loadout() -> void:
 	for slot in SLOTS: loadout[slot] = null
 	var g: RefCounted = world.session.grimoire if world != null and world.session != null else null
-	for slot in START: loadout[slot] = g.page(START[slot]) if g else PageLibrary.make(START[slot])
+	# A profile in the tutorial starts empty: the first spells are equipped in Part 4; after it, only the start
+	# pages it has unlocked [plan-tutorial §3, §6].
+	var free: bool = world == null or not world.has_method("loadout_free") or world.loadout_free()
+	for slot in START:
+		if g and (not free or not g.is_unlocked(START[slot])): continue
+		loadout[slot] = g.page(START[slot]) if g else PageLibrary.make(START[slot])
 	if world != null and String(world.get("world_kind")) != "forest": loadout.passive = null # the movement arena (tests, dev): no passive, so its suites see raw numbers
 	active = 0
 	book_closed = false

@@ -551,12 +551,13 @@
      "int main() {",
      "  char first = 'B';",
      "  bool match = first == 'B';",
+     "  cout << boolalpha;",
      "  cout << match << endl;",
      "  return 0;",
      "}"
     ],
     "swap": [],
-    "output": "1\n",
+    "output": "true\n",
     "results": {
      "3": {
       "box": "first",
@@ -568,8 +569,8 @@
       "type": "bool",
       "value": "true"
      },
-     "5": {
-      "prints": "1\n"
+     "6": {
+      "prints": "true\n"
      }
     }
    },
@@ -865,6 +866,7 @@
     ],
     "output": "Name an enemy: Cursed: Ghoul\n",
     "input": "Ghoul",
+    "terminal": "Name an enemy: Ghoul\nCursed: Ghoul\n",
     "results": {
      "4": {
       "box": "name",
@@ -922,6 +924,7 @@
      "int main() {",
      "  string a = \"Ghoul\";",
      "  string b = \"Ghuol\";",
+     "  cout << boolalpha;",
      "  cout << (a == b) << endl;",
      "  return 0;",
      "}"
@@ -936,7 +939,7 @@
       5
      ]
     ],
-    "output": "0\n",
+    "output": "false\n",
     "results": {
      "4": {
       "box": "a",
@@ -948,8 +951,8 @@
       "type": "string",
       "value": "Ghuol"
      },
-     "6": {
-      "prints": "0\n"
+     "7": {
+      "prints": "false\n"
      }
     }
    },
@@ -1198,7 +1201,853 @@
    }
   ]
  },
+ "main_function": {
+  "topic": "C++ main: every program starts running inside main()",
+  "variants": [
+   {
+    "lines": [
+     "#include <iostream>",
+     "int main() {",
+     "  return 0;",
+     "}"
+    ],
+    "swap": [],
+    "output": "",
+    "results": {}
+   },
+   {
+    "lines": [
+     "#include <iostream>",
+     "using namespace std;",
+     "int main() {",
+     "  return 0;",
+     "}"
+    ],
+    "swap": [],
+    "output": "",
+    "results": {}
+   },
+   {
+    "lines": [
+     "int main() {",
+     "  return 0;",
+     "}"
+    ],
+    "swap": [],
+    "output": "",
+    "results": {}
+   },
+   {
+    "lines": [
+     "#include <iostream>",
+     "int main() {",
+     "  return 0;",
+     "}"
+    ],
+    "swap": [],
+    "output": "",
+    "results": {}
+   },
+   {
+    "lines": [
+     "#include <iostream>",
+     "using namespace std;",
+     "int main() {",
+     "  return 0;",
+     "}"
+    ],
+    "swap": [],
+    "output": "",
+    "results": {}
+   },
+   {
+    "lines": [
+     "int main() {",
+     "  return 0;",
+     "}"
+    ],
+    "swap": [],
+    "output": "",
+    "results": {}
+   },
+   {
+    "lines": [
+     "#include <iostream>",
+     "int main() {",
+     "  return 0;",
+     "}"
+    ],
+    "swap": [],
+    "output": "",
+    "results": {}
+   },
+   {
+    "lines": [
+     "#include <iostream>",
+     "using namespace std;",
+     "int main() {",
+     "  return 0;",
+     "}"
+    ],
+    "swap": [],
+    "output": "",
+    "results": {}
+   }
+  ]
+ },
+ "cout_revelation": {
+  "topic": "C++ cout: show text on the screen with cout <<",
+  "variants": [
+   {
+    "lines": [
+     "#include <iostream>",
+     "using namespace std;",
+     "int main() {",
+     "  cout << \"Revealed!\";",
+     "  return 0;",
+     "}"
+    ],
+    "swap": [],
+    "output": "Revealed!",
+    "results": {
+     "3": {
+      "prints": "Revealed!"
+     }
+    }
+   },
+   {
+    "lines": [
+     "#include <iostream>",
+     "using namespace std;",
+     "int main() {",
+     "  cout << \"I see you, Sprite.\";",
+     "  return 0;",
+     "}"
+    ],
+    "swap": [],
+    "output": "I see you, Sprite.",
+    "results": {
+     "3": {
+      "prints": "I see you, Sprite."
+     }
+    }
+   },
+   {
+    "lines": [
+     "#include <iostream>",
+     "using namespace std;",
+     "int main() {",
+     "  cout << \"Nothing hides from the light.\";",
+     "  return 0;",
+     "}"
+    ],
+    "swap": [],
+    "output": "Nothing hides from the light.",
+    "results": {
+     "3": {
+      "prints": "Nothing hides from the light."
+     }
+    }
+   },
+   {
+    "lines": [
+     "#include <iostream>",
+     "using namespace std;",
+     "int main() {",
+     "  cout << \"Weak spot found!\";",
+     "  return 0;",
+     "}"
+    ],
+    "swap": [],
+    "output": "Weak spot found!",
+    "results": {
+     "3": {
+      "prints": "Weak spot found!"
+     }
+    }
+   },
+   {
+    "lines": [
+     "#include <iostream>",
+     "using namespace std;",
+     "int main() {",
+     "  cout << \"Revealed: \";",
+     "  cout << \"Blighted Sprite\";",
+     "  return 0;",
+     "}"
+    ],
+    "swap": [],
+    "output": "Revealed: Blighted Sprite",
+    "results": {
+     "3": {
+      "prints": "Revealed: "
+     },
+     "4": {
+      "prints": "Blighted Sprite"
+     }
+    }
+   },
+   {
+    "lines": [
+     "#include <iostream>",
+     "using namespace std;",
+     "int main() {",
+     "  cout << \"Look closer...\";",
+     "  return 0;",
+     "}"
+    ],
+    "swap": [],
+    "output": "Look closer...",
+    "results": {
+     "3": {
+      "prints": "Look closer..."
+     }
+    }
+   },
+   {
+    "lines": [
+     "#include <iostream>",
+     "using namespace std;",
+     "int main() {",
+     "  cout << \"Hidden things, show yourselves!\";",
+     "  return 0;",
+     "}"
+    ],
+    "swap": [],
+    "output": "Hidden things, show yourselves!",
+    "results": {
+     "3": {
+      "prints": "Hidden things, show yourselves!"
+     }
+    }
+   },
+   {
+    "lines": [
+     "#include <iostream>",
+     "using namespace std;",
+     "int main() {",
+     "  cout << \"The truth comes out.\";",
+     "  return 0;",
+     "}"
+    ],
+    "swap": [],
+    "output": "The truth comes out.",
+    "results": {
+     "3": {
+      "prints": "The truth comes out."
+     }
+    }
+   }
+  ]
+ },
+ "int_initialized_blast": {
+  "topic": "C++ int: a whole number in a named box",
+  "variants": [
+   {
+    "lines": [
+     "#include <iostream>",
+     "using namespace std;",
+     "int main() {",
+     "  int power = 7;",
+     "  cout << power;",
+     "  return 0;",
+     "}"
+    ],
+    "swap": [],
+    "output": "7",
+    "results": {
+     "3": {
+      "box": "power",
+      "type": "int",
+      "value": "7"
+     },
+     "4": {
+      "prints": "7"
+     }
+    }
+   },
+   {
+    "lines": [
+     "#include <iostream>",
+     "using namespace std;",
+     "int main() {",
+     "  int blast = 150;",
+     "  cout << \"Blast: \" << blast;",
+     "  return 0;",
+     "}"
+    ],
+    "swap": [],
+    "output": "Blast: 150",
+    "results": {
+     "3": {
+      "box": "blast",
+      "type": "int",
+      "value": "150"
+     },
+     "4": {
+      "prints": "Blast: 150"
+     }
+    }
+   },
+   {
+    "lines": [
+     "#include <iostream>",
+     "using namespace std;",
+     "int main() {",
+     "  int charges = 3;",
+     "  cout << charges << \" charges\";",
+     "  return 0;",
+     "}"
+    ],
+    "swap": [],
+    "output": "3 charges",
+    "results": {
+     "3": {
+      "box": "charges",
+      "type": "int",
+      "value": "3"
+     },
+     "4": {
+      "prints": "3 charges"
+     }
+    }
+   },
+   {
+    "lines": [
+     "#include <iostream>",
+     "using namespace std;",
+     "int main() {",
+     "  int damage = 60;",
+     "  cout << damage << \" damage!\";",
+     "  return 0;",
+     "}"
+    ],
+    "swap": [],
+    "output": "60 damage!",
+    "results": {
+     "3": {
+      "box": "damage",
+      "type": "int",
+      "value": "60"
+     },
+     "4": {
+      "prints": "60 damage!"
+     }
+    }
+   },
+   {
+    "lines": [
+     "#include <iostream>",
+     "using namespace std;",
+     "int main() {",
+     "  int sprites = 3;",
+     "  cout << \"Sprites: \" << sprites;",
+     "  return 0;",
+     "}"
+    ],
+    "swap": [],
+    "output": "Sprites: 3",
+    "results": {
+     "3": {
+      "box": "sprites",
+      "type": "int",
+      "value": "3"
+     },
+     "4": {
+      "prints": "Sprites: 3"
+     }
+    }
+   },
+   {
+    "lines": [
+     "#include <iostream>",
+     "using namespace std;",
+     "int main() {",
+     "  int level = 2;",
+     "  cout << \"Level \" << level;",
+     "  return 0;",
+     "}"
+    ],
+    "swap": [],
+    "output": "Level 2",
+    "results": {
+     "3": {
+      "box": "level",
+      "type": "int",
+      "value": "2"
+     },
+     "4": {
+      "prints": "Level 2"
+     }
+    }
+   },
+   {
+    "lines": [
+     "#include <iostream>",
+     "using namespace std;",
+     "int main() {",
+     "  int mp = 60;",
+     "  cout << mp << \" MP\";",
+     "  return 0;",
+     "}"
+    ],
+    "swap": [],
+    "output": "60 MP",
+    "results": {
+     "3": {
+      "box": "mp",
+      "type": "int",
+      "value": "60"
+     },
+     "4": {
+      "prints": "60 MP"
+     }
+    }
+   },
+   {
+    "lines": [
+     "#include <iostream>",
+     "using namespace std;",
+     "int main() {",
+     "  int seconds = 10;",
+     "  cout << seconds << \" s to recharge\";",
+     "  return 0;",
+     "}"
+    ],
+    "swap": [],
+    "output": "10 s to recharge",
+    "results": {
+     "3": {
+      "box": "seconds",
+      "type": "int",
+      "value": "10"
+     },
+     "4": {
+      "prints": "10 s to recharge"
+     }
+    }
+   }
+  ]
+ },
+ "bool_barrier": {
+  "topic": "C++ bool: true or false (cout << boolalpha; shows the words)",
+  "variants": [
+   {
+    "lines": [
+     "#include <iostream>",
+     "using namespace std;",
+     "int main() {",
+     "  bool shield = true;",
+     "  cout << boolalpha;",
+     "  cout << shield;",
+     "  return 0;",
+     "}"
+    ],
+    "swap": [],
+    "output": "true",
+    "results": {
+     "3": {
+      "box": "shield",
+      "type": "bool",
+      "value": "true"
+     },
+     "5": {
+      "prints": "true"
+     }
+    }
+   },
+   {
+    "lines": [
+     "#include <iostream>",
+     "using namespace std;",
+     "int main() {",
+     "  bool raised = false;",
+     "  cout << boolalpha;",
+     "  cout << raised;",
+     "  return 0;",
+     "}"
+    ],
+    "swap": [],
+    "output": "false",
+    "results": {
+     "3": {
+      "box": "raised",
+      "type": "bool",
+      "value": "false"
+     },
+     "5": {
+      "prints": "false"
+     }
+    }
+   },
+   {
+    "lines": [
+     "#include <iostream>",
+     "using namespace std;",
+     "int main() {",
+     "  bool safe = true;",
+     "  cout << boolalpha;",
+     "  cout << \"Safe: \" << safe;",
+     "  return 0;",
+     "}"
+    ],
+    "swap": [],
+    "output": "Safe: true",
+    "results": {
+     "3": {
+      "box": "safe",
+      "type": "bool",
+      "value": "true"
+     },
+     "5": {
+      "prints": "Safe: true"
+     }
+    }
+   },
+   {
+    "lines": [
+     "#include <iostream>",
+     "using namespace std;",
+     "int main() {",
+     "  bool broken = false;",
+     "  cout << boolalpha;",
+     "  cout << \"Broken: \" << broken;",
+     "  return 0;",
+     "}"
+    ],
+    "swap": [],
+    "output": "Broken: false",
+    "results": {
+     "3": {
+      "box": "broken",
+      "type": "bool",
+      "value": "false"
+     },
+     "5": {
+      "prints": "Broken: false"
+     }
+    }
+   },
+   {
+    "lines": [
+     "#include <iostream>",
+     "using namespace std;",
+     "int main() {",
+     "  bool up = true;",
+     "  cout << boolalpha;",
+     "  cout << \"Barrier up: \" << up;",
+     "  return 0;",
+     "}"
+    ],
+    "swap": [],
+    "output": "Barrier up: true",
+    "results": {
+     "3": {
+      "box": "up",
+      "type": "bool",
+      "value": "true"
+     },
+     "5": {
+      "prints": "Barrier up: true"
+     }
+    }
+   },
+   {
+    "lines": [
+     "#include <iostream>",
+     "using namespace std;",
+     "int main() {",
+     "  bool hit = false;",
+     "  cout << boolalpha;",
+     "  cout << hit;",
+     "  return 0;",
+     "}"
+    ],
+    "swap": [],
+    "output": "false",
+    "results": {
+     "3": {
+      "box": "hit",
+      "type": "bool",
+      "value": "false"
+     },
+     "5": {
+      "prints": "false"
+     }
+    }
+   },
+   {
+    "lines": [
+     "#include <iostream>",
+     "using namespace std;",
+     "int main() {",
+     "  bool ready = true;",
+     "  cout << boolalpha;",
+     "  cout << \"Ready: \" << ready;",
+     "  return 0;",
+     "}"
+    ],
+    "swap": [],
+    "output": "Ready: true",
+    "results": {
+     "3": {
+      "box": "ready",
+      "type": "bool",
+      "value": "true"
+     },
+     "5": {
+      "prints": "Ready: true"
+     }
+    }
+   },
+   {
+    "lines": [
+     "#include <iostream>",
+     "using namespace std;",
+     "int main() {",
+     "  bool open = false;",
+     "  cout << boolalpha;",
+     "  cout << \"Open: \" << open;",
+     "  return 0;",
+     "}"
+    ],
+    "swap": [],
+    "output": "Open: false",
+    "results": {
+     "3": {
+      "box": "open",
+      "type": "bool",
+      "value": "false"
+     },
+     "5": {
+      "prints": "Open: false"
+     }
+    }
+   }
+  ]
+ },
  "scorch_and_burn": {
+  "topic": "C++ cin: cin >> takes a value typed in and puts it in a box",
+  "variants": [
+   {
+    "lines": [
+     "#include <iostream>",
+     "using namespace std;",
+     "int main() {",
+     "  int power;",
+     "  cin >> power;",
+     "  cout << power;",
+     "  return 0;",
+     "}"
+    ],
+    "swap": [],
+    "output": "7",
+    "input": "7",
+    "terminal": "7\n7",
+    "results": {
+     "4": {
+      "box": "power",
+      "type": "int",
+      "value": "7"
+     },
+     "5": {
+      "prints": "7"
+     }
+    }
+   },
+   {
+    "lines": [
+     "#include <iostream>",
+     "using namespace std;",
+     "int main() {",
+     "  int sprites;",
+     "  cin >> sprites;",
+     "  cout << sprites << \" sprites!\";",
+     "  return 0;",
+     "}"
+    ],
+    "swap": [],
+    "output": "3 sprites!",
+    "input": "3",
+    "terminal": "3\n3 sprites!",
+    "results": {
+     "4": {
+      "box": "sprites",
+      "type": "int",
+      "value": "3"
+     },
+     "5": {
+      "prints": "3 sprites!"
+     }
+    }
+   },
+   {
+    "lines": [
+     "#include <iostream>",
+     "using namespace std;",
+     "int main() {",
+     "  int heat;",
+     "  cout << \"How hot? \";",
+     "  cin >> heat;",
+     "  cout << heat;",
+     "  return 0;",
+     "}"
+    ],
+    "swap": [],
+    "output": "How hot? 9",
+    "input": "9",
+    "terminal": "How hot? 9\n9",
+    "results": {
+     "4": {
+      "prints": "How hot? "
+     },
+     "5": {
+      "box": "heat",
+      "type": "int",
+      "value": "9"
+     },
+     "6": {
+      "prints": "9"
+     }
+    }
+   },
+   {
+    "lines": [
+     "#include <iostream>",
+     "using namespace std;",
+     "int main() {",
+     "  int mp;",
+     "  cin >> mp;",
+     "  cout << \"MP: \" << mp;",
+     "  return 0;",
+     "}"
+    ],
+    "swap": [],
+    "output": "MP: 50",
+    "input": "50",
+    "terminal": "50\nMP: 50",
+    "results": {
+     "4": {
+      "box": "mp",
+      "type": "int",
+      "value": "50"
+     },
+     "5": {
+      "prints": "MP: 50"
+     }
+    }
+   },
+   {
+    "lines": [
+     "#include <iostream>",
+     "using namespace std;",
+     "int main() {",
+     "  int burn;",
+     "  cin >> burn;",
+     "  cout << \"Burn for \" << burn << \" s\";",
+     "  return 0;",
+     "}"
+    ],
+    "swap": [],
+    "output": "Burn for 5 s",
+    "input": "5",
+    "terminal": "5\nBurn for 5 s",
+    "results": {
+     "4": {
+      "box": "burn",
+      "type": "int",
+      "value": "5"
+     },
+     "5": {
+      "prints": "Burn for 5 s"
+     }
+    }
+   },
+   {
+    "lines": [
+     "#include <iostream>",
+     "using namespace std;",
+     "int main() {",
+     "  int charge;",
+     "  cin >> charge;",
+     "  cout << \"Charged: \" << charge;",
+     "  return 0;",
+     "}"
+    ],
+    "swap": [],
+    "output": "Charged: 4",
+    "input": "4",
+    "terminal": "4\nCharged: 4",
+    "results": {
+     "4": {
+      "box": "charge",
+      "type": "int",
+      "value": "4"
+     },
+     "5": {
+      "prints": "Charged: 4"
+     }
+    }
+   },
+   {
+    "lines": [
+     "#include <iostream>",
+     "using namespace std;",
+     "int main() {",
+     "  int level;",
+     "  cout << \"Level? \";",
+     "  cin >> level;",
+     "  cout << \"Level \" << level;",
+     "  return 0;",
+     "}"
+    ],
+    "swap": [],
+    "output": "Level? Level 2",
+    "input": "2",
+    "terminal": "Level? 2\nLevel 2",
+    "results": {
+     "4": {
+      "prints": "Level? "
+     },
+     "5": {
+      "box": "level",
+      "type": "int",
+      "value": "2"
+     },
+     "6": {
+      "prints": "Level 2"
+     }
+    }
+   },
+   {
+    "lines": [
+     "#include <iostream>",
+     "using namespace std;",
+     "int main() {",
+     "  int hits;",
+     "  cin >> hits;",
+     "  cout << hits << \" hits\";",
+     "  return 0;",
+     "}"
+    ],
+    "swap": [],
+    "output": "6 hits",
+    "input": "6",
+    "terminal": "6\n6 hits",
+    "results": {
+     "4": {
+      "box": "hits",
+      "type": "int",
+      "value": "6"
+     },
+     "5": {
+      "prints": "6 hits"
+     }
+    }
+   }
+  ]
+ },
+ "first_program": {
   "topic": "C++ Intro: your first program (#include, main, return 0)",
   "variants": [
    {

@@ -64,6 +64,10 @@ func reset(seed_in: int, main_line_ids: Array, owned_in: Array, on_map_in: Array
 		var locked: bool = to_boss or (not prev_locked and roll < chance)
 		if locked: _lock(key(int(main_line_ids[k]), int(main_line_ids[k + 1])), "boss" if to_boss else band_of(k + 1))
 		prev_locked = locked and not to_boss
+	# The Training Field's portal is sealed only in the tutorial's Part 3 [Sir, 2026-12-01]: main calls lock_training.
+
+## The Training Field portal's seal: the tutorial's Part 3 lesson only [plan-tutorial §5].
+func lock_training() -> void:
 	_lock(TRAINING, TRAINING)
 
 ## The depth band of a main-line portal into line index `depth`.

@@ -3,6 +3,7 @@ extends RefCounted
 ## lie in their chunks (no drops); chunk 5's portal to the Boss node; the Boss node is one looping field;
 ## Mortis falls, a way back to chunk 5 opens [Sir, 2026-11-29].
 
+const PortalWait = preload("res://tests/simulation/portal_wait.gd") # portals build before [F] works [Sir, 2026-12-01]
 const World = preload("res://scripts/world/map1_world.gd")
 const DT := 1.0 / 60.0
 
@@ -19,6 +20,7 @@ static func put(c: Node3D, at: Vector3) -> void:
 static func enter(c: Node3D, portal: Node3D) -> void:
 	var q: Vector3 = portal.global_position
 	put(c, q + portal.global_transform.basis.z.normalized() * 2.2) # in front, clear of its solid box
+	await PortalWait.ready(c.get_tree(), portal) # built (and a seal deployed) before [F]
 	var ct: Dictionary = c.chant_target() # a Breakthrough Chant's seal: broken here (test_breakthrough tests the chant)
 	if not ct.is_empty(): c.chant_unlock(String(ct.key))
 	c.try_interact(false)
@@ -105,7 +107,7 @@ static func _boss(check: Callable, c: Node3D) -> void:
 	if bp.is_empty(): return
 	var mk: Dictionary = c.route_hud.marker_target()
 	check.call(String(mk.get("kind", "")) == "boss" and mk.get("node") == bp[0].node, "the Boss node's portal is out: the compass shows its (violet) marker, at that portal")
-	enter(c, bp[0].node as Node3D)
+	await enter(c, bp[0].node as Node3D)
 	c.session.step(DT)
 	await tree.physics_frame
 	var arena: Dictionary = m.chunk
@@ -126,7 +128,7 @@ static func _boss(check: Callable, c: Node3D) -> void:
 	steps(c, 0.2)
 	var near: bool = is_instance_valid(back) and absf(back.global_position.x - c.player.global_position.x) <= World.HALF + 0.5 and absf(back.global_position.z - c.player.global_position.z) <= World.HALF + 0.5
 	check.call(is_instance_valid(back) and near and c.rules.phase == "boss" and bool(m.chunk.get("wrap", false)), "Mortis defeated: a way back opens and loops with the field; still the endless field")
-	enter(c, back)
+	await enter(c, back)
 	c.session.step(DT)
 	steps(c, 0.1)
 	await tree.physics_frame
