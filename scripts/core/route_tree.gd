@@ -3,8 +3,8 @@ extends RefCounted
 ## pure seeded data (no nodes). Generated from hash(run_seed, character): the Wizard and the Wizardess
 ## walk different trees that both start at the camp and end at the Boss node.
 ##   camp > Pathway > Combat Chunk 1 > ... > Combat Chunk 5 > Boss node portal (the main line)
-##   every main chunk has 2-3 exits; exactly one continues the main line, the others lead to side
-##   chunks 1-2 deep that end in a dead end.
+##   every main chunk has 2 exits (3 portals with the way back) [plan-map1-hills §5]; exactly one continues
+##   the main line, the other leads to side chunks 1-2 deep that end in a dead end.
 ## Every node has a grid cell; an exit's `edge` is the world direction it leaves by (+X east, -Z north,
 ## map1_world.EDGES), so the world, the compass and the maps share one layout. The tree's mutable state
 ## (explored, cleared, cooldowns, pages, pins, the current node) is plain data: it is saved per character.
@@ -85,9 +85,9 @@ func _try(rng: RandomNumberGenerator) -> bool:
 		if n.kind != "main": continue
 		var free: Array = []
 		for o in DIRS:
-			if not used.has(n.cell + o): free.append(o)
+			if not used.has(n.cell + o) and (n.cell + o).y <= 0: free.append(o) # never south of the start's row (the maps draw the route climbing)
 		_shuffle(free, rng)
-		var want := 1 + rng.randi() % 2
+		var want := 1 # [plan-map1-hills §5] a main chunk's portals: the main line, one side branch, the way back (3)
 		if free.is_empty(): return false
 		for k in mini(want, free.size()):
 			var o: Vector2i = free[k]
@@ -97,7 +97,7 @@ func _try(rng: RandomNumberGenerator) -> bool:
 			if rng.randf() < 0.5: # 1-2 deep
 				var deeper: Array = []
 				for o2 in DIRS:
-					if not used.has(s.cell + o2): deeper.append(o2)
+					if not used.has(s.cell + o2) and (s.cell + o2).y <= 0: deeper.append(o2)
 				if not deeper.is_empty():
 					var o2: Vector2i = deeper[rng.randi() % deeper.size()]
 					var s2 := _node("side", int(n.depth), 2, int(s.id), s.cell + o2)
@@ -186,9 +186,7 @@ func ways_out(id: int) -> Array:
 	var n := node(id)
 	var out: Array = []
 	if String(n.kind) == "boss": return out # the Boss node is reached by portal only [Sir, 2026-11-29]
-	for e in n.exits:
-		if String(node(int(e.to)).kind) == "boss": continue # chunk 5's portal, not a pathway
-		out.append([e.edge, float(e.length), int(e.to)])
+	for e in n.exits: out.append([e.edge, float(e.length), int(e.to)]) # chunk 5's includes the Boss node's portal
 	if not (n.back as Dictionary).is_empty(): out.append([n.back.edge, float(n.back.length), int(n.back.to)])
 	return out
 

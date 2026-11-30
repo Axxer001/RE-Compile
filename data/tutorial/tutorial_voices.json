@@ -1,0 +1,7 @@
+{
+ "_format": "Dialogue voice blips per speaker [Sir, 2026-11-30]: the sound (assets/audio/voice, made by tools/make_voice_blips.py), volume_db, pitch (1.0 = as made), pitch_jitter (each blip pitched at random within +- this fraction), every_nth (one blip per this many revealed letters; spaces and punctuation are never counted). Used by the Grimoire's talk lines and the story panels' typed lines; never on point callouts.",
+ "voices": {
+  "grimoire": {"sound": "res://assets/audio/voice/grimoire_blip.wav", "volume_db": -8.0, "pitch": 1.0, "pitch_jitter": 0.05, "every_nth": 2},
+  "narrator": {"sound": "res://assets/audio/voice/narrator_tick.wav", "volume_db": -14.0, "pitch": 1.0, "pitch_jitter": 0.03, "every_nth": 2}
+ }
+}

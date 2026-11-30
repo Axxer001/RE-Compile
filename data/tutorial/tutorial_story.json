@@ -1,0 +1,22 @@
+{
+ "_format": "The opening backstory [Sir, 2026-11-30; docs/plan-tutorial.md §2; art brief: docs/story-panels-for-astra.md]. Six panels, narrator lines only (the Grimoire first speaks in the tutorial). Each scene: id, image (res:// path of Astra's art; while the file is missing a title card with the caption stands in), caption (what the art shows: the placeholder's text), mood, lines (1-2, speaker narrator). [F] advances a line, then the panel; [Esc] asks once to skip the story. After the last panel the game starts at the foot of the stairs and Part 1 begins. Draft text for Sir to edit.",
+ "scenes": [
+  {"id": "sorcerer", "image": "res://assets/story/story_01_sorcerer.png", "caption": "The Arcane Sorcerer falls. His great grimoire rests beside him.", "mood": "loss, the end of an era", "lines": [
+   {"speaker": "narrator", "text": "Long ago, the great Arcane Sorcerer kept the realm safe."},
+   {"speaker": "narrator", "text": "Then one quiet night, he died, and the age of peace died with him."}]},
+  {"id": "demon_king", "image": "res://assets/story/story_02_demon_king.png", "caption": "The Demon King awakens. A red-black curse bursts across the sky.", "mood": "dread", "lines": [
+   {"speaker": "narrator", "text": "In that same hour, far away, a new Demon King opened his eyes."},
+   {"speaker": "narrator", "text": "His curse spread across the sky, and wild, hostile creatures flooded the land."}]},
+  {"id": "scattered", "image": "res://assets/story/story_03_scattered.png", "caption": "The Sorcerer's grimoire bursts apart. Its pages fly to every corner of the realm.", "mood": "wonder and loss", "lines": [
+   {"speaker": "narrator", "text": "The Sorcerer's grimoire broke apart. Its pages flew off like shooting stars and landed all over the realm."}]},
+  {"id": "adventurer", "image": "res://assets/story/story_04_adventurer.png", "caption": "A new adventurer holds up a freshly stamped Rank E guild card.", "mood": "hope, determination", "lines": [
+   {"speaker": "narrator", "text": "Years later, you sign up at the guild: a brand-new Rank E adventurer."},
+   {"speaker": "narrator", "text": "It's the lowest rank there is. But you dream of one day beating the Demon King."}]},
+  {"id": "the_find", "image": "res://assets/story/story_05_the_find.png", "caption": "On the road, a ragged leather book in the grass. Only two pages are left.", "mood": "discovery, curiosity", "lines": [
+   {"speaker": "narrator", "text": "On the road out of town, you spot an old, ragged book lying in the grass."},
+   {"speaker": "narrator", "text": "Almost every page is torn out. Only two are left, and they glow softly."}]},
+  {"id": "stillmoon", "image": "res://assets/story/story_06_stillmoon.png", "caption": "Long stone stairs climb into Stillmoon Heights under a huge pale moon.", "mood": "the journey begins", "lines": [
+   {"speaker": "narrator", "text": "You follow the road to the foot of Stillmoon Heights."},
+   {"speaker": "narrator", "text": "High on the moonlit slopes, something glows. The book's first missing page is waiting."}]}
+ ]
+}

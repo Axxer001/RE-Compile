@@ -17,7 +17,10 @@ static func run(check: Callable, c: Node3D) -> void:
 	var pc: Node3D = c.pcombat
 	var h: Node = c.player.health
 	s.step(DT)
-	check.call(hud.progress_card.rank == "E" and hud.progress_card.level == 1 and hud.mission.text.begins_with("Defeat 20 enemies (0/20)"), "HUD: 'Rank E   ·   Level 1' top-left, the mission with progress below it (%s)" % hud.mission.text.replace("\n", " "))
+	var shown_objectives := false
+	for n in hud.find_children("*", "Label", true, false):
+		if (n as Label).is_visible_in_tree() and (n as Label).text.contains("Defeat 20 enemies"): shown_objectives = true
+	check.call(hud.progress_card.rank == "E" and hud.progress_card.level == 1 and hud.objective_card == null and not shown_objectives and not hud.mission.is_visible_in_tree() and hud.mission.text.begins_with("Defeat 20 enemies (0/20)"), "HUD: no Objectives panel [Sir, 2026-11-30]; the mission's progress still runs underneath (%s)" % hud.mission.text.replace("\n", " "))
 	h.hp = 400.0
 	pc.mp = 30.0
 	s.step(DT)

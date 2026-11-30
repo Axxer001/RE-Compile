@@ -51,7 +51,10 @@ accepted by Sir by not overriding them.
   additive ring quads + particles. The way-back portal uses a dimmer, pale variant [default].
 
 ## 6. Boss node
-- Unchanged: a non-looping arena reached by depth 5's correct portal; Mortis later.
+- Reached by depth 5's correct portal (violet). [Sir, 2026-11-29, overriding "non-looping"]: one
+  combat chunk looping without end, no pathways or bamboo, Mortis alive or dead. When Mortis falls
+  (main.boss_defeated(), the boss's hook) a way-back portal opens; it returns to chunk 5 with its
+  portals out. Mortis later.
 
 ## 7. Saves and checkpoint
 - Commit the current route work first as a checkpoint, on Sir's word [default].

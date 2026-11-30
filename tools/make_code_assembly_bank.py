@@ -12,7 +12,8 @@ import json, os, subprocess, sys, tempfile, shutil
 # A page's code uses only what its lesson and the earlier ones teach. All text
 # is original. Each variant: lines in the correct order; "swap": groups of line
 # indices that may come in any order among themselves. Variant 0 is shown on
-# the unlocked page. Every variant is compiled with `g++ -fsyntax-only`.
+# the unlocked page. Every variant is compiled with `g++ -fsyntax-only`, then built and run: its `output` (and the
+# `input` typed into one that reads it) is what the assembled program shows before its page unlocks.
 #   python tools/make_code_assembly_bank.py data/puzzles/code_assembly.json
 V = lambda *lines, swap=None: {"lines": list(lines), "swap": swap or []}
 INC = "#include <iostream>"
@@ -96,6 +97,53 @@ def gpp():
         if p: return p
     return None
 
+INPUT = "Ghoul" + chr(10)   # typed into a variant that reads input (cin), when it is run
+import re
+DECL = re.compile(r"^(?:const\s+)?(int|double|char|string|bool)\s+([A-Za-z_]\w*)")
+SET = re.compile(r"^([A-Za-z_]\w*)\s*=[^=]")
+CIN = re.compile(r"cin\s*>>\s*([A-Za-z_]\w*)")
+
+def results(compiler, lines):
+    """[2026-11-30] What each line does when it runs, for the Spell Chant's "see it work" step: a cout line's own
+    output (the other couts taken out), or the value a box holds right after a line that makes, changes or fills it
+    (a probe cout put in after it). Built and run with g++; a line that doesn't run (inside a false if) gets none."""
+    types = {}
+    for l in lines:
+        m = DECL.search(l.strip())
+        if m: types[m.group(2)] = m.group(1)
+    reads = any("cin" in l for l in lines)
+    out = {}
+    for li, l in enumerate(lines):
+        t = l.strip()
+        name = None
+        m = DECL.search(t) or SET.search(t) or CIN.search(t)
+        if t.startswith("int main"): continue
+        if t.startswith("cout"): kind = "prints"
+        elif m: kind, name = "holds", m.group(m.lastindex)
+        else: continue
+        body = []
+        for k, x in enumerate(lines):
+            if k != li and x.strip().startswith("cout"): continue
+            body.append(x)
+            if k == li and name:
+                ind = x[:len(x) - len(x.lstrip())]
+                body.append(ind + ("cout << (%s ? \"true\" : \"false\");" % name if types.get(name) == "bool" else "cout << %s;" % name))
+        with tempfile.NamedTemporaryFile("w", suffix=".cpp", delete=False, encoding="utf-8") as f:
+            f.write("\n".join(body) + "\n")
+            src = f.name
+        exe = src[:-4] + ".exe"
+        r = subprocess.run([compiler, "-std=c++17", "-w", src, "-o", exe], capture_output=True, text=True)
+        os.unlink(src)
+        assert r.returncode == 0, (lines, li, r.stderr[:300])
+        run = subprocess.run([exe], input=INPUT if reads else "", capture_output=True, text=True, timeout=10)
+        os.unlink(exe)
+        text = run.stdout
+        if kind == "prints":
+            if text != "": out[str(li)] = {"prints": text}
+        elif text != "" or types.get(name) == "string":
+            out[str(li)] = {"box": name, "type": types.get(name, ""), "value": text}
+    return out
+
 bad = 0
 compiler = gpp()
 if compiler is None:
@@ -109,9 +157,23 @@ for pid, b in BANK.items():
             f.write("\n".join(v["lines"]) + "\n")
             path = f.name
         r = subprocess.run([compiler, "-std=c++17", "-fsyntax-only", "-Wall", "-Werror", path], capture_output=True, text=True)
-        os.unlink(path)
         if r.returncode != 0:
             bad += 1; print("G++", pid, i, r.stderr.strip()[:300])
+        else:
+            # [2026-11-30] the assembled program is "run" before its page unlocks: record what it prints (a program that
+            # reads input gets INPUT typed in, kept beside it).
+            exe = path[:-4] + ".exe"
+            b2 = subprocess.run([compiler, "-std=c++17", "-Wall", "-Werror", path, "-o", exe], capture_output=True, text=True)
+            if b2.returncode != 0:
+                bad += 1; print("G++ build", pid, i, b2.stderr.strip()[:300])
+            else:
+                reads = any("cin" in l for l in v["lines"])
+                run = subprocess.run([exe], input=INPUT if reads else "", capture_output=True, text=True, timeout=10)
+                v["output"] = run.stdout
+                if reads: v["input"] = INPUT.strip()
+                os.unlink(exe)
+                v["results"] = results(compiler, v["lines"])
+        os.unlink(path)
 if bad:
     print("compile errors:", bad); sys.exit(1)
 out = sys.argv[1]

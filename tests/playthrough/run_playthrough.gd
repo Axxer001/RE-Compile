@@ -5,7 +5,7 @@ extends SceneTree
 # allows) and the real input path (keys and mouse buttons through the
 # InputRouter, mouse look through the player's yaw/pitch, panels through
 # their own methods), with the enemies live, on a fixed seed: a New game from
-# the pause menu; from the camp through Pathway #0 to the first combat chunk;
+# the pause menu; from the field up the stairs to the first combat chunk;
 # its first fight until a page drops, picked up and unlocked; the field
 # cleared, the 2 min cooldown, the next fight's kills to rank D (the rank
 # banner); an exit, a pathway, the next chunk and its page; equip them; one
@@ -38,6 +38,8 @@ var banners: Array = []
 var hit_log: Array = []
 var rng_seed := 20261112
 const TEST_HP_MULT := 5.0 # test-only toughness for the bot (see run()) [Sir, 2026-11-19]
+var chants := 0 # Breakthrough Chants the bot broke
+const BOSS_TEST_HP := 2500.0 # test-only: Mortis starts here in this suite (see the boss fight) [2026-11-30]
 var dodges := 0
 
 func check(condition: bool, label: String) -> void:
@@ -118,7 +120,7 @@ func walk_toward(target: Vector3) -> bool:
 	if _path.is_empty() or _replan <= 0 or _path_goal.distance_to(target) > 1.0:
 		var r: Dictionary = c.nav.find_path(pos, target) # the game's own grid: it follows Map 1 as it loads
 		if not r.ok: return false
-		_path = r.path
+		_path = _around_seals(r.path)
 		_path_goal = target
 		_replan = 30
 	while not _path.is_empty() and flat(_path[0]).distance_to(flat(pos)) < 0.3: _path.pop_front()
@@ -129,6 +131,28 @@ func walk_toward(target: Vector3) -> bool:
 	keys.erase(KEY_S)
 	keys[KEY_W] = true
 	return true
+
+## The game's grid doesn't know a sealed portal's 5 m dome is solid [2026-11-30: the main-chunk-5 stop, a path cut
+## across the dome's edge and the bot hopped against its wall]: waypoints inside a solid dome are moved out to just
+## past its edge, so the bot walks round it as a player does.
+func _around_seals(path: Array) -> Array:
+	var domes: Array = []
+	if c.map1 != null:
+		for pt in c.map1.chunk.get("portals", []):
+			var n: Node3D = pt.node as Node3D
+			if is_instance_valid(n) and n.get("barrier") != null and n.barrier.solid(): domes.append(n.barrier.global_position)
+	if domes.is_empty(): return path
+	var out: Array = []
+	for w in path:
+		var q: Vector3 = w
+		for d in domes:
+			var off := Vector2(q.x - d.x, q.z - d.z)
+			var keep: float = 5.0 + 0.6
+			if off.length() < keep:
+				off = (off if off.length() > 0.01 else Vector2(1, 0)).normalized() * keep
+				q = Vector3(d.x + off.x, q.y, d.z + off.y)
+		out.append(q)
+	return out
 
 # A Sprite at the end of its pounce charge (0.5 s, telegraphed): the bot
 # dodges it the way a player does, a sideways dash (i-frames, then out of the
@@ -183,7 +207,8 @@ func fight(foe: CharacterBody3D) -> bool:
 		if out_of_time() or p().health.dead: return false
 		since += 1
 		if since > 60 * 60:
-			check(false, "a fight ran over a minute (%s at %s)" % [foe.enemy_id, foe.global_position])
+			var why_path: Dictionary = c.nav.find_path(p().global_position, foe.global_position)
+			check(false, "a fight ran over a minute (%s at %s; the bot at %s, %.0f m, seen %s, a path %s, foe state %s)" % [foe.enemy_id, foe.global_position, p().global_position, flat(foe.global_position).distance_to(flat(p().global_position)), c.clear_line(p().eye_position(), foe.global_position + Vector3(0, 1.0, 0)), why_path.get("ok", false), foe.State.keys()[foe.state]])
 			return false
 		var diver := about_to_dive()
 		if diver != null:
@@ -307,18 +332,6 @@ func fight_out(label: String) -> bool:
 	while c.rules.phase == "ending": await step() # the blackout: the field closes, the player is moved to its middle
 	return true
 
-# Walk through the chunk's current pathway to the next chunk (fighting on the way).
-func through_pathway(label: String) -> bool:
-	var taken: Array = c.map1.pathways.filter(func(q): return q.get("taken", false))
-	var pw: Dictionary = taken[0] if not taken.is_empty() else c.map1.pathways[c.map1.pathways.size() - 1]
-	var pts: Array = pw.pts
-	for k in range(1, pts.size()):
-		if not await goto(pts[k], "%s (piece %d)" % [label, k]): return false
-	var ch: Dictionary = c.map1.next_chunk if not c.map1.next_chunk.is_empty() else c.map1.chunk
-	var e: Vector2i = ch.get("entry", Vector2i(0, 1)) # the side the pathway arrives on
-	return await goto(ch.centre + Vector3(e.x, 0, e.y) * (World.HALF - 6.0), label + ": into the field")
-
-# Tab, then solve the page's Code Assembly by clicking lines into place.
 func unlock(id: String) -> bool:
 	while hunting_me() != null:
 		if not await fight(hunting_me()): return false
@@ -334,7 +347,9 @@ func unlock(id: String) -> bool:
 			gp.pick(k)
 			gp.pick(at)
 	var r: Dictionary = gp.submit()
-	check(opened and not a.is_empty() and r.ok and c.session.grimoire.is_unlocked(id), "Tab, Code Assembly solved: %s unlocked" % id)
+	var shown: Dictionary = gp.assembly_output() # it runs first: the page unlocks once its output is seen
+	gp.finish_assembly()
+	check(opened and not a.is_empty() and r.ok and String(shown.get("output", "")) != "" and c.session.grimoire.is_unlocked(id), "Tab, Code Assembly solved, run (%s), %s unlocked" % [String(shown.get("output", "")).strip_edges(), id])
 	c.session.handle_event(_key(KEY_TAB))
 	await step()
 	return c.session.grimoire.is_unlocked(id)
@@ -370,11 +385,7 @@ func clear_here(label: String) -> bool:
 		if c.rules.phase == "combat":
 			if not await fight_out(label): return false
 			continue
-		if c.rules.phase == "cooldown" and not c.map1.chunk.has("exit_job") and not c.map1.jobs_pending(): return true
-		var ch: Dictionary = c.map1.chunk
-		if c.rules.phase == "entering" and not ch.is_empty() and float(c.map1.depth_into(ch, p().global_position)) < 4.0: # step in, off the mouth
-			var e: Vector2i = ch.get("entry", Vector2i.ZERO)
-			if not await goto(ch.centre + Vector3(e.x, 0, e.y) * (World.HALF - 8.0), label + ": in"): return false
+		if c.rules.phase == "cooldown" and not (c.map1.chunk.get("portals", []) as Array).is_empty(): return true
 		var foe := hunting_me()
 		if foe != null:
 			if not await fight(foe): return false
@@ -383,26 +394,28 @@ func clear_here(label: String) -> bool:
 	check(false, "%s: the chunk never opened its ways out (%s)" % [label, c.rules.phase])
 	return false
 
-## Walk the tree to `target`: each hop out of a cleared chunk's exit, through its pathway, into the next.
+## Walk the tree to `target`: each hop through the cleared chunk's portal toward it [plan-map1-hills §5].
 func go_to_node(target: int, label: String) -> bool:
 	var hops := 0
 	while c.rules.node_id != target and hops < 16:
 		if not await clear_here(label): return false
 		var hop := next_hop(c.rules.node_id, target)
-		var pw: Dictionary = {}
-		for q in c.map1.pathways: if q.get("exit", false) and int(q.get("to", -1)) == hop: pw = q
-		if pw.is_empty():
-			check(false, "%s: no way out of chunk %d toward %d" % [label, c.rules.node_id, hop])
+		var pt: Dictionary = {}
+		for q in c.map1.chunk.get("portals", []): if int(q.to) == hop: pt = q
+		if pt.is_empty():
+			check(false, "%s: no portal out of chunk %d toward %d" % [label, c.rules.node_id, hop])
 			return false
-		if not await goto(World.path_point(pw.pts, 2.0), label + ": to the way out"): return false
-		await step()
-		if not await through_pathway(label): return false
-		var wait := 0
-		while c.rules.node_id != hop and wait < 120:
-			await step()
-			wait += 1
+		if not await enter_portal(pt.node as Node3D, func() -> bool: return c.rules.node_id == hop, label + ": through the portal"): return false
 		hops += 1
 	return c.rules.node_id == target
+
+## Up the stairs from the field to the top [plan-map1-hills §3]: In-Combat in main chunk 1.
+func climb_stairs() -> bool:
+	var foot: Vector3 = World.STAIRS_FOOT
+	for a in [2.0, 12.0, 24.0, 36.0, 48.0]:
+		if not await goto(foot + Vector3(0, World.stairs_y(a), -a), "up the stairs (%.0f m)" % a): return false
+	var target: Vector3 = foot + Vector3(0, World.STAIRS_RISE, -World.STAIRS_TOP_M - 1.5)
+	return await walk_in(target, func() -> bool: return not c.map1.chunk.is_empty(), "the top of the stairs")
 
 ## The page lying in this chunk (if it holds one): picked up.
 func take_page_here(found: Array) -> bool:
@@ -425,6 +438,52 @@ func page_sides(id: int) -> Array:
 			var t2: Dictionary = c.route.node(int(e2.to))
 			if bool(t2.page) and not bool(t2.page_taken): out.append(int(t2.id))
 	return out
+
+## Through a node portal [Sir, 2026-11-30]: walk up to it, press F, wait out the entry (input locked).
+func enter_portal(portal: Node3D, done: Callable, label: String) -> bool:
+	if not is_instance_valid(portal): return false
+	var target: Vector3 = portal.global_position
+	var off: Vector3 = p().global_position - target
+	off.y = 0.0
+	var sealed: bool = bool(portal.get("sealed")) # its 5 m barrier: chant from the barrier's edge [2026-11-30]
+	var stand: float = 5.6 if sealed else 3.3
+	if off.length() > stand + 0.2: # up to it from this side, outside its solid box (corners 3.2 m out) [Sir, 2026-11-30]
+		if not await goto(target + off.normalized() * stand, label + ": up to it"): return false
+	release_all()
+	await step()
+	if c.target_in_view().kind == "chant": # Breakthrough Chanting [2026-11-30]: [F], type the chant, Ctrl+Enter
+		var edge: float = Vector2(p().global_position.x - target.x, p().global_position.z - target.z).length()
+		check(not sealed or edge > 5.0, "%s: sealed; the bot chants from the barrier's edge (%.1f m out)" % [label, edge])
+		var key := String(c.target_in_view().target.key)
+		await tap(KEY_F)
+		await step()
+		var pr: Dictionary = c.chant.problem(key)
+		check(c.chant_hud.is_open() and not pr.is_empty(), "%s: sealed; [F] opens its Breakthrough Chant (%s)" % [label, pr.get("id", "?")])
+		var body: PackedStringArray = [] # the bot types only the chant, between { and return 0; (the skeleton is written)
+		var inside := false
+		for ln in String(pr.get("solution", "")).split("\n"):
+			if ln == "  return 0;": inside = false
+			if inside: body.append(ln.strip_edges())
+			if ln == "int main() {": inside = true
+		var ed: TextEdit = c.chant_hud.editor
+		ed.set_caret_line(5)
+		ed.set_caret_column(2)
+		ed.insert_text_at_caret("\n  ".join(body))
+		check(ed.text.begins_with("#include <iostream>") and ed.text.ends_with("  return 0;\n}"), "%s: the bot types the chant inside the written skeleton" % label)
+		c.chant_hud.submitted.emit(ed.text)
+		await step()
+		check(not c.chant_sealed(key), "%s: the chant breaks the seal" % label)
+		chants += 1
+		if not await goto(target + off.normalized() * 3.3, label + ": up to it, the barrier gone"): return false
+		release_all()
+		await step()
+	var offered: bool = c.target_in_view().kind == "portal"
+	await tap(KEY_F)
+	for i in 240:
+		if done.call() and not c.portal_entry.active(): break
+		await step()
+	check(offered and done.call(), "%s: [F] near it, through it" % label)
+	return done.call()
 
 ## Walks into a portal: to 3 m short of it on the grid, then straight on until `done` (it moved the player).
 func walk_in(target: Vector3, done: Callable, label: String) -> bool:
@@ -482,16 +541,17 @@ func run() -> void:
 	p().health.hp = p().health.max_hp
 	log.append("test-only x%.0f Max HP: %.0f" % [TEST_HP_MULT, p().health.max_hp])
 
-	# 1. Out of the camp, through Pathway #0, into main chunk 1 [plan-map1-branching-route].
+	# 1. From the field up the stairs, into main chunk 1 [plan-map1-hills §2-3].
 	var t: RefCounted = c.route
 	var line: Array = t.main_line()
-	if not await through_pathway("Pathway #0"): return finish()
-	check(not c.map1.camp_loaded and c.map1.chunk.get("index", 0) == 1 and c.rules.node_id == int(line[1].id), "through Pathway #0: the camp unloaded behind, main chunk 1 reached")
+	check(c.map1.camp_loaded and c.map1.find_child("Sign", true, false) != null, "the run starts in the field, the sign by the stairs")
+	if not await climb_stairs(): return finish()
+	check(not c.map1.camp_loaded and c.map1.stairs == null and c.rules.node_id == int(line[1].id), "up the stairs: the field and the stairs unloaded behind, main chunk 1 reached")
 	var waited := 0
 	while c.rules.phase != "combat" and waited < 600:
 		await step()
 		waited += 1
-	check(c.rules.phase == "combat" and c.rules.queue.size() + c.alive_count() > 0, "combat starts 0.5 s inside the chunk (%.1f s), its hostiles from the slot budget" % (waited / 60.0))
+	check(c.rules.phase == "combat" and c.rules.queue.size() + c.alive_count() > 0, "In-Combat at the top (%.1f s), its hostiles from the slot budget" % (waited / 60.0))
 
 	# 2. The main line, chunk by chunk; pages where they lie (a side branch when the line has too few).
 	var found: Array = []
@@ -513,34 +573,53 @@ func run() -> void:
 		spend_points()
 		if k == 1:
 			var cleared1: bool = bool(t.node(target).cleared)
-			var exits1: Array = c.map1.pathways.filter(func(q): return q.get("exit", false))
-			check(cleared1 and c.rules.phase == "cooldown" and exits1.size() == t.ways_out(target).size(), "main chunk 1 cleared: its %d tree exits open" % exits1.size())
+			var exits1: Array = c.map1.chunk.get("portals", [])
+			check(cleared1 and c.rules.phase == "cooldown" and exits1.size() == t.ways_out(target).size(), "main chunk 1 cleared: its %d portals out round the player" % exits1.size())
 		if k == 4:
 			check(not p().health.dead and s.progression.kills >= 20 and s.progression.rank == "D" and s.meta.rank == "D", "20 kills in one life: rank D (%d kills, level %d)" % [s.progression.kills, s.progression.level])
-			for i in 400: # the rank banner, within a few frames
-				if "rank" in banners: break
-				await step()
-			check("rank" in banners, "the rank-up gets its banner (%s)" % str(banners))
+			for i in 240: await step() # [Sir, 2026-11-30] no rank-up popup: the strip shows the rank
+			check(not "rank" in banners and c.hud.progress_card.rank == "D", "the rank-up shows no popup; the progression strip reads D (%s)" % str(banners))
 	check(found.size() >= 2, "two pages found where they lie in their chunks (%s)" % str(found))
 
-	# 3. Chunk 5 cleared: a portal (no pathway) to the Boss node, an endless field; Mortis falls, a way back [Sir, 2026-11-29].
+	# 3. Chunk 5 cleared: its portal to the Boss node, an endless field; Mortis falls, a way back [Sir, 2026-11-29].
 	var c5: int = int(line[5].id)
-	var portal: Node3D = c.map1.chunk.get("boss_portal") if c.rules.node_id == c5 else null
-	var no_path: bool = c.map1.pathways.all(func(q): return int(q.get("to", -1)) != t.boss_id)
-	check(is_instance_valid(portal) and no_path and bool(t.node(c5).cleared), "chunk 5 cleared: a portal to the Boss node stands in it; no pathway leads there")
-	if not is_instance_valid(portal): return finish()
-	if not await walk_in(portal.global_position, func() -> bool: return c.rules.phase == "boss", "into the boss portal"): return finish()
+	var bps: Array = (c.map1.chunk.get("portals", []) as Array).filter(func(q): return int(q.to) == t.boss_id)
+	check(c.rules.node_id == c5 and bps.size() == 1 and String(bps[0].kind) == "boss" and bool(t.node(c5).cleared), "chunk 5 cleared: the portal to the Boss node stands among its portals")
+	if bps.is_empty(): return finish()
+	if not await enter_portal(bps[0].node as Node3D, func() -> bool: return c.rules.phase == "boss", "into the boss portal"): return finish()
 	var arena: Dictionary = c.map1.chunk
-	check(c.rules.phase == "boss" and c.rules.node_id == t.boss_id and bool(arena.get("arena", false)) and bool(arena.get("wrap", false)) and c.map1.pathways.is_empty() and not is_instance_valid(arena.get("border")), "through the portal: the Boss node, one field looping without end, no pathways or bamboo")
-	check(c.alive_count() == 0 and c.switch_block_reason() == "Not during the boss fight", "no character switch at the boss")
-	c.boss_defeated() # Mortis falls (the boss is not built yet: its hook)
+	check(c.rules.node_id == t.boss_id and bool(arena.get("arena", false)) and bool(arena.get("wrap", false)) and (arena.portals as Array).is_empty(), "through the portal: the Boss node, one field looping without end")
+	check(c.switch_block_reason() == "Not during the boss fight", "no character switch at the boss")
+	check(chants >= 1, "the Boss Node's portal was sealed: the bot chanted %d seal(s) on the way" % chants)
+	log.append("Breakthrough Chants broken: %d" % chants)
+	# Mortis the Necromancer [plan-mortis-boss]: the bot fights him (and what he raises) to the end.
+	var mortis: CharacterBody3D = c.boss()
+	check(mortis != null and mortis.aggroed and c.boss_bar.visible, "Mortis the Necromancer comes at once; his HP bar shows")
+	if mortis == null: return finish()
+	# TEST-ONLY [2026-11-30]: this suite checks the loop, not balance: Mortis starts at BOSS_TEST_HP (his max
+	# stays 30,000, so Soul Shackle comes at once). His full fight's numbers are SimForest's test_mortis.
+	mortis.health.hp = BOSS_TEST_HP
+	log.append("test-only Mortis HP: %.0f of %.0f" % [BOSS_TEST_HP, mortis.health.max_hp])
+	var lv0: int = s.progression.level
+	while not mortis.health.dead:
+		if out_of_time() or p().health.dead:
+			check(false, "the boss fight: died or ran out of time (Mortis %.0f HP, %s)" % [mortis.health.hp, str(mortis.events.slice(-6))])
+			return finish()
+		var foe := threat()
+		if foe != null:
+			if not await fight(foe): return finish()
+		else: await step()
+	log.append("Mortis: %d swings (%d hit), %d snatches, %d calls (%d raised), %d steals, %d shackle" % [mortis.swings, mortis.swing_hits, mortis.snatches, mortis.summons, mortis.raised, mortis.steals, mortis.shackles])
+	check(mortis.shackles == 1 and s.progression.level > lv0, "the bot kills Mortis (Soul Shackle seen once); his XP levels the player up (%d -> %d)" % [lv0, s.progression.level])
+	var boss_pid: String = c.boss_page
 	await step()
 	var back_portal: Node3D = c.map1.chunk.get("return_portal")
-	check(is_instance_valid(back_portal), "Mortis defeated: a portal back opens")
+	check(is_instance_valid(back_portal) and boss_pid != "", "Mortis defeated: a page at his feet, a portal back opens")
 	if not is_instance_valid(back_portal): return finish()
-	if not await walk_in(back_portal.global_position, func() -> bool: return c.rules.node_id == c5, "into the way back"): return finish()
-	var home5: Dictionary = c.map1.chunk
-	check(c.rules.node_id == c5 and is_instance_valid(home5.get("boss_portal")) and flat(p().global_position).distance_to(flat((home5.boss_portal as Node3D).global_position)) < 6.0, "the way back leads to chunk 5, beside its boss portal")
+	if not await enter_portal(back_portal, func() -> bool: return c.rules.node_id == c5, "into the way back"): return finish()
+	for i in 10: await step()
+	check(c.rules.node_id == c5 and c.rules.phase == "cooldown" and (c.map1.chunk.get("portals", []) as Array).size() == t.ways_out(c5).size(), "the way back leads to chunk 5, its portals out again")
+	check(boss_pid != "" and s.grimoire.is_found(boss_pid), "Mortis's page is in the Grimoire (taken on the way out)")
 	for id in found:
 		if not await unlock(id): return finish()
 
@@ -613,7 +692,7 @@ func run() -> void:
 	var lvl_dead: int = s.progression.level
 	var seed_dead: int = c.map_seed
 	c.fixed_map_seed = -1 # the respawn draws a new corridor, as in the game
-	var layout_dead: String = str(c.map1.pathways[0].pts) if not c.map1.pathways.is_empty() else ""
+	var layout_dead: String = str(c.route.state())
 	for k in 900: # a killing blow (again after any i-frames: a Flight of the Phoenix just cast is invulnerable until it lands)
 		if p().health.dead: break
 		p().health.apply(DamagePacket.new(990001 + k, "test", "infected", 9.0e6, "bite"), s.run.time)
@@ -628,7 +707,7 @@ func run() -> void:
 	check(kept, "after death, kept: rank D, the start pages and the 2 found; the chant tiers are back to tier 1 (rank %s, %d unlocked, tiers %s)" % [s.meta.rank, s.meta.unlocked.size(), s.meta.chant_tier])
 	check(lost and lvl_dead > 1, "after death, lost: level %d -> 1, kills, stat points and the loadout [R5]" % lvl_dead)
 	check(not p().health.dead and p().global_position.distance_to(c.spawn.at) < 0.1 and c.map1.camp_loaded and c.rules.phase == "camp" and is_equal_approx(p().health.hp, p().health.max_hp) and is_equal_approx(c.pcombat.mp, c.pcombat.max_mp()), "respawned at the camp with full HP and MP")
-	check(c.map_seed != seed_dead and str(c.map1.pathways[0].pts) != layout_dead, "a new seed, a new route tree from the start")
+	check(c.map_seed != seed_dead and str(c.route.state()) != layout_dead and c.map1.camp_loaded, "a new seed, a new route tree; back in the field")
 	finish()
 
 func _key(k: int) -> InputEventKey:

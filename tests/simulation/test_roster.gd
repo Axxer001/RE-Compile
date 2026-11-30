@@ -222,7 +222,7 @@ static func run_forest(check: Callable, c: Node3D) -> void:
 	s.restart()
 	await tree.physics_frame
 	var pool := {"sprite": 0, "ghoul": 0, "mortus": 0}
-	for e in c.enemies.values(): pool[e.kind] += 1
+	for e in c.enemies.values(): pool[e.kind] = int(pool.get(e.kind, 0)) + 1 # (a Mortis made by the boss tests sits in the pool too)
 	check.call(c.alive_count() == 0 and pool.sprite >= int(c.M1_POOL.sprite) and pool.ghoul >= int(c.M1_POOL.ghoul) and pool.mortus >= int(c.M1_POOL.mortus), "Map 1 starts with every enemy in the pool (%d Sprites, %d Ghouls, %d Mortus): the camp is safe" % [pool.sprite, pool.ghoul, pool.mortus])
 	var n0: int = c.enemies.size()
 	var made := []

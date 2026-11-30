@@ -61,11 +61,16 @@ func run(c: Node3D) -> void:
 	await preload("res://tests/simulation/test_e_spells.gd").run(check, c) # S-05: the ten E-rank spells' rules
 	await preload("res://tests/simulation/test_r15.gd").run(check, c)
 	await preload("res://tests/simulation/test_book_card.gd").run(check, c)
+	await preload("res://tests/simulation/test_grimoire_spreads.gd").run(check, c) # the spreads for kids [Sir, 2026-11-30]
 	await preload("res://tests/simulation/test_vfx.gd").run(check, c)
 	await preload("res://tests/simulation/test_held_grimoire.gd").run(check, c)
 	await preload("res://tests/simulation/test_view_mode.gd").run(check, c)
 	preload("res://tests/simulation/test_target_along.gd").run(check, c)
 	await preload("res://tests/simulation/test_grimoire_updates.gd").run(check, c)
+	await preload("res://tests/simulation/test_tutorial.gd").run(check, c) # the tutorial, phase 1 [plan-tutorial §10]
+	preload("res://tests/simulation/test_tutorial.gd").run_story(check, c) # phase 2: the story panels
+	preload("res://tests/simulation/test_tutorial.gd").run_preview(check, c) # phase 3: the magical preview
+	preload("res://tests/simulation/test_tutorial.gd").run_voice(check, c) # the dialogue voice blips
 	await preload("res://tests/simulation/test_roster.gd").run(check, c)
 	await preload("res://tests/simulation/test_terrain_ready.gd").run(check, c)
 	if part == "arena":
@@ -88,9 +93,13 @@ func run_forest() -> void:
 	preload("res://tests/simulation/test_route_tree.gd").run(check) # Map 1's branching route: the tree's data [plan-map1-branching-route]
 	await preload("res://tests/simulation/test_map1.gd").run(check, forest) # Map 1 replaces the generated forest [2026-11-20]
 	await preload("res://tests/simulation/test_route_world.gd").run(check, forest) # the branching route in the built world: pages, backtracking
+	await preload("res://tests/simulation/test_mortis.gd").run(check, forest) # the first boss [plan-mortis-boss]
+	await preload("res://tests/simulation/test_breakthrough.gd").run(check, forest) # written-code locks [plan-breakthrough-chanting]
 	await preload("res://tests/simulation/test_character_snapshot.gd").run(check, forest) # CH-01: per-character saves, exact snapshots
 	preload("res://tests/simulation/test_map1_presentation.gd").run(check)
 	await preload("res://tests/simulation/test_training.gd").run(check, forest)
+	preload("res://tests/simulation/test_tutorial.gd").run_restart(check, forest) # "Restart Tutorial" [Sir, 2026-12-01]
+	await preload("res://tests/simulation/test_terrain_trap.gd").run(check, forest) # the side-chunk-8 trap: the player's safe margin [2026-11-30]
 	await preload("res://tests/simulation/test_grimoire_updates.gd").run_pages(check, forest)
 	await preload("res://tests/simulation/test_roster.gd").run_forest(check, forest)
 	await preload("res://tests/simulation/test_graphics.gd").run(check, forest)

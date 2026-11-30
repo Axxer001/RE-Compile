@@ -159,9 +159,13 @@ static func run(check: Callable, c: Node3D) -> void:
 	check.call(any_row.call(sc2, "240 ("), "the numbers are live: +200 Magic Pow -> %s" % str(sc2))
 	s.stats.points.magic_pow = 0
 	gp.select_page("int_initialized_blast")
-	check.call(gp.page_control("PageStats") != null and gp.page_text("int_initialized_blast").contains("60"), "the page shows its numbers as a ledger (INT's 60 MP), and page_text carries them")
+	var no_stats_first: bool = gp.page_control("PageStats") == null and gp.page_control("CodeBlock") != null
+	gp.view.toggle_more() # [Sir, 2026-11-30] the precise numbers sit behind the code page's "More"
+	check.call(no_stats_first and gp.page_control("PageStats") != null and gp.page_text("int_initialized_blast").contains("60"), "the code page first; its \"More\" shows the numbers as a ledger (INT's 60 MP), and page_text carries them")
+	gp.view.toggle_more()
+	gp.show_contents()
 	var slots := ["spell_1", "spell_2", "spell_3", "spell_4", "passive"]
-	check.call(slots.all(func(sl): return gp.page_control("slot_" + sl) != null) and gp.page_control("slot_attack") == null, "the loadout: I Spells (4 pages), II Passive as slot circles [2026-11-20]")
+	check.call(slots.all(func(sl): return gp.page_control("slot_" + sl) != null) and gp.page_control("slot_attack") == null, "the loadout (beside the contents): I Spells (4 pages), II Passive as slot circles [2026-11-20]")
 	s.handle_action("grimoire")
 
 	# ---- records and the card front ---------------------------------------------------------------
@@ -245,7 +249,7 @@ static func run(check: Callable, c: Node3D) -> void:
 	gp.refresh()
 	p0 = gp.problem
 	# Visit the Grimoire mid-chant [Sir]: nothing is cancelled, and the placed token is still there.
-	var tok0: String = String(gp.problem.choices[0])
+	var tok0: String = String(gp.problem.answers[0]) # a right pick stays (a wrong one fizzles at once)
 	gp.choose(tok0)
 	gp.handle_key(KEY_D)
 	var in_book: bool = gp.tab == "grimoire" and gp.mode == "chant" and gp.problem.key == p0.key

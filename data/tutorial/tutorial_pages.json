@@ -1,0 +1,70 @@
+{
+ "part": "pages",
+ "title": "Finding and unlocking pages",
+ "_format": "steps run in order. talk: the Grimoire speaks its lines ([Space] advances; mood calm/excited/warning). point: a callout on `target` (hud:<control name> or world:<object>) that waits for the event `wait` (with `arg`); `allow` lists the gated actions the step lets through, `block` is the reason shown for the rest.",
+ "steps": [
+  {
+   "id": "hello",
+   "style": "talk",
+   "lines": [
+    {
+     "text": "Psst. Hey! Down here. Yes, you, holding the scruffy old book.",
+     "mood": "excited"
+    },
+    {
+     "text": "That scruffy old book is me. I'm the Grimoire, and I haven't spoken to anyone in a very long time.",
+     "mood": "calm"
+    },
+    {
+     "text": "My two pages are still sealed, so their spells won't work yet. But a page of mine fell close by.",
+     "mood": "calm"
+    },
+    {
+     "text": "I can feel it on the path. Let's go and get it!",
+     "mood": "excited"
+    }
+   ]
+  },
+  {
+   "id": "pick_main",
+   "style": "point",
+   "title": "Pick up the page",
+   "text": "A glowing page lies on the path. Walk up to it and press [F].",
+   "key": "F",
+   "target": "world:page:main_function",
+   "wait": "page_found",
+   "arg": "main_function",
+   "allow": [
+    "interact"
+   ],
+   "block": "First pick up the glowing page on the path."
+  },
+  {
+   "id": "open_book",
+   "style": "point",
+   "title": "Open your Grimoire",
+   "text": "Press [Q] to hold me up and open my pages.",
+   "key": "Q",
+   "target": "hud:BookKey",
+   "wait": "book_opened",
+   "allow": [
+    "toggle_book"
+   ],
+   "block": "Press [Q] to open the Grimoire first."
+  },
+  {
+   "id": "sealed",
+   "style": "talk",
+   "lines": [
+    {
+     "text": "See the lock on this page? Every page I own is sealed.",
+     "mood": "calm"
+    },
+    {
+     "text": "To break a seal, put the page's code back in the right order. Then its spell is yours.",
+     "mood": "excited"
+    }
+   ]
+  }
+ ]
+}

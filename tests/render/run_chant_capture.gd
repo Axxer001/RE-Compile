@@ -33,7 +33,7 @@ func chant(c: Node3D) -> void:
 	await settle(c, 1.5)
 	shot("chant-start.png")
 	var decoy: String = String(gp.problem.choices.filter(func(t): return not t in gp.problem.answers)[0])
-	gp.choose(decoy)
+	gp.choose(String(gp.problem.answers[0])) # one blank at a time: a right pick stays
 	await settle(c, 0.1)
 	shot("chant-one-placed.png")
 	gp.choose(decoy) # the last blank: submits, wrong

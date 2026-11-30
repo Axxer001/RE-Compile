@@ -19,7 +19,7 @@ extends RefCounted
 ## Every timer is an absolute time on the run clock, so restoring the clock keeps them exact.
 ## Projectiles are not kept: a switch waits until none is in flight (main.switch_block_reason).
 
-const VERSION := 2 # 2: the branching route (a version-1 save is an old layout: back to the camp [review #9])
+const VERSION := 3 # 3: Stillmoon Heights (an older save: back to the field start [plan-map1-hills §7]); 2: the branching route (a version-1 save is an old layout: back to the camp [review #9])
 const ESPELLS_KEYS := ["last_combat", "was_in_combat", "extra_hp", "extra_hp_max", "extra_mp", "extra_mp_max", "reserve_pct",
 	"reserve_at", "barrier_on", "barrier_hp", "barrier_hits", "amp_pending", "amp_letter", "amp_until", "curse_amt", "drained", "cin_next"]
 const PC_KEYS := ["mp", "ready_at", "_full_cd", "special_ready", "_special_full", "control_until", "active", "last_spell_slot", "book_closed"]

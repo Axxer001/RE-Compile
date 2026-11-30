@@ -79,7 +79,20 @@ func aggroed() -> Array:
 		out.append(e)
 	return out
 
+## What the compass's gem marks now [Sir, 2026-11-30]: {kind: "boss", node} the portal to the Boss node once
+## it is out; else {kind: "portal", node} the portal that continues the main line; else {} (nothing yet,
+## and nothing inside the Boss node).
+func marker_target() -> Dictionary:
+	var m1: Node = main.map1
+	if m1 == null or not m1.has_method("boss_portal"): return {}
+	var bp: Node3D = m1.boss_portal()
+	if is_instance_valid(bp): return {"kind": "boss", "node": bp}
+	var mp: Node3D = m1.main_portal()
+	if is_instance_valid(mp): return {"kind": "portal", "node": mp}
+	return {}
+
 static func winding_up(e: Node) -> bool:
+	if e.has_method("winding_up"): return e.winding_up() # Mortis: the swing's wind-up and every cast's charge [2026-11-30]
 	return "state" in e and e.state == e.State.CHARGE # the Sprite's pounce charge and Mortus's charge (Mortus is a Sprite)
 
 func _draw() -> void:
@@ -143,11 +156,20 @@ func _draw_compass(vp: Vector2) -> void:
 	var w: Dictionary = main.route_where()
 	var here: Vector2 = w.pos
 	var boss_d: Vector2 = main.route.map_pos(main.route.boss_id) - here
+	# [Sir, 2026-11-30] The Boss node's (violet) gem shows only once the portal to it is out, at that portal;
+	# otherwise a gold gem marks the portal that continues the main line; none in the Boss node itself.
+	var marker := marker_target()
+	var gem_col: Color = BOSS if String(marker.get("kind", "")) == "boss" else GOLD
+	if not marker.is_empty():
+		var pp: Vector3 = main.player.global_position
+		var mn: Node3D = marker.node
+		boss_d = Vector2(mn.global_position.x - pp.x, mn.global_position.z - pp.z)
 	var bx: float = clampf(to_x.call(bearing(boss_d)), 3.0, W - 3.0)
-	poly([Vector2(bx, -8), Vector2(bx + 3, -5), Vector2(bx, -2), Vector2(bx - 3, -5)], BOSS.darkened(0.3)) # a faceted gem
-	poly([Vector2(bx, -8), Vector2(bx + 3, -5), Vector2(bx, -5)], BOSS.lightened(0.3))
-	poly([Vector2(bx, -8), Vector2(bx - 3, -5), Vector2(bx, -5)], BOSS)
-	compass_marks.append(["boss", bx, 5, BOSS])
+	if not marker.is_empty():
+		poly([Vector2(bx, -8), Vector2(bx + 3, -5), Vector2(bx, -2), Vector2(bx - 3, -5)], gem_col.darkened(0.3)) # a faceted gem
+		poly([Vector2(bx, -8), Vector2(bx + 3, -5), Vector2(bx, -5)], gem_col.lightened(0.3))
+		poly([Vector2(bx, -8), Vector2(bx - 3, -5), Vector2(bx, -5)], gem_col)
+		compass_marks.append([String(marker.kind), bx, 5, gem_col])
 	var p: Vector3 = main.player.global_position
 	for e in aggroed():
 		var d := Vector2(e.global_position.x - p.x, e.global_position.z - p.z)

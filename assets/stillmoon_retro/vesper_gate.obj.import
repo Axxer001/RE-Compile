@@ -1,0 +1,25 @@
+[remap]
+
+importer="wavefront_obj"
+importer_version=1
+type="Mesh"
+uid="uid://dkn0uechjtm1c"
+path="res://.godot/imported/vesper_gate.obj-f18af48cdd0a2260dbe8d4cae949c6b8.mesh"
+
+[deps]
+
+files=["res://.godot/imported/vesper_gate.obj-f18af48cdd0a2260dbe8d4cae949c6b8.mesh"]
+
+source_file="res://assets/stillmoon_retro/vesper_gate.obj"
+dest_files=["res://.godot/imported/vesper_gate.obj-f18af48cdd0a2260dbe8d4cae949c6b8.mesh", "res://.godot/imported/vesper_gate.obj-f18af48cdd0a2260dbe8d4cae949c6b8.mesh"]
+
+[params]
+
+generate_tangents=true
+generate_lods=true
+generate_shadow_mesh=true
+generate_lightmap_uv2=false
+generate_lightmap_uv2_texel_size=0.2
+scale_mesh=Vector3(1, 1, 1)
+offset_mesh=Vector3(0, 0, 0)
+force_disable_mesh_compression=false

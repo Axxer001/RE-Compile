@@ -102,6 +102,8 @@ func _ready() -> void:
 	add_child(_mount)
 	_mount.add_child(progression)
 	progression.reset_size()
+	progression.external = true # painted here, on the panel's plane [Sir, 2026-11-30]
+	progression.redraw_needed.connect(queue_redraw)
 
 func refresh(model:Dictionary, left:bool) -> void:
 	var effects:Dictionary=model.get("espells",{})
@@ -148,24 +150,52 @@ func refresh(model:Dictionary, left:bool) -> void:
 func shown_numbers()->Dictionary:
 	return {"hp":maxi(0,roundi(hp.x+hp.w)),"mp":maxi(0,roundi(mp.x+mp.w)),"shield":maxi(0,roundi(shield.x)),"shield_on":shield.y>0}
 
-## Project the progression header onto the same plane as the wand bars.
-func _header_transform() -> Transform2D:
+## The progression header sits on the same plane as the wand bars, above them (above the shield's lane
+## when it shows): strip space (its own px) to reference space, then the panel's projection.
+func header_point(p: Vector2) -> Vector2:
 	var unit: float = 177.0 / progression.size.x
 	var seam: float = -16.0 if shield.y > 0 or break_age >= 0 else -2.0
-	var y: float = seam - progression.size.y * unit
-	var origin := point(-2, y)
-	return Transform2D(point(-2 + unit, y) - origin, point(-2, y + unit) - origin, origin)
+	return point(-2 + unit * p.x, seam - progression.size.y * unit + unit * p.y)
 
+## The block on screen: the projected corners of the header and the bars.
 func panel_rect() -> Rect2:
-	var rect := _header_transform() * Rect2(Vector2.ZERO, progression.size)
-	return rect.expand(point(-2, 34)).expand(point(175, 34))
+	var r := Rect2(header_point(Vector2.ZERO), Vector2.ZERO)
+	for q in [header_point(Vector2(progression.size.x, 0)), header_point(Vector2(0, progression.size.y)), header_point(progression.size), point(-2, 34), point(175, 34), point(175, -2), point(-2, -2)]:
+		r = r.expand(q)
+	return r
 
-# Reference-space bars share one perspective tilt. Text stays readable in either hand.
+# The block is one panel turned in 3D [Sir, 2026-11-30]: yawed toward the screen's centre (its outer edge
+# nearer the viewer, taller; the inner edge farther, shorter) and pitched back a little (its top farther).
+# Every quad, glyph and polygon vertex goes through it: rotate, then a perspective divide. Reference space:
+# the bars span x -2..175, y -2..34 (the header and the shield's lane above, y < 0).
+const YAW_DEG := 30.0        # [Sir, 2026-11-30: "stronger"; 22/6/420 read flat; variants rendered, this one chosen]
+const PITCH_DEG := 8.0
+const VIEW_D := 300.0        # the eye's distance from the panel, in reference units: nearer = stronger perspective
+const PIVOT := Vector2(87.0, 0.0) # the panel turns about this point (the bars' top edge, mid-width)
+var yaw_deg := YAW_DEG
+var pitch_deg := PITCH_DEG
+var view_d := VIEW_D
+
+## A reference-space point on the turned panel, in reference units round PIVOT (before placement).
+func project(v: Vector2, sign_x: float) -> Vector2:
+	var lx := v.x - PIVOT.x
+	var ly := v.y - PIVOT.y
+	var a := deg_to_rad(yaw_deg) * sign_x
+	var b := deg_to_rad(pitch_deg)
+	var x1 := lx * cos(a)
+	var z1 := -lx * sin(a)           # the outer edge comes nearer (z < 0)
+	var y2 := ly * cos(b)
+	var z2 := z1 - ly * sin(b)       # the top (y < 0) leans away (z > 0)
+	var k := view_d / maxf(view_d + z2, 1.0)
+	var kx := view_d / maxf(view_d + z1, 1.0) # [Sir, 2026-11-30: "straight"] x takes the yaw's depth only, so the
+	return PIVOT + Vector2(x1 * kx, y2 * k)    # panel's vertical edges stay plumb under the pitch (the top still recedes)
+
+# Text stays readable in either hand: the left-hand block is the mirror turn.
 func point(x:float,y:float)->Vector2:
 	var s:=minf(size.x/720.0,size.y/405.0)
 	var sign_x:float=-1.0 if wand_left else 1.0
 	var start:=20.0*s if wand_left else size.x-194*s
-	return motion_offset*s+Vector2(start+(x+y*.055*sign_x)*s,size.y-59*s+(y+(x-87)*.15*sign_x)*s)
+	return motion_offset*s+Vector2(start,size.y-59*s)+project(Vector2(x,y),sign_x)*s
 
 ## A quad with a side under a quarter of a screen pixel (the break pieces' last frames, the
 ## shield fill growing from 0, a zero-size control) is not drawn: the triangulator rejects such
@@ -215,7 +245,7 @@ func meter(y:float,h:float,value:Vector4,tint:Color,tag:String)->void:
 
 func _draw()->void:
 	if size.x <= 0 or size.y <= 0 or progression.size.x <= 0: return
-	_mount.transform = _header_transform()
+	progression.paint(self, header_point) # the Adv. Rank / Player Lv strip and its In-Combat band, on the same plane
 	quad(-2,-2,177,36,Color("#344050"))
 	quad(-1,-1,175,34,Color("#080b13"))
 	meter(1,16,display_hp,HEALTH,"HP")

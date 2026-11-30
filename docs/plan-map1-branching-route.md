@@ -1,5 +1,9 @@
 # Plan: Map 1 branching route, compass, minimap [Sir, 2026-11-29]
 
+> **§1-2 superseded 2026-11-29** by `docs/plan-map1-hills.md` (Stillmoon Heights): node portals and
+> 100 m looping chunks replace the pathways, the camp and their streaming. §3-5 (spawns, pages,
+> compass) and the route tree still hold. The minimap and full map (§5) were removed [Sir].
+
 Replaces the fixed camp -> boss corridor (docs/spec-map1-endless-corridor.md) and
 the hostile page drops. The first boss (Mortis, docs/plan-mortis-boss.md, pending)
 waits behind the Boss node portal. Defaults marked [default] are Sir-accepted.

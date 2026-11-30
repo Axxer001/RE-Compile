@@ -36,10 +36,14 @@ func _ready() -> void:
 	add_child(main)
 	run.call_deferred(main)
 
-# Map 1 [2026-11-20]: the first combat chunk's centre (an open field in the fog).
+# Map 1, Stillmoon Heights [plan-map1-hills]: main chunk 1's middle (loaded at once if it is not).
 static func field(c: Node3D) -> Vector3:
-	var ch: Dictionary = c.map1.chunk if not c.map1.chunk.is_empty() else c.map1.next_chunk
-	return ch.centre
+	if c.map1.chunk.is_empty(): c.map1.travel(int(c.route.main_line()[1].id))
+	return c.map1.chunk.centre
+
+## Back to the start field (the sign, the stairs, the Training Field portal), if it is not loaded.
+static func home(c: Node3D) -> void:
+	if not c.map1.camp_loaded: c.map1.travel(0)
 
 func frame() -> void:
 	await RenderingServer.frame_post_draw
@@ -51,6 +55,26 @@ func shot(name: String) -> Image:
 	check(img.save_png(path) == OK, "saved " + name)
 	captures.append(path)
 	return img
+
+## Mean luminance of a TextEdit line's text pixels (those clearly brighter than the editor's ground) in `img`.
+func text_luma(img: Image, ed: TextEdit, line: int) -> float:
+	var k := float(img.get_width()) / get_viewport().get_visible_rect().size.x
+	var r: Rect2i = ed.get_rect_at_line_column(line, 0)
+	var g := ed.get_global_rect()
+	var y0 := int((g.position.y + r.position.y) * k)
+	var y1 := int((g.position.y + r.position.y + ed.get_line_height()) * k)
+	var x0 := int((g.position.x + r.position.x) * k)
+	var x1 := mini(int((g.position.x + g.size.x - 12.0) * k), x0 + int(220 * k))
+	var ground := img.get_pixel(clampi(x1, 0, img.get_width() - 1), clampi(y0 + 1, 0, img.get_height() - 1)).get_luminance()
+	var sum := 0.0
+	var n := 0
+	for y in range(maxi(y0, 0), mini(y1, img.get_height())):
+		for x in range(maxi(x0, 0), mini(x1, img.get_width())):
+			var l := img.get_pixel(x, y).get_luminance()
+			if l > ground + 0.12:
+				sum += l
+				n += 1
+	return sum / n if n > 0 else 0.0
 
 # Mean luminance over a centred box (fraction of the image).
 static func luma(img: Image, frac := 0.3) -> float:
@@ -77,10 +101,13 @@ static func exact_diff(a: Image, b: Image) -> int:
 			if a.get_pixel(x, y) != b.get_pixel(x, y): diff += 1
 	return diff
 
-static func changed_pixels(a: Image, b: Image) -> int:
+## Samples (every 16 px) that differ; `box`, in fractions of the image, limits where.
+static func changed_pixels(a: Image, b: Image, box := Rect2(0, 0, 1, 1)) -> int:
 	var diff := 0
-	for y in range(0, a.get_height(), 16):
-		for x in range(0, a.get_width(), 16):
+	var w := a.get_width()
+	var h := a.get_height()
+	for y in range(int(h * box.position.y), int(h * box.end.y), 16):
+		for x in range(int(w * box.position.x), int(w * box.end.x), 16):
 			if absf(a.get_pixel(x, y).get_luminance() - b.get_pixel(x, y).get_luminance()) > DISTINCT_LUMA: diff += 1
 	return diff
 
@@ -106,11 +133,11 @@ func run(c: Node3D) -> void:
 	var env_r: Environment = (c.find_children("*", "WorldEnvironment", true, false)[0] as WorldEnvironment).environment
 	if env_r.sky and env_r.sky.sky_material is ShaderMaterial: (env_r.sky.sky_material as ShaderMaterial).set_shader_parameter("wind_speed", Vector2.ZERO) # still clouds: deterministic captures
 	await frame()
-	# The Dark Forest from the camp, looking north up the path [P7].
+	# Stillmoon Heights from the start field, looking north up the stairs [P7; plan-map1-hills §2].
 	c.park_enemies()
 	place(c, c.spawn.at, 0.0)
 	await frame()
-	var room := shot("fp-camp.png")
+	var room := shot("fp-field.png")
 	var stats := {"min": 1.0, "max": 0.0}
 	for y in range(0, room.get_height(), 24):
 		for x in range(0, room.get_width(), 24):
@@ -130,9 +157,10 @@ func run(c: Node3D) -> void:
 	var flames: Node3D = c.find_child("CampFlames", true, false)
 	if flames: flames.visible = false # its flames animate every frame; the stills test the screen pipeline
 	c.pcombat.rig.visible = false # and the held book and wand move
-	var still_fire: OmniLight3D = c.find_child("CampFire", true, false)
-	var flick: Variant = still_fire.get_meta("flicker", false) if still_fire else false
-	if still_fire: still_fire.set_meta("flicker", false) # and its light flickers (the fire stones show it)
+	var flicks := {} # the field's lanterns flicker: still for the stills
+	for l in c.lamps:
+		flicks[l] = l.get_meta("flicker", false)
+		l.set_meta("flicker", false)
 	# The bamboo sways (assets/shaders/map1/bamboo.gdshader, TIME): sway_speed 0
 	# freezes it in place, so the stills test only the screen pipeline.
 	var sway_mats: Array = [] # [material, its sway_speed]
@@ -147,7 +175,7 @@ func run(c: Node3D) -> void:
 	var still2 := shot("fp-still-2.png")
 	if flames: flames.visible = true
 	c.pcombat.rig.visible = true
-	if still_fire: still_fire.set_meta("flicker", flick)
+	for l in flicks: (l as Node).set_meta("flicker", flicks[l])
 	for e in sway_mats: (e[0] as ShaderMaterial).set_shader_parameter("sway_speed", e[1])
 	check(changed_pixels(still1, still2) == 0, "grain off: an unchanged view captures identically (%d changed)" % changed_pixels(still1, still2))
 	check(stats.max - stats.min > 0.15, "first-person view has real contrast (%.2f..%.2f)" % [stats.min, stats.max])
@@ -503,10 +531,13 @@ func run(c: Node3D) -> void:
 	c.vfx.reset()
 	c.projectiles.reset()
 	c.publish(0.0)
-	check(changed_pixels(calm, full_shot) > changed_pixels(calm, tap_shot), "a full Burn's blast is drawn bigger than a tap's (%d vs %d samples change)" % [changed_pixels(calm, full_shot), changed_pixels(calm, tap_shot)])
+	# Round the blast only: the book's live ink and the HUD also differ from the calm shot [2026-11-30].
+	var blast_box := Rect2(0.4, 0.3, 0.2, 0.2)
+	check(changed_pixels(calm, full_shot, blast_box) > changed_pixels(calm, tap_shot, blast_box), "a full Burn's blast is drawn bigger than a tap's (%d vs %d samples change round it)" % [changed_pixels(calm, full_shot, blast_box), changed_pixels(calm, tap_shot, blast_box)])
 	c.park_enemies()
 
-	# The Training Field [2026-11-14]: the portal beside the camp, then the daytime field.
+	# The Training Field [2026-11-14]: the portal in the start field, then the daytime field.
+	home(c)
 	var tfield: Node3D = c.training
 	var TFs = tfield.get_script()
 	c.park_enemies()
@@ -588,20 +619,25 @@ func run(c: Node3D) -> void:
 	if flames_f: flames_f.visible = true
 	c.pcombat.rig.visible = true
 	check(changed_pixels(no_wall, with_wall) <= still_base + changed_pixels(no_wall, near_wall) / 16 and changed_pixels(no_wall, near_wall) > still_base + 40, "the fog is opaque by 30 m and matches the background: a wall at 35 m changes no more than two still frames do (%d vs %d), at 12 m it shows (%d)" % [changed_pixels(no_wall, with_wall), still_base, changed_pixels(no_wall, near_wall)])
-	check(is_equal_approx(c.player.camera.far, c.ArtDirection.FAR_CLIP) and env_r.background_color.is_equal_approx(env_r.fog_light_color) and env_r.sky == null and env_r.tonemap_mode == Environment.TONE_MAPPER_LINEAR, "far clip 40 m, background = fog colour, no sky, linear tonemap")
+	check(is_equal_approx(c.player.camera.far, c.ArtDirection.FAR_CLIP) and env_r.background_color.is_equal_approx(env_r.fog_light_color) and env_r.sky != null and ((env_r.sky.sky_material as ShaderMaterial).get_shader_parameter("horizon") as Color).is_equal_approx(env_r.fog_light_color) and env_r.tonemap_mode == Environment.TONE_MAPPER_LINEAR, "far clip 40 m; the background, the night sky's horizon [Sir, 2026-11-30], = the fog colour; linear tonemap")
 	# Native resolution: the pixel view and the 16-bit dither are gone; grain, desaturation, vignette stay.
 	var lo: CanvasLayer = c.lofi
 	var full := Vector2i(get_viewport().get_visible_rect().size)
 	check(lo.viewport.size == full and not c.art.post.shader.code.contains("colour16") and not c.art.post.shader.code.contains("low_res") and c.art.post.shader.code.contains("uniform float saturation = 0.7") and not lo.grain.visible, "the world renders at native resolution %s; post = grain, 30%% desaturation, vignette" % lo.viewport.size)
-	# Map 1's look [layout pass §1-§3]: the field all grass and a few rocks, bamboo
-	# culms along the pathways; near, mid and far, fading into the fog.
-	var ch1: Dictionary = c.map1.chunk if not c.map1.chunk.is_empty() else c.map1.next_chunk
+	# Map 1's look [plan-map1-hills §4]: the looping chunk's rolling hills, grass, dead trees, graves and
+	# rocks; near, mid and far, fading into the 60 m fog.
+	field(c)
+	var ch1: Dictionary = c.map1.chunk
 	var tile0: Node3D = ch1.tiles[Vector2i.ZERO]
 	var grass_mm: Array = tile0.find_children("*", "MultiMeshInstance3D", true, false).filter(func(g): return ch1.grass.values().has((g as MultiMeshInstance3D).multimesh))
-	var bamboo_mm: Array = c.map1.find_children("*Bamboo*", "MultiMeshInstance3D", true, false)
 	var cards := 0
 	for g in grass_mm: cards += (g as MultiMeshInstance3D).multimesh.instance_count
-	check(ch1.layout.trees.is_empty() and cards > 15000 and not bamboo_mm.is_empty() and ch1.layout.rocks.size() >= 6, "Map 1: the field is grass (%d cards a tile) and %d rocks, no trees; bamboo culms along the pathways" % [cards, ch1.layout.rocks.size()])
+	var trees_n := 0
+	for mmi in tile0.find_children("DeadTrees*", "MultiMeshInstance3D", false, false): trees_n += (mmi as MultiMeshInstance3D).multimesh.instance_count
+	var graves_n := 0
+	for mmi in tile0.find_children("Graves*", "MultiMeshInstance3D", false, false): graves_n += (mmi as MultiMeshInstance3D).multimesh.instance_count
+	var bamboo_mm: Array = c.map1.find_children("*Bamboo*", "MultiMeshInstance3D", true, false)
+	check(cards > 15000 and trees_n == ch1.layout.trees.size() and trees_n >= 10 and graves_n == ch1.layout.graves.size() and ch1.layout.rocks.size() >= 8 and bamboo_mm.is_empty(), "Map 1's chunk: grass (%d cards a tile), %d dead trees, %d graves, %d rocks; no bamboo anywhere" % [cards, trees_n, graves_n, ch1.layout.rocks.size()])
 	var rk0: Array = ch1.layout.rocks[0]
 	var tree_at: Vector3 = (ch1.centre as Vector3) + Vector3(rk0[0], 0, rk0[1]) # a rock: the field's only cover
 	var lums := []
@@ -630,23 +666,23 @@ func run(c: Node3D) -> void:
 	c.pcombat.wand.glow.visible = true
 	check(lamp != null and is_equal_approx(lamp.spot_range, 15.0) and lamp.light_color.r > lamp.light_color.b and luma(lamp_on, 0.5) > luma(lamp_off, 0.5) + 0.004, "the wand light: a warm 15 m cone and tip glow light the trees ahead (%.3f lit, %.3f off)" % [luma(lamp_on, 0.5), luma(lamp_off, 0.5)])
 	c.park_enemies()
+	home(c)
 	place(c, c.spawn.at, 0.0, 0.0)
 	await frame()
 	check(lo.camera.global_transform.is_equal_approx(c.player.camera.global_transform) and get_viewport().disable_3d, "view camera mirrors the player camera; root 3D off")
 	var art_layers: Array = c.art.find_children("*", "CanvasLayer", true, false).map(func(l): return l.layer)
 	check(art_layers.size() == 1 and art_layers[0] > lo.layer and art_layers[0] < c.hud.layer and c.hud.layer < c.grimoire_panel.layer, "post layer %s sits above the world (%d) and below the HUD (%d) and panels" % [art_layers, lo.layer, c.hud.layer])
 	var sunl: DirectionalLight3D = c.find_children("*", "DirectionalLight3D", true, false)[0]
-	check(sunl.light_energy < 0.5 and c.lamps.size() == 1 and c.lamps[0].name == "CampFire", "night grade: weak moon (%.2f), the campfire the one practical light" % sunl.light_energy)
-	# The campfire lights the camp: facing it, the view is brighter with it lit.
-	var fire_l: OmniLight3D = c.lamps[0]
-	place(c, c.spawn.at, 0.0, -12.0)
+	check(sunl.light_energy < 0.5 and c.lamps.size() == 3 and c.lamps.all(func(l): return String(l.name).begins_with("FieldLamp")), "night grade: weak moon (%.2f), the field's three lanterns the practical lights" % sunl.light_energy)
+	# The lanterns light the field: facing them, the view is brighter with them lit.
+	place(c, c.spawn.at + Vector3(0, 0, 10), 180.0, -12.0) # 8 m from them
 	await frame()
-	var lit := shot("fp-campfire.png")
-	fire_l.visible = false
+	var lit := shot("fp-field-lanterns.png")
+	for l in c.lamps: l.visible = false
 	await frame()
-	var dark := shot("fp-campfire-out.png")
-	fire_l.visible = true
-	check(luma(lit) > luma(dark) + 0.01, "the campfire lights the camp (%.3f lit, %.3f out)" % [luma(lit), luma(dark)])
+	var dark := shot("fp-field-lanterns-out.png")
+	for l in c.lamps: l.visible = true
+	check(luma(lit) > luma(dark) + 0.01, "the lanterns light the field (%.3f lit, %.3f out)" % [luma(lit), luma(dark)])
 
 	# Crouch lowers the eye: the same view shifts.
 	place(c, c.spawn.at, 0.0)
@@ -692,55 +728,46 @@ func run(c: Node3D) -> void:
 	shot("fp-sprite-run.png")
 	c.session.restart()
 
-	# Map 1 views, as the player first sees them [spec §1-§3].
+	# Map 1 views, as the player first sees them [plan-map1-hills §2-§3]: the field, the sign, the stairs.
 	c.park_enemies()
-	place(c, c.spawn.at, 0.0, 0.0) # the camp, facing the forest entrance
-	c._map1_step(0.0, c.session.run.time) # the camp's own light fog (the runner does not step the world)
-	for i in 3: await frame()
-	var to_forest := shot("fp-m1-camp-forest.png")
-	place(c, c.spawn.at, 180.0, -6.0) # behind the camp: the path down to the town in the valley
+	home(c)
+	place(c, c.spawn.at + Vector3(0, 0, 8), 0.0, 4.0) # the field, facing the stairs and the sign
 	c._map1_step(0.0, c.session.run.time)
 	for i in 3: await frame()
-	var to_town := shot("fp-m1-camp-town.png")
-	var town_n: Node3D = c.map1.get_node_or_null("Town")
-	var houses: Array = (town_n.find_children("house_*", "Node3D", false, false) + town_n.find_children("Keep", "Node3D", false, false)) if town_n else []
-	for h in houses: h.visible = false
+	var start_view := shot("fp-m1-field-start.png")
+	var sign_n: Node3D = c.map1.find_child("Sign", true, false)
+	place(c, c.map1.SIGN_AT + Vector3(0.3, 0, 2.6), 10.0, -6.0) # the sign close up
+	c._map1_step(0.0, c.session.run.time)
+	for i in 3: await frame()
+	var sign_view := shot("fp-m1-sign.png")
+	sign_n.visible = false
 	await frame()
-	var no_town := shot("fp-m1-camp-town-hidden.png")
-	for h in houses: h.visible = true
-	check(distinct(to_forest, to_town) and exact_diff(to_town, no_town) > 20, "the camp: the forest entrance ahead, the town's houses in view in the valley behind (%d samples)" % exact_diff(to_town, no_town))
-	var pw0: Dictionary = c.map1.pathways[0]
-	var pw_at: Vector3 = c.map1.path_point(pw0.pts, 12.0)
-	place(c, pw_at, 0.0, 0.0) # Pathway #0, lined with bamboo
-	for i in 3: await frame()
-	c._map1_step(0.0, c.session.run.time)
-	shot("fp-m1-pathway.png")
-	# The sharpest seeded bend of Pathway #0: no sky through the bamboo, no stems in the lane.
-	var bend_i := 1
-	var bend_x := 0.0
-	var in_fog: float = c.map1.CAMP_FOG_BLEND_M + 3.0 # past the camp's long view: in the pathway's own 20 m fog
-	for i in range(1, pw0.pts.size()):
-		var dl: Vector3 = pw0.pts[i] - pw0.pts[i - 1]
-		if float(c.map1.path_project(pw0.pts, pw0.pts[i - 1]).along) < in_fog: continue
-		if absf(dl.x) > bend_x:
-			bend_x = absf(dl.x)
-			bend_i = i
-	var bd: Vector3 = pw0.pts[bend_i] - pw0.pts[bend_i - 1]
-	place(c, pw0.pts[bend_i - 1], rad_to_deg(atan2(-bd.x, -bd.z)), 2.0)
+	var no_sign := shot("fp-m1-sign-hidden.png")
+	sign_n.visible = true
+	check(exact_diff(sign_view, no_sign) > 200, "the weathered sign \"Stillmoon Heights\" and its warning are drawn (%d samples)" % exact_diff(sign_view, no_sign))
+	place(c, c.map1.STAIRS_FOOT + Vector3(0, 0, -8), 0.0, 10.0) # on the stairs, looking up them
 	c._map1_step(0.0, c.session.run.time)
 	for i in 3: await frame()
-	var bend_shot := shot("fp-m1-bend.png")
-	var top_l := luma(bend_shot.get_region(Rect2i(0, 0, bend_shot.get_width(), bend_shot.get_height() / 6)), 1.0)
-	check(top_l < 0.2, "the sharpest bend: dark bamboo overhead, no bright sky or curtain through it (top luma %.3f)" % top_l)
-	var lane_clear := true
-	for st in c.map1.find_children("Bamboo", "MultiMeshInstance3D", true, false):
-		var mmb: MultiMesh = (st as MultiMeshInstance3D).multimesh
-		for k in range(0, mmb.instance_count, 7):
-			var xf: Transform3D = mmb.get_instance_transform(k)
-			var up: Vector3 = xf.basis.y # the culm's axis (its length)
-			var o: Vector3 = xf.origin - up.normalized() * (up.length() * 0.5 - 0.3 - 1.6) # the stem at eye height
-			if float(c.map1.path_project(pw0.pts, o).gap) < c.map1.WALL_OFF: lane_clear = false
-	check(lane_clear, "no bamboo stems inside the lane")
+	var stairs_view := shot("fp-m1-stairs.png")
+	place(c, c.map1.STAIRS_FOOT + Vector3(-9.0, 0, 4.0), -25.0, 8.0) # beside the stairs [Sir, 2026-11-30]: the hillside, no barrier
+	c._map1_step(0.0, c.session.run.time)
+	for i in 3: await frame()
+	shot("fp-m1-hill-side.png")
+	place(c, c.map1.STAIRS_FOOT + Vector3(6.0, 0, -14.0), -20.0, 14.0) # on a shoulder, looking up the hill
+	c._map1_step(0.0, c.session.run.time)
+	for i in 3: await frame()
+	shot("fp-m1-hill-up.png")
+	place(c, c.map1.STAIRS_FOOT + Vector3(0, 0, -(c.map1.STAIRS_UNLOAD_M + 2.0)), 180.0, -6.0) # high up, looking back down: only fog
+	c._map1_step(0.0, c.session.run.time)
+	for i in 6: await frame()
+	var back_view := shot("fp-m1-stairs-fog-behind.png")
+	check(distinct(start_view, stairs_view) and not c.map1.camp_loaded and c.map1.stairs.find_child("FogWall", false, false) != null, "the stairs climb out of the field; high up the field is gone behind and a fog wall closes the way down")
+	check(luma(back_view, 0.5) < luma(start_view, 0.5) + 0.2, "looking back down the stairs: fog, no field (%.3f)" % luma(back_view, 0.5))
+	place(c, c.map1.STAIRS_FOOT + Vector3(0, 0, -(c.map1.STAIRS_TOP_M - 2.0)), 0.0, 6.0) # near the top: the fog closing in
+	c._map1_step(0.0, c.session.run.time)
+	for i in 3: await frame()
+	shot("fp-m1-stairs-top.png")
+	await sky_captures(c)
 	place(c, field(c) + Vector3(0, 0, 20), 0.0, 2.0) # the combat chunk: grass, hills, a few rocks
 	c._map1_step(0.0, c.session.run.time)
 	for i in 3: await frame()
@@ -759,6 +786,8 @@ func run(c: Node3D) -> void:
 	c._map1_step(0.0, c.session.run.time)
 	for i in 3: await frame()
 	shot("fp-m1-crest.png")
+	var phase_was: String = c.rules.phase
+	c.rules.phase = "combat" # a fight's chunk (its fog banks), as the player sees it in a fight
 	place(c, hollow_at + Vector3(0, 0, 7), 0.0, -2.0)
 	c.pcombat.rig.visible = false # the held book's live ink and the wand sway: only the fog may change
 	for i in 30:
@@ -769,6 +798,7 @@ func run(c: Node3D) -> void:
 		c._map1_step(1.0 / 60.0, c.session.run.time)
 		await RenderingServer.frame_post_draw
 	var fog_b := shot("fp-m1-fog-moved.png")
+	c.rules.phase = phase_was
 	c.pcombat.rig.visible = true
 	check(changed_pixels(fog_a, fog_b) > 30 and c.map1.fog.sheets_live() > 0, "the fog moves while standing still (%d samples change in 5 s; %d sheets drifting)" % [changed_pixels(fog_a, fog_b), c.map1.fog.sheets_live()])
 	# Settings menu: the pause menu and the settings panel draw above the art post layer.
@@ -801,6 +831,9 @@ func run(c: Node3D) -> void:
 	c.publish(0.0)
 	await frame()
 	var with_hud := shot("fp-hud.png")
+	shot("hud-no-objectives.png") # [Sir, 2026-11-30] the Objectives panel is gone
+	await hud3d_captures(c)
+	check(c.hud.objective_card == null and not c.hud.mission.is_visible_in_tree(), "no Objectives panel at the top left [Sir, 2026-11-30]")
 	var screen := get_viewport().get_visible_rect().size
 	var bar_r: Rect2 = c.hud.vitals.panel_rect()
 	check(changed_pixels(no_hud, with_hud) >= 10 and Rect2(Vector2.ZERO, screen).encloses(bar_r) and c.hud.find_child("ActionBar", true, false) == null, "the HUD draws on screen: the wand vitals by the wand %s; no loadout bar [2026-11-20]" % bar_r)
@@ -848,7 +881,7 @@ func run(c: Node3D) -> void:
 	c.player.health.reset()
 	c.show_death_panel()
 	c.death_fall.manual = true
-	while c.death_fall.t < 2.3: c.death_fall.step(0.05)
+	while c.death_fall.t < c.death_fall.OPEN_AT + 0.7: c.death_fall.step(0.05)
 	await frame()
 	shot("fp-death-grimoire.png")
 	check(c.death_fall.active() and not c.death_panel.visible, "death: the grimoire lies open on the ground, no panel")
@@ -1035,7 +1068,15 @@ func run(c: Node3D) -> void:
 	c.grimoire_panel.start_assembly("const_life_drain")
 	for i in 3: await frame()
 	var ashot := shot("fp-code-assembly.png")
-	check(distinct(gshot, ashot) and vw.right_vp.find_child("line_0", true, false) != null, "the Code Assembly draws on the page")
+	check(distinct(gshot, ashot) and vw.right_vp.find_child("line_0", true, false) != null and vw.right_vp.find_child("rule_0", true, false) != null, "the Code Assembly draws on the page, a rule above each piece")
+	# [Sir, 2026-11-30] teaching patterns: assembled, it runs and shows its output before the page unlocks.
+	var agp: CanvasLayer = c.grimoire_panel
+	agp.attempt.order = range(agp.attempt.order.size())
+	agp.submit()
+	for i in 3: await frame()
+	shot("fp-code-assembly-run.png")
+	check(vw.right_vp.find_child("AssemblyRun", true, false) != null and vw.right_vp.find_child("Unlock", true, false) != null and not c.session.grimoire.is_unlocked("const_life_drain"), "assembled: the program runs on the page (its output), the page still sealed until Unlock")
+	agp.cancel_assembly()
 	var gpn: Control = c.grimoire_panel.panel
 	var grect := Rect2(gpn.position, gpn.size)
 	c.grimoire_panel.show_tab("player_id")
@@ -1088,6 +1129,17 @@ func run(c: Node3D) -> void:
 	await frame()
 	await frame()
 	var cshot := shot("fp-spell-chant.png")
+	# [Sir, 2026-11-30] teaching patterns: one blank at a time; the right pick shows its line working.
+	c.session.meta.chant_tier["magic_pow"] = 1 # two blanks
+	c.grimoire_panel._draw_chant()
+	c.grimoire_panel.refresh()
+	c.grimoire_panel.choose(String(c.grimoire_panel.problem.answers[0]))
+	await frame()
+	await frame()
+	shot("fp-spell-chant-mid-blank.png")
+	var works: Label = c.grimoire_panel.page_control("ChantWorks")
+	var guide: Label = c.grimoire_panel.page_control("ChantGuide")
+	check(works != null and guide != null and guide.text.begins_with("Blank 2 of 2: Line"), "mid-chant: the first blank's line working (%s); the guide for the next (%s)" % [works.text if works else "-", guide.text if guide else "-"])
 	grect = Rect2(gpn.position, gpn.size)
 	check(c.grimoire_panel.mode == "chant" and distinct(ashot, cshot) and Rect2(Vector2.ZERO, scr).encloses(grect), "the Spell Chant view draws on screen (%s)" % grect)
 	c.session.handle_action("grimoire")
@@ -1134,18 +1186,631 @@ func run(c: Node3D) -> void:
 	check(c.enemies.values().all(func(e): return e.anim.is_playing()), "every Sprite starts the level posed by an animation")
 	c.session.restart()
 	await route_hud_captures(c)
+	await mortis_captures(c)
+	await compass_captures(c)
+	await breakthrough_captures(c)
+	await barrier_captures(c)
+	await spread_captures(c)
+	await tutorial_captures(c)
 	c.session.restart()
 	finish()
 
-## Map 1's compass [plan-map1-branching-route §5, Phase 5]: the boss guide, hostiles growing with
+## The Grimoire's spreads for kids [Sir, 2026-11-30]: all 10 pages (the spell on the left, the code inside on the
+## right), one "More" view, and one spread at 1280x720 and 1920x1080.
+func spread_captures(c: Node3D) -> void:
+	var PL = load("res://scripts/core/page_library.gd")
+	var s = c.session
+	s.restart()
+	await get_tree().physics_frame
+	for id in PL.IDS:
+		s.grimoire.find(id)
+		s.meta.unlock(id)
+	var gp: CanvasLayer = c.grimoire_panel
+	s.handle_action("grimoire")
+	var vw: Node = gp.view
+	for i in int((vw.TUCK_WAIT_S + vw.OPEN_TOTAL_S) * 60.0) + 30:
+		c.pcombat.rig.step(1.0 / 60.0)
+		vw.step(1.0 / 60.0)
+	var fits := true
+	for id in PL.E_IDS:
+		gp.select_page(id)
+		vw.flip = {}
+		vw.rebuild()
+		vw.step(0.05)
+		for i in 3: await frame()
+		shot("spread-%02d-%s.png" % [gp.page_number(id), id])
+		for side in [vw.left_vp, vw.right_vp]:
+			var body: Control = (side as SubViewport).get_child(0).get_child(0)
+			if body.get_combined_minimum_size().y > body.size.y + 1.0 or (side as SubViewport).get_child(0).find_children("*", "ScrollContainer", true, false).size() > 0: fits = false
+	gp.select_page("string_curse_of_ra")
+	vw.flip = {}
+	vw.rebuild()
+	vw.toggle_more()
+	vw.step(0.05)
+	for i in 3: await frame()
+	shot("spread-more-string_curse_of_ra.png")
+	var more_ok: bool = vw.right_vp.find_child("PageStats", true, false) != null
+	vw.toggle_more()
+	var win := get_window()
+	var size0: Vector2i = win.size
+	for res in [Vector2i(1280, 720), Vector2i(1920, 1080)]:
+		win.size = res
+		for i in 4: await frame()
+		vw.step(0.05)
+		for i in 2: await frame()
+		shot("spread-string_curse_of_ra-%dx%d.png" % [res.x, res.y])
+	win.size = size0
+	for i in 3: await frame()
+	check(fits and more_ok, "the Grimoire's 10 spreads (the spell, the code inside) and the More view are drawn; nothing scrolls")
+	# [Sir, 2026-11-30] teaching patterns: a sealed page's Code Assembly, each piece with its rule; then its run.
+	s.meta.unlocked.erase("const_life_drain")
+	gp.select_page("const_life_drain")
+	gp.start_assembly("const_life_drain")
+	vw.flip = {}
+	vw.rebuild()
+	vw.interrupt() # not the idle inspection (10 s without input): the open book
+	vw.idle = 0.0
+	for i in 90:
+		c.pcombat.rig.step(1.0 / 60.0)
+		vw.step(1.0 / 60.0)
+	for i in 3: await frame()
+	shot("spread-assembly-pieces.png")
+	var rules_ok: bool = vw.right_vp.find_child("rule_0", true, false) != null
+	gp.attempt.order = range(gp.attempt.order.size())
+	gp.submit()
+	vw.rebuild()
+	vw.idle = 0.0
+	for i in 30:
+		c.pcombat.rig.step(1.0 / 60.0)
+		vw.step(1.0 / 60.0)
+	for i in 3: await frame()
+	shot("spread-assembly-run.png")
+	var rbody: Control = (vw.right_vp as SubViewport).get_child(0).get_child(0)
+	check(rules_ok and vw.right_vp.find_child("AssemblyRun", true, false) != null and vw.right_vp.find_child("Unlock", true, false) != null and rbody.get_combined_minimum_size().y <= rbody.size.y + 1.0, "the Code Assembly on the page: a rule above each piece; assembled, its run and Unlock, all on the page")
+	gp.finish_assembly()
+	s.handle_action("grimoire")
+
+## A sealed portal's 5 m barrier [Sir, 2026-11-30]: seen at 8 m and 25 m through the open (60 m) fog, then gone once
+## the seal breaks.
+func barrier_captures(c: Node3D) -> void:
+	var B = load("res://scripts/core/breakthrough.gd")
+	c.park_enemies()
+	c.session.restart()
+	await get_tree().physics_frame
+	var t: RefCounted = c.route
+	var c2: int = int(t.main_line()[2].id)
+	var c3: int = int(t.main_line()[3].id)
+	t.clear_chunk(c2)
+	c._m1_arrive(c2)
+	await get_tree().physics_frame
+	for i in 6: c.session.step(1.0 / 60.0)
+	c.rules.phase = "cooldown"
+	c.rules.phase_t = 30.0
+	var key: String = B.key(c2, c3)
+	c.chant._lock(key, "2-3")
+	for i in 120: c.session.step(1.0 / 60.0) # the fog open to 60 m
+	c.park_enemies()
+	var mp: Node3D = c.map1.main_portal()
+	var front: Vector3 = mp.global_transform.basis.z
+	front.y = 0.0
+	front = front.normalized()
+	c.pcombat.rig.visible = false
+	var yaw: float = rad_to_deg(mp.rotation.y)
+	var shots := {}
+	for dist in [8.0, 25.0]:
+		place(c, mp.global_position + front * dist, yaw, 6.0)
+		c._map1_step(0.0, c.session.run.time)
+		for i in 3: await frame()
+		shots[dist] = shot("barrier-sealed-%dm.png" % int(dist))
+	place(c, mp.global_position + front * 8.0, yaw, 6.0)
+	c.chant_unlock(key)
+	c._map1_step(0.0, c.session.run.time)
+	for i in 3: await frame()
+	var open_shot := shot("barrier-gone-8m.png")
+	check(not mp.barrier.visible and exact_diff(shots[8.0], open_shot) > 500 and exact_diff(shots[25.0], open_shot) > 100, "a sealed portal's chant-blue barrier reads at 8 m and 25 m (%d / %d samples); gone once the seal breaks" % [exact_diff(shots[8.0], open_shot), exact_diff(shots[25.0], open_shot)])
+	c.pcombat.rig.visible = true
+
+## The Breakthrough Chant's window [Sir, 2026-11-30; plan-breakthrough-chanting §4, §10]: a problem (with a page
+## not yet found: its chip dim), an interpreter error under the editor, the cooldown's countdown, at 1280x720 and
+## 1920x1080.
+## The tutorial's two dialogue styles [Sir, 2026-11-30; plan-tutorial §1, §10 phase 1] at 1280x720 and 1920x1080:
+## the Grimoire talking (the world blurred, its live model above the parchment box) and a callout pointing at a
+## world object (lit and outlined, the rest a little dimmed, no blur).
+func tutorial_captures(c: Node3D) -> void:
+	c.park_enemies()
+	c.session.restart()
+	await get_tree().physics_frame
+	var s: RefCounted = c.session
+	var ui: CanvasLayer = c.tutorial_ui
+	var keep: Dictionary = s.meta.tutorial.duplicate(true)
+	s.meta.tutorial = {"done": [], "at": ""}
+	var cam: Camera3D = get_viewport().get_camera_3d()
+	var mark := Node3D.new()
+	c.add_child(mark)
+	mark.global_position = cam.global_position - cam.global_basis.z * 6.0 + cam.global_basis.x * 1.8 - cam.global_basis.y * 0.6
+	mark.add_to_group("world:page:main_function")
+	var win := get_window()
+	var size0: Vector2i = win.size
+	for res in [Vector2i(1280, 720), Vector2i(1920, 1080)]:
+		win.size = res
+		for i in 3: await frame()
+		c.tutorial.start("pages")
+		c.tutorial.line_i = 2 # a warning line: the model leans back
+		c._tutorial_show()
+		for i in 4: await frame()
+		ui.space() # the whole line shown, its ▶ marker up
+		for i in 20: await frame()
+		var talk := shot("tutorial-talk-%dx%d.png" % [res.x, res.y])
+		var box_r: Rect2 = ui.box.get_global_rect()
+		var vh: float = get_viewport().get_visible_rect().size.y # the canvas (stretched to the window)
+		check(ui.talking() and box_r.size.y > vh * 0.2 and box_r.end.y <= vh and ui.portrait.get_global_rect().end.y <= box_r.position.y + 30.0 and ui.marker.visible, "%dx%d: the Grimoire talks: the box along the bottom (%.0f px), its model above it, the line whole with its marker" % [res.x, res.y, box_r.size.y])
+		while c.tutorial.talking():
+			ui.space()
+			ui.space()
+		for i in 6: await frame()
+		var point := shot("tutorial-point-%dx%d.png" % [res.x, res.y])
+		check(ui.style == "point" and ui.target_on and ui.bubble.get_global_rect().intersection(ui.target_rect).has_area() == false and distinct(talk, point), "%dx%d: a callout beside the page, not over it; the page outlined and lit" % [res.x, res.y])
+		c.tutorial.stop()
+		for i in 2: await frame()
+		# Phase 2: a story panel with Astra's art [Sir, 2026-11-30]: panel 5 (the hands and the book at its bottom), whole and
+		# sharp, above the narrator's line box; then the skip question.
+		var st: CanvasLayer = c.story_ui
+		c.play_story()
+		while st.scene_i < 4: st.next()
+		st.finish_line() # the line whole for the shot
+		for i in 3: await frame()
+		var simg := shot("story-panel-%dx%d.png" % [res.x, res.y])
+		var vs2: Vector2 = get_viewport().get_visible_rect().size
+		var ar: Rect2 = st.art.get_global_rect()
+		var tex: Vector2 = st.art.texture.get_size() if st.art.texture else Vector2.ZERO
+		var kx: float = ar.size.x / tex.x if tex.x > 0.0 else 0.0
+		var whole: bool = st.art.visible and is_equal_approx(kx, ar.size.y / tex.y) and is_equal_approx(kx, roundf(kx)) and Rect2(Vector2.ZERO, vs2).encloses(ar) and ar.end.y <= st.box.get_global_rect().position.y
+		# Sharp: at 1920x1080 (window = canvas) every art pixel is a k x k block of one colour (sampled 40 blocks).
+		var sharp: bool = st.art.texture_filter == CanvasItem.TEXTURE_FILTER_NEAREST
+		if res.y == 1080 and whole:
+			var r2 := RandomNumberGenerator.new()
+			r2.seed = 3
+			var ki := int(kx)
+			for n in 40:
+				var px := int(ar.position.x) + r2.randi_range(0, int(tex.x) - 1) * ki
+				var py := int(ar.position.y) + r2.randi_range(0, int(tex.y) - 1) * ki
+				var c0: Color = simg.get_pixel(px, py)
+				for dy in ki:
+					for dx in ki:
+						var cc: Color = simg.get_pixel(px + dx, py + dy)
+						if absf(cc.r - c0.r) + absf(cc.g - c0.g) + absf(cc.b - c0.b) > 0.03: sharp = false
+		check(String(st.scene().id) == "the_find" and whole and sharp and not st.speaker_tab.visible, "%dx%d: panel 5's art whole (%.0fx%.0f at x%d, aspect kept, above the line box) and sharp" % [res.x, res.y, ar.size.x, ar.size.y, int(kx)])
+		st.set_asking(true)
+		for i in 3: await frame()
+		shot("story-skip-ask-%dx%d.png" % [res.x, res.y])
+		check(st.ask.visible and Rect2(Vector2.ZERO, get_viewport().get_visible_rect().size).encloses(st.ask.get_global_rect()), "%dx%d: Skip the story? asked in the page" % [res.x, res.y])
+		st.skip()
+		for i in 2: await frame()
+		# Phase 3: the magical preview above the open book, mid-step, for each of its three uses.
+		var MP = load("res://scripts/ui/magic_preview.gd")
+		var pv: CanvasLayer = c.preview
+		pv.auto = false
+		var bp: Dictionary = load("res://scripts/core/breakthrough.gd").problem_by_id(String((load("res://scripts/core/breakthrough.gd").bank().problems as Array)[0].id))
+		var rng := RandomNumberGenerator.new()
+		rng.seed = 7
+		var uses := {"assembly": ["Unlocking MEDICAL RESERVE", MP.for_assembly(load("res://scripts/core/code_assembly.gd").variants("variable_medical_reserve")[0]), 4],
+			"chant": ["A stat chant", MP.for_chant(load("res://scripts/core/chant_engine.gd").draw(1, ["scorch_and_burn", "variable_medical_reserve"], rng)), 1],
+			"breakthrough": ["Breaking a seal", MP.for_breakthrough(bp, c.chant_hud.SKELETON), 2]}
+		for u in uses:
+			pv.play(uses[u][0], uses[u][1])
+			for i in int(uses[u][2]): pv.next_step()
+			pv.advance(0.5) # faded in, the step's line part-typed
+			for i in 3: await frame()
+			shot("preview-%s-%dx%d.png" % [u, res.x, res.y])
+			var pr2: Rect2 = pv.panel.get_global_rect()
+			check(Rect2(Vector2.ZERO, get_viewport().get_visible_rect().size).encloses(pr2) and pr2.position.y < get_viewport().get_visible_rect().size.y * 0.2, "%dx%d: the %s preview sits above the book, on screen" % [res.x, res.y, u])
+			pv.close()
+		pv.auto = true
+		# "Restart Tutorial" [Sir, 2026-12-01]: the pause menu's button, then its in-menu confirm.
+		var pm: CanvasLayer = c.pause_menu
+		s.handle_action("pause")
+		pm.buttons.tutorial.grab_focus()
+		for i in 3: await frame()
+		shot("pause-restart-tutorial-%dx%d.png" % [res.x, res.y])
+		var vs3: Rect2 = get_viewport().get_visible_rect()
+		check(pm.visible and pm.buttons.tutorial.is_visible_in_tree() and vs3.encloses(pm.buttons.tutorial.get_global_rect()), "%dx%d: the pause menu shows \"Restart Tutorial\" on screen" % [res.x, res.y])
+		pm._on("tutorial")
+		for i in 3: await frame()
+		shot("pause-restart-tutorial-confirm-%dx%d.png" % [res.x, res.y])
+		check(pm.confirm.visible and pm.confirm_yes.visible and vs3.encloses(pm.confirm.get_global_rect()) and not pm.confirm.get_global_rect().intersects(pm.buttons.restart.get_global_rect()), "%dx%d: its confirm (\"%s\", Restart / Cancel) on screen, under the button" % [res.x, res.y, pm.confirm_label.text])
+		pm._on("tutorial_no")
+		pm._on("resume")
+		for i in 2: await frame()
+	win.size = size0
+	mark.queue_free()
+	s.meta.tutorial = keep
+	for i in 3: await frame()
+
+func breakthrough_captures(c: Node3D) -> void:
+	var B = load("res://scripts/core/breakthrough.gd")
+	var hud: CanvasLayer = c.chant_hud
+	var pr: Dictionary = B.problem_by_id("second_seal")
+	var titles := {}
+	for pg in pr.pages: titles[pg] = String(c.session.grimoire.page(String(pg)).title)
+	var draft := "#include <iostream>
+#include <string>
+using namespace std;
+
+int main() {
+  string foe = \"Forest Ghoul\"; // the foe
+  int beams = 4.7;
+  char rune = 'K';
+  cout << foe.length();
+  cout << \" \"
+  cout << beams;
+  return 0;
+}"
+	var win := get_window()
+	var size0: Vector2i = win.size
+	for res in [Vector2i(1280, 720), Vector2i(1920, 1080)]:
+		win.size = res
+		for i in 3: await frame()
+		hud.open(pr, "Depth 5", c.session.meta.unlocked, titles, draft)
+		for i in 3: await frame()
+		shot("breakthrough-problem-%dx%d.png" % [res.x, res.y])
+		var unowned: int = hud.chips.get_children().filter(func(ch): return String(ch.name).begins_with("Chip_unowned")).size()
+		var owned: int = hud.chips.get_children().filter(func(ch): return String(ch.name).begins_with("Chip_owned")).size()
+		check(hud.is_open() and owned >= 1 and unowned >= 1 and hud.editor.text == draft and hud.vars_label.text.contains("int beams = 4.7;") and hud.expect_label.text == "12 4 K", "%dx%d: the chant's window: %d owned and %d unowned page chips, the variables, the expected output, the editor" % [res.x, res.y, owned, unowned])
+		var r: Dictionary = B.check(pr, draft)
+		hud.set_result(String(r.message))
+		for i in 2: await frame()
+		shot("breakthrough-error-%dx%d.png" % [res.x, res.y])
+		check(String(r.kind) == "error" and hud.result_label.text.contains("Line 10"), "an interpreter error under the editor: %s" % r.message)
+		hud.set_countdown(7.0)
+		for i in 2: await frame()
+		shot("breakthrough-countdown-%dx%d.png" % [res.x, res.y])
+		check(hud.countdown_label.visible and hud.countdown_label.text == "Hostiles return in 7", "the countdown: %s" % hud.countdown_label.text)
+		hud.close()
+		# [Sir, 2026-11-30] teaching patterns: after a wrong chant, its output beside the expected one with a hint;
+		# the Remember page's example code opened.
+		var miss: String = String(pr.solution).replace("cout << rune;", "rune = rune;")
+		var wr: Dictionary = B.check(pr, miss)
+		hud.open(pr, "Depth 5", c.session.meta.unlocked, titles, miss, wr)
+		hud.toggle_example()
+		for i in 3: await frame()
+		var wimg := shot("breakthrough-wrong-try-%dx%d.png" % [res.x, res.y])
+		# [Sir, 2026-11-30] the written skeleton reads dim: its text is measurably darker than the chant's own lines.
+		var skel_l := text_luma(wimg, hud.editor, 0)
+		var body_l := text_luma(wimg, hud.editor, 4)
+		check(hud.skeleton_line(0) and not hud.skeleton_line(4) and skel_l > 0.0 and body_l > 0.0 and skel_l < body_l * 0.75, "%dx%d: the skeleton line's text is dimmer than a chant line's (%.3f vs %.3f)" % [res.x, res.y, skel_l, body_l])
+		hud.task_scroll.ensure_control_visible(hud.example_label)
+		for i in 3: await frame()
+		shot("breakthrough-example-code-%dx%d.png" % [res.x, res.y])
+		check(hud.last_box.visible and String(hud.last_label.text).contains("Did you print rune?") and hud.example_label.get_parent().visible, "a wrong chant's output beside the expected one, with a hint; the example code open")
+		hud.close()
+	win.size = size0
+	for i in 3: await frame()
+
+## The compass with the full HUD [Sir, 2026-11-30: after the Objectives removal]: in the field at the start
+## and in a combat chunk. (The suite hides it for its world-pixel checks; here it is shown as in play.)
+func compass_captures(c: Node3D) -> void:
+	c.park_enemies()
+	c.session.restart()
+	await get_tree().physics_frame
+	c.route_hud.suppressed = false
+	c.hud.visible = true
+	place(c, c.spawn.at, 0.0, 4.0)
+	c.publish(0.0)
+	for i in 3: await frame()
+	shot("hud-compass-field.png")
+	var field_ok: bool = c.route_hud.visible and c.route_hud.active()
+	var main1: int = int(c.route.main_line()[1].id)
+	c._m1_arrive(main1)
+	await get_tree().physics_frame
+	for i in 300: c.session.step(1.0 / 60.0) # through the arrival's blackout: In-Combat
+	c.park_enemies()
+	place(c, c.player.global_position, 0.0, 4.0)
+	c.publish(0.0)
+	for i in 3: await frame()
+	shot("hud-compass-combat.png")
+	check(field_ok and c.route_hud.visible and c.rules.phase == "combat", "the compass shows in the field and in a combat chunk (%s)" % c.rules.phase)
+	c.route_hud.suppressed = true
+
+## The turned panel's numbers: the inner edge's height over the outer's, the smallest glyph unit (in screen px at a
+## window `width` wide) among the bars' numbers and tags and the strip's captions and XP line, the panel's rect.
+func hud3d_metrics(vt: Control, pc: Control, width: float) -> Dictionary:
+	var inner_x: float = 175.0 if vt.wand_left else -2.0
+	var outer_x: float = -2.0 if vt.wand_left else 175.0
+	var inner_h: float = vt.point(inner_x, 34).y - vt.point(inner_x, -2).y
+	var outer_h: float = vt.point(outer_x, 34).y - vt.point(outer_x, -2).y
+	var px: float = width / vt.size.x
+	var unit_strip: float = 177.0 / pc.size.x
+	var glyphs := [ # [x, y, unit] in reference space: the bars' numbers and tags, the strip's captions and XP line
+		[8.0, 1.0, 1.9], [8.0, 20.0, 1.45], [148.0, 4.0, 1.25], [148.0, 22.0, 1.25],
+		[-2.0 + 9.0 * unit_strip, -32.0, pc.CAPTION_UNIT * unit_strip], [-2.0 + 96.0 * unit_strip, -32.0, pc.CAPTION_UNIT * unit_strip], [-2.0 + 120.0 * unit_strip, -19.0, pc.XP_UNIT * unit_strip]]
+	var smallest := INF
+	for g in glyphs:
+		var a: Vector2 = vt.point(g[0], g[1])
+		smallest = minf(smallest, minf(a.distance_to(vt.point(g[0] + g[2], g[1])), a.distance_to(vt.point(g[0], g[1] + g[2]))) * px)
+	return {"ratio": inner_h / maxf(outer_h, 0.001), "glyph": smallest, "rect": vt.panel_rect()}
+
+## The vitals block turned in 3D [Sir, 2026-11-30]: the variants (yaw/pitch), then the chosen one out of and
+## in combat at 1280x720 and 1920x1080. The near (outer) edge is taller than the far (inner) one.
+func hud3d_captures(c: Node3D) -> void:
+	var vt: Control = c.hud.vitals
+	var pc: Control = c.hud.progress_card
+	c.pcombat.rig.visible = false
+	var keep := [vt.yaw_deg, vt.pitch_deg, vt.view_d]
+	var win0 := get_window()
+	var size_v: Vector2i = win0.size
+	win0.size = Vector2i(1280, 720) # the variants at the smaller size: readability is judged there
+	for i in 3: await frame()
+	for v in [[22.0, 6.0, 420.0], [30.0, 8.0, 300.0], [34.0, 9.0, 260.0]]:
+		vt.yaw_deg = v[0]
+		vt.pitch_deg = v[1]
+		vt.view_d = v[2]
+		vt.queue_redraw()
+		for i in 2: await frame()
+		shot("hud3d-variant-yaw%d-pitch%d-d%d.png" % [int(v[0]), int(v[1]), int(v[2])])
+		var m: Dictionary = hud3d_metrics(vt, pc, 1280.0)
+		print("HUD3D yaw %d pitch %d d %d: inner/outer %.2f, smallest glyph unit %.2f px at 1280x720, rect %s" % [int(v[0]), int(v[1]), int(v[2]), m.ratio, m.glyph, m.rect])
+	win0.size = size_v
+	for i in 3: await frame()
+	vt.yaw_deg = keep[0]
+	vt.pitch_deg = keep[1]
+	vt.view_d = keep[2]
+	vt.queue_redraw()
+	var mm: Dictionary = hud3d_metrics(vt, pc, 1280.0)
+	var head_scale: float = (vt.header_point(Vector2(pc.size.x * 0.5, pc.size.y)).y - vt.header_point(Vector2(pc.size.x * 0.5, 0)).y) / (pc.size.y * 177.0 / pc.size.x)
+	var bar_scale: float = (vt.point(87, 34).y - vt.point(87, -2).y) / 36.0
+	check(mm.ratio <= 0.85 and head_scale < bar_scale, "the vitals block is one turned panel: its inner edge %.0f%% of its outer (85%% at most); pitched back, the header above the bars recedes (%.3f vs %.3f px per unit)" % [mm.ratio * 100.0, head_scale, bar_scale])
+	check(mm.glyph >= 1.5, "its smallest glyph unit stays readable at 1280x720: %.2f px (1.5 at least)" % mm.glyph)
+	check(Rect2(Vector2.ZERO, vt.size).encloses(mm.rect) and (mm.rect.get_center().x > vt.size.x * 0.5) != vt.wand_left, "fully on screen, on the wand's side %s" % mm.rect)
+	var win := get_window()
+	var size0: Vector2i = win.size
+	for res in [Vector2i(1280, 720), Vector2i(1920, 1080)]:
+		win.size = res
+		for i in 4: await frame()
+		for combat in [false, true]:
+			pc.set_combat(combat, "12 S" if combat else "") # the band as the game sets it ("12 S")
+			vt.queue_redraw()
+			for i in 2: await frame()
+			var img := shot("hud3d-final-%dx%d-%s.png" % [res.x, res.y, "combat" if combat else "calm"])
+			var ox: Array = [vt.header_point(Vector2(pc.size.x, 0)).x, vt.header_point(pc.size).x, vt.point(175, -2).x, vt.point(175, 34).x] if not vt.wand_left else [vt.header_point(Vector2.ZERO).x, vt.header_point(Vector2(0, pc.size.y)).x, vt.point(-2, -2).x, vt.point(-2, 34).x]
+			var drift: float = (ox.max() - ox.min()) * float(img.get_width()) / vt.size.x
+			check(drift <= 1.0, "%dx%d %s: the panel's outer edge stands vertical, from the header's top to the MP bar (%.2f px drift)" % [res.x, res.y, "combat" if combat else "calm", drift])
+			check(img.get_width() == res.x or res == size0, "captured at %dx%d (%dx%d)" % [res.x, res.y, img.get_width(), img.get_height()])
+	pc.set_combat(false, "")
+	win.size = size0
+	for i in 3: await frame()
+	c.pcombat.rig.visible = true
+
+## Mortis the Necromancer [Sir, 2026-11-30; docs/plan-mortis-boss.md]: idle, each skill's telegraph, his
+## orbs, the boss HP bar and the Soul Field, from 7 m in front of him (the held book hidden).
+func mortis_captures(c: Node3D) -> void:
+	c.park_enemies()
+	c._m1_arrive(c.route.boss_id)
+	await get_tree().physics_frame
+	for i in 3: c._map1_step(1.0 / 60.0, c.session.run.time)
+	var m: CharacterBody3D = c.boss()
+	check(m != null, "the Boss node holds Mortis")
+	if m == null: return
+	c.route_hud.suppressed = true
+	c.hud.visible = false
+	c.pcombat.rig.visible = false # the held book would cover him
+	var at: Vector3 = c.player.global_position
+	var mat: Vector3 = at + Vector3(0, 0, -7.0)
+	mat.y = c.map1.height_at(Vector2(mat.x, mat.z))
+	var hold := func() -> void:
+		m.global_position = mat
+		m.velocity = Vector3.ZERO
+		m.facing = Vector3(0, 0, 1)
+		m.act = ""
+		m.fight_t0 = c.session.run.time
+		for k in ["swing_ready", "snatch_ready", "summon_ready", "steal_ready"]: m.set(k, 1.0e9)
+		m.move_speed = 0.0
+		m.health.hp = m.health.max_hp
+		m.shackled = false
+		c.boss_orbs.reset()
+		c.soul_field.end()
+		c.player.health.hp = c.player.health.max_hp
+	hold.call()
+	place(c, at, 0.0, 9.0)
+	for i in 30: c.session.step(1.0 / 60.0)
+	place(c, at, 0.0, 9.0)
+	c.publish(0.0)
+	for i in 3: await frame()
+	var idle := shot("mortis-idle.png")
+	m.visible = false
+	await frame()
+	var gone := shot("mortis-hidden.png")
+	m.visible = true
+	check(exact_diff(idle, gone) > 400 and m.anim.current_animation == "idle", "Mortis stands, idle, 7 m off (%d samples)" % exact_diff(idle, gone))
+	# Each telegraph at a moment inside it: [act, how to start it, seconds in, file].
+	var tele := [["swing", "swing_ready", 0.3, "mortis-tele-staff.png", Vector3(0, 0, -2.6)],
+		["snatch", "snatch_ready", 0.8, "mortis-tele-snatch.png", Vector3(0, 0, -12.0)],
+		["summon", "summon_ready", 1.5, "mortis-tele-summon.png", Vector3(0, 0, -7.0)],
+		["steal_charge", "steal_ready", 2.0, "mortis-tele-steal-charge.png", Vector3(0, 0, -7.0)],
+		["steal_release", "steal_ready", 3.4, "mortis-tele-steal-orbs.png", Vector3(0, 0, -7.0)],
+		["shackle", "", 1.0, "mortis-tele-shackle.png", Vector3(0, 0, -7.0)]]
+	for tl in tele:
+		hold.call()
+		mat = at + (tl[4] as Vector3)
+		mat.y = c.map1.height_at(Vector2(mat.x, mat.z))
+		m.global_position = mat
+		if String(tl[1]) != "": m.set(String(tl[1]), c.session.run.time)
+		else: m.health.hp = m.health.max_hp * 0.49 # Soul Shackle at half HP
+		for i in int(round(float(tl[2]) * 60.0)):
+			c.session.step(1.0 / 60.0)
+			place(c, at, 0.0, 9.0) # the player stands (the swing would knock nothing; the orbs would)
+			c.player.health.hp = c.player.health.max_hp
+		c.publish(0.0)
+		for i in 3: await frame()
+		var img := shot(String(tl[3]))
+		if String(tl[0]) == "steal_release": check(not c.boss_orbs.orbs.is_empty(), "Soul Steal's orbs in flight")
+		check(m.act == String(tl[0]) and m.anim.current_animation == String(tl[0]) and distinct(idle, img) and c.route_hud.winding_up(m) == (String(tl[0]) != "steal_release"), "%s: Mortis plays its clip (%s), the compass's amber %s" % [tl[0], m.clip_of.get(tl[0], "?"), "on" if String(tl[0]) != "steal_release" else "off (firing)"])
+	# The Soul Field: the shackle's burst, looked down on from inside it.
+	for i in 12: c.session.step(1.0 / 60.0)
+	place(c, at, 0.0, -32.0)
+	c.publish(0.0)
+	for i in 3: await frame()
+	var field_img := shot("mortis-soul-field.png")
+	c.soul_field.node.visible = false
+	await frame()
+	var no_field := shot("mortis-soul-field-hidden.png")
+	c.soul_field.node.visible = true
+	check(c.soul_field.active(c.session.run.time) and exact_diff(field_img, no_field) > 300, "the Soul Field lies on the ground round him (%d samples)" % exact_diff(field_img, no_field))
+	# The boss HP bar, with the HUD.
+	c.pcombat.rig.visible = true
+	c.hud.visible = true
+	c.route_hud.suppressed = false
+	m.health.hp = m.health.max_hp * 0.62
+	place(c, at, 0.0, 9.0)
+	for i in 30: c.publish(1.0 / 60.0)
+	for i in 3: await frame()
+	var bar := shot("mortis-hp-bar.png")
+	var bb: Control = c.boss_bar
+	var vw: float = get_viewport().get_visible_rect().size.x
+	var k: float = bar.get_width() / vw # the capture's pixels per logical pixel
+	var red: Color = bar.get_pixel(int((vw * 0.5 - bb.W * 0.5 + 20) * k), int((bb.TOP + 31) * k))
+	var empty: Color = bar.get_pixel(int((vw * 0.5 + bb.W * 0.5 - 20) * k), int((bb.TOP + 31) * k))
+	check(bb.visible and bb.band == "MORTIS THE NECROMANCER" and red.r > 0.8 and red.g < 0.35 and empty.r < 0.5, "the boss bar: MORTIS THE NECROMANCER over his HP (62%%: red %s, the empty end %s)" % [red, empty])
+	c.boss_orbs.reset()
+	c.soul_field.end()
+	c.route_hud.suppressed = true
+
+## Stillmoon Heights' night sky [Sir, 2026-11-30]: the field at the start, the stairs looking up (the
+## fog's two looks: the sky over the fog, chosen, and the fog over the sky), a combat chunk, the moon.
+func sky_captures(c: Node3D) -> void:
+	var env: Environment = (c.find_children("*", "WorldEnvironment", true, false)[0] as WorldEnvironment).environment
+	var moon: DirectionalLight3D = c.map1.find_child("Moon", false, false)
+	var d: Vector3 = moon.global_transform.basis.z
+	check(env.background_mode == Environment.BG_SKY and env.sky != null and (env.sky.sky_material as ShaderMaterial).shader.resource_path.ends_with("sky_env_stillmoon.gdshader"), "Map 1 has its night sky")
+	home(c)
+	place(c, c.spawn.at, 0.0, 14.0) # the field at the start, looking up over the stairs
+	c._map1_step(0.0, c.session.run.time)
+	for i in 3: await frame()
+	shot("fp-m1-sky-field-start.png")
+	place(c, c.map1.STAIRS_FOOT + Vector3(0, 0, -8), 0.0, 22.0) # on the stairs, looking up
+	c._map1_step(0.0, c.session.run.time)
+	for i in 3: await frame()
+	var a_look := shot("fp-m1-sky-stairs-up.png")
+	var chosen: float = env.fog_sky_affect
+	env.fog_sky_affect = 0.85 # the other look: the fog over the sky
+	for i in 3: await frame()
+	var b_look := shot("fp-m1-sky-stairs-up-fogged.png")
+	env.fog_sky_affect = chosen
+	check(luma(a_look, 0.9) > luma(b_look, 0.9) + 0.005 or exact_diff(a_look, b_look) > 2000, "the two looks differ: the sky over the fog, the fog over the sky")
+	var yaw := rad_to_deg(atan2(-d.x, -d.z))
+	place(c, c.spawn.at + Vector3(0, 0, 8), yaw, rad_to_deg(asin(d.y)) - 8.0) # the moon in frame
+	c._map1_step(0.0, c.session.run.time)
+	for i in 3: await frame()
+	var mimg := shot("fp-m1-sky-moon.png")
+	var cam: Camera3D = c.player.camera
+	var at: Vector2 = cam.unproject_position(cam.global_position + d * 100.0) / cam.get_viewport().get_visible_rect().size * Vector2(mimg.get_size())
+	var px := Vector2i(clampi(int(at.x), 0, mimg.get_width() - 1), clampi(int(at.y), 0, mimg.get_height() - 1))
+	var disc: float = mimg.get_pixelv(px).get_luminance()
+	var off: float = mimg.get_pixelv(Vector2i(px.x, clampi(px.y + mimg.get_height() / 6, 0, mimg.get_height() - 1))).get_luminance()
+	check(disc > 0.45 and disc > off + 0.25, "the moon is a bright disc where the Moon light shines from (%.2f against %.2f nearby)" % [disc, off])
+	place(c, field(c) + Vector3(0, 0, 10), 0.0, 14.0) # a combat chunk on its cooldown, its fog open to 60 m
+	c.rules.phase = "cooldown"
+	c.rules.phase_t = 30.0
+	for i in 120: c._map1_step(1.0 / 60.0, c.session.run.time) # the fog settles open
+	for i in 3: await frame()
+	shot("fp-m1-sky-combat.png")
+	check(env.fog_sky_affect < 0.4, "a combat chunk's open fog shows the sky (%.2f)" % env.fog_sky_affect)
+
+## Entering a portal [Sir, 2026-11-30]: the [F] prompt, the light swelling, the arrival; the compass with
+## the gold main-line gem, the Boss node's violet gem, and none in a fight.
+func portal_entry_captures(c: Node3D) -> void:
+	var rh: Control = c.route_hud
+	var t: RefCounted = c.route
+	c.hud.visible = true
+	var mp: Node3D = c.map1.main_portal()
+	check(mp != null, "chunk 1's main-line portal is out")
+	if mp == null: return
+	# Solid [Sir, 2026-11-30]: walked at, from the front and from the side, the player stops at its edge
+	# with the [F] prompt up.
+	var front: Vector3 = mp.global_transform.basis.z
+	front.y = 0.0
+	front = front.normalized()
+	var side: Vector3 = front.cross(Vector3.UP)
+	for v in [["front", front, 0.0], ["side", side, -90.0]]:
+		place(c, mp.global_position + (v[1] as Vector3) * 8.0, rad_to_deg(mp.rotation.y) + float(v[2]), 4.0)
+		c.session.step(1.0 / 60.0)
+		await get_tree().physics_frame
+		for i in 150: c.simulate({"move": Vector2(0, 1)}, 1.0 / 60.0)
+		c.publish(0.0)
+		for i in 3: await frame()
+		shot("blocked-%s.png" % v[0])
+		var l: Vector3 = mp.to_local(c.player.global_position)
+		check(not mp.clear_of(c.player.global_position) and (absf(l.x) > mp.SOLID.x or absf(l.z) > mp.SOLID.z) and c.hud.prompt.text == "F  Enter", "walked at from the %s: stopped at the portal's edge, the [F] prompt up (%s)" % [v[0], c.hud.prompt.text])
+	shot("portal-prompt.png")
+	check(c.hud.prompt.text == "F  Enter", "near the portal: the [F] Enter prompt (%s)" % c.hud.prompt.text)
+	shot("compass-main-marker.png")
+	check(rh.compass_marks.any(func(m): return m[0] == "portal"), "the compass's gold gem marks the main-line portal")
+	c.try_interact(false)
+	c.try_interact(true)
+	c.try_interact(false)
+	while c.portal_entry.active() and c.portal_entry.light() < 0.6:
+		c.session.step(1.0 / 60.0)
+	c.publish(0.0)
+	await frame()
+	var mid := shot("portal-brighten.png")
+	check(c.portal_entry.light() >= 0.6 and luma(mid, 0.6) > 0.35, "the portal's light fills the screen (luma %.2f)" % luma(mid, 0.6))
+	while c.portal_entry.active(): c.session.step(1.0 / 60.0)
+	for i in 40: c.session.step(1.0 / 60.0) # the arrival: In-Combat, the fog opening from 3 m
+	c.publish(0.0)
+	for i in 3: await frame()
+	shot("portal-arrival.png")
+	check(c.rules.phase == "combat" and rh.marker_target().is_empty(), "on the other side: In-Combat at once; in a fight the compass shows no portal gem")
+	shot("compass-no-marker.png")
+	c.park_enemies()
+	var c5: int = int(t.main_line()[5].id)
+	t.clear_chunk(c5)
+	c._m1_arrive(c5) # on its cooldown: its portals out, the Boss node's among them
+	for i in 6: c.session.step(1.0 / 60.0)
+	c.publish(0.0)
+	for i in 3: await frame()
+	shot("compass-boss-marker.png")
+	check(rh.compass_marks.any(func(m): return m[0] == "boss"), "chunk 5's portals out: the compass shows the Boss node's violet gem")
+	c.park_enemies()
+
+## Node portals [plan-map1-hills §5, Phase 4]: each kind seen from 7 m (the arch, the roses, the nebula and
+## its rings, the mist); the way back dimmer and pale.
+func portal_captures(c: Node3D) -> void:
+	var rh: Control = c.route_hud
+	rh.suppressed = true
+	var NP = load("res://scripts/world/node_portal.gd")
+	var base: Vector3 = field(c) + Vector3(30, 0, 30)
+	var lums := {}
+	for kind in ["node", "back", "boss"]:
+		var at: Vector3 = base
+		at.y = c.map1.height_at(Vector2(at.x, at.z))
+		var pt: Node3D = NP.make(c.map1, at, 0.0, kind)
+		place(c, at + Vector3(0, 0, 7.5), 0.0, 14.0)
+		c.rules._go("cooldown") # calm, the arrival's 3 m dip long over: the 60 m view
+		c.rules.phase_t = 30.0
+		for i in 60: c._map1_step(1.0 / 60.0, c.session.run.time) # the fog settles on it
+		for i in 8: await frame()
+		var img := shot("portal-%s.png" % kind)
+		pt.visible = false
+		await frame()
+		var none := get_viewport().get_texture().get_image()
+		check(exact_diff(img, none) > 1500, "a %s portal is drawn: the arch on its steps, roses, the nebula and its rings (%d samples)" % [kind, exact_diff(img, none)])
+		lums[kind] = luma(img, 0.25)
+		pt.free()
+	check(float(lums.node) > float(lums.back), "the way back is the dimmer, paler variant (%.3f vs %.3f)" % [float(lums.back), float(lums.node)])
+	rh.suppressed = false
+
+## Map 1's compass [plan-map1-hills §5, Phase 5]: the boss guide, hostiles growing with
 ## closeness, a wind-up recoloured (the minimap and full map were removed [Sir, 2026-11-29]).
 func route_hud_captures(c: Node3D) -> void:
 	var rh: Control = c.route_hud
 	rh.suppressed = false
 	var t: RefCounted = c.route
 	c.park_enemies()
-	var pw0: Dictionary = c.map1.pathways[0]
-	var at: Vector3 = c.map1.path_point(pw0.pts, 8.0)
+	# Main chunk 1, cleared: its portals out round the player; the compass marks the main line's.
+	var id1: int = int(t.main_line()[1].id)
+	t.clear_chunk(id1)
+	c._m1_arrive(id1)
+	for i in 6: c._map1_step(1.0 / 60.0, c.session.run.time)
+	var at: Vector3 = c.player.global_position
 	place(c, at, 0.0, 0.0)
 	var near_e: CharacterBody3D = c._m1_place("sprite", at + Vector3(4, 0, -6))
 	var far_e: CharacterBody3D = c._m1_place("sprite", at + Vector3(-14, 0, -24))
@@ -1161,10 +1826,10 @@ func route_hud_captures(c: Node3D) -> void:
 	var with_hud := shot("hud-compass.png")
 	var marks: Array = rh.compass_marks
 	var hostiles: Array = marks.filter(func(m): return m[0] == "hostile")
-	var boss: Array = marks.filter(func(m): return m[0] == "boss")
+	var boss: Array = marks.filter(func(m): return m[0] == "portal")
 	var sizes: Array = hostiles.map(func(m): return int(m[2]))
 	var colours: Array = hostiles.map(func(m): return m[3])
-	check(boss.size() == 1 and hostiles.size() == 2 and sizes.max() > sizes.min() and colours.has(rh.WINDUP) and colours.has(rh.HOSTILE), "compass: the boss marker from the start, two aggroed hostiles, the nearer drawn bigger (%s), the one winding up recoloured" % str(sizes))
+	check(boss.size() == 1 and hostiles.size() == 2 and sizes.max() > sizes.min() and colours.has(rh.WINDUP) and colours.has(rh.HOSTILE), "compass: its gem marks the portal that continues the main line [plan-map1-hills §5]; two aggroed hostiles, the nearer drawn bigger (%s), the one winding up recoloured" % str(sizes))
 	rh.visible = false
 	await frame()
 	await frame()
@@ -1178,6 +1843,8 @@ func route_hud_captures(c: Node3D) -> void:
 			if with_hud.get_pixel(x, y) != no_hud.get_pixel(x, y): strip_diff += 1
 	check(strip_diff > 400, "the compass strip is drawn top middle (%d px)" % strip_diff)
 	c.park_enemies()
+	await portal_entry_captures(c)
+	await portal_captures(c)
 	# The switch cinematic [Phase 7]: both characters' explored trees on the painted map, no void frame.
 	var seq: Node = c.switch_seq
 	t.mark_explored(int(t.main_line()[1].id))

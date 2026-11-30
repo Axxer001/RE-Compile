@@ -31,6 +31,24 @@ static func essence(c: Node3D) -> Dictionary:
 		"extra_hp": s.espells.extra_hp, "barrier": [s.espells.barrier_on, s.espells.barrier_hp], "mods": s.stats.modifiers.map(func(mo): return [mo.id, snappedf(float(mo.until), 0.001)]),
 		"level": s.progression.level, "found": s.found, "pages": s.pages.size()}
 
+## Deep equality, floats to one part in a million (the engine's text form can move a float's last digits
+## on reading: a timer's 327.9418 comes back a few millionths off).
+static func same(a: Variant, b: Variant) -> bool:
+	if typeof(a) == TYPE_FLOAT and typeof(b) == TYPE_FLOAT: return absf(float(a) - float(b)) <= 1e-6 * maxf(1.0, absf(float(a))) or (is_inf(float(a)) and float(a) == float(b))
+	if typeof(a) != typeof(b): return false
+	match typeof(a):
+		TYPE_DICTIONARY:
+			if (a as Dictionary).size() != (b as Dictionary).size(): return false
+			for k in a:
+				if not (b as Dictionary).has(k) or not same(a[k], b[k]): return false
+			return true
+		TYPE_ARRAY:
+			if (a as Array).size() != (b as Array).size(): return false
+			for i in (a as Array).size():
+				if not same(a[i], b[i]): return false
+			return true
+	return var_to_str(a) == var_to_str(b)
+
 static func diff(a: Dictionary, b: Dictionary) -> Array:
 	return a.keys().filter(func(k): return var_to_str(a[k]) != var_to_str(b.get(k)))
 
@@ -48,6 +66,20 @@ static func round_trip(check: Callable, c: Node3D, label: String) -> void:
 	var after := essence(c)
 	var d := diff(before, after)
 	check.call(why == "" and d.is_empty(), "%s: a snapshot round trip rebuilds the same world and run (differs: %s)" % [label, str(d)])
+
+## Through a node portal as a player does [Sir, 2026-11-30]: near it, [F], the sequence plays out.
+static func enter(c: Node3D, portal: Node3D) -> void:
+	var q: Vector3 = portal.global_position
+	put(c, q + portal.global_transform.basis.z.normalized() * 2.2) # in front, clear of its solid box
+	var ct: Dictionary = c.chant_target() # a Breakthrough Chant's seal: broken here (test_breakthrough tests the chant)
+	if not ct.is_empty(): c.chant_unlock(String(ct.key))
+	c.try_interact(false)
+	c.try_interact(true)
+	c.try_interact(false)
+	var guard := 0
+	while c.portal_entry.active() and guard < 240:
+		c.session.step(1.0 / 60.0)
+		guard += 1
 
 static func run(check: Callable, c: Node3D) -> void:
 	var s = c.session
@@ -75,39 +107,29 @@ static func run(check: Callable, c: Node3D) -> void:
 	round_trip(check, c, "the camp")
 	var mod: Array = s.stats.modifiers.filter(func(mo): return mo.id == "ch01_test_buff")
 	check.call(mod.size() == 1 and absf(float(mod[0].until) - s.run.time - 4.8) < 0.02, "a 5 s buff still has its time left after the restore (%.2f s): the clock stood still" % (float(mod[0].until) - s.run.time if mod.size() == 1 else -1.0))
-	# ---- Pathway #0 ----
-	var pw0: Dictionary = m.pathways[0]
-	put(c, World.path_point(pw0.pts, 18.0))
+	# ---- the stairs ----
+	put(c, World.STAIRS_FOOT + Vector3(0, 0, -10.0))
 	steps(c, 0.2)
-	check.call(c.rules.phase == "pathway" and bool(pw0.entered), "on Pathway #0")
-	round_trip(check, c, "Pathway #0")
-	# ---- a field in its cooldown, exits open ----
-	m.skip_to_field()
-	c.rules.phase = "cooldown"
-	c.rules.cooldown_left = 73.5
-	c.rules.node_id = int(m.chunk.node)
-	c.route.clear_chunk(int(m.chunk.node))
-	var ways: Array = c.route.ways_out(int(m.chunk.node))
-	c.rules.exits = ways.size()
-	c.rules.queue = []
-	var at: Vector3 = m.end_combat(c.player.global_position, ways)
-	while m.chunk.has("exit_job"):
-		m.flush_jobs()
-		m._advance_exit_build(m.chunk)
-	put(c, at)
+	check.call(c.rules.phase == "pathway", "on the stairs")
+	round_trip(check, c, "the stairs")
+	# ---- a chunk on its cooldown, its portals out ----
+	var id1: int = int(c.route.main_line()[1].id)
+	c.route.clear_chunk(id1)
+	c._m1_arrive(id1)
 	steps(c, 0.2)
-	var exits: Array = m.pathways.filter(func(pw): return pw.get("exit", false))
-	check.call(exits.size() == ways.size() and ways.size() >= 2 and is_instance_valid(m.chunk.get("border")), "a cleared field in its cooldown, the tree's %d ways out built" % ways.size())
-	round_trip(check, c, "a field in its cooldown with exits")
-	# ---- an exit taken, the field behind unloaded ----
-	var ex: Dictionary = m.pathways.filter(func(pw): return pw.get("exit", false))[0]
-	c.rules.phase = "cooldown"
-	put(c, World.path_point(ex.pts, 3.0))
+	var portals: Array = m.chunk.get("portals", [])
+	check.call(c.rules.phase == "cooldown" and portals.size() == c.route.ways_out(id1).size() and portals.size() >= 2, "a chunk on its cooldown, its %d portals out" % portals.size())
+	round_trip(check, c, "a chunk on its cooldown with portals")
+	# ---- through a portal into the next chunk ----
+	var on: Array = (m.chunk.get("portals", []) as Array).filter(func(pt): return bool(pt.main)) # the restore rebuilt them
+	enter(c, on[0].node as Node3D)
 	steps(c, 0.1)
-	put(c, World.path_point(ex.pts, maxf(World.UNLOAD_M, float(ex.length) * 0.5) + 4.0)) # past the midpoint [plan-map1-branching-route §2]
-	steps(c, 0.2)
-	check.call(bool(ex.get("taken", false)) and m.old_chunk.is_empty() and not m.next_chunk.is_empty(), "an exit taken, the field behind unloaded out of sight, the next field built ahead")
-	round_trip(check, c, "an exit pathway, the field behind unloaded")
+	check.call(int(m.chunk.get("node", -1)) == int(on[0].to), "through a portal: the next chunk")
+	steps(c, 4.0) # its fight under way
+	c.rules._go("cooldown") # (a calm moment for the snapshot: the switch rules below refuse a fight)
+	c.rules.queue.clear()
+	for e in c.enemies.values(): if not e.reserve: c._to_reserve(e)
+	round_trip(check, c, "the next chunk")
 	# ---- the switch rules on Map 1 (stage 3): fights, seals, the field closing, the Training Field ----
 	var why_map := {}
 	for ph in ["entering", "starting", "combat", "ending"]:
@@ -115,14 +137,11 @@ static func run(check: Callable, c: Node3D) -> void:
 		c.rules.phase = ph
 		why_map[ph] = c.switch_block_reason()
 		c.rules.phase = keep
-	m.seal_busy_until_ms = Time.get_ticks_msec() + 800
-	why_map.seal = c.switch_block_reason()
-	m.seal_busy_until_ms = 0
 	c.training.active = true
 	why_map.training = c.switch_block_reason()
 	c.training.active = false
 	var cool: String = c.switch_block_reason()
-	check.call(why_map.values().all(func(w): return String(w) != "") and cool == "", "on Map 1 a switch is refused while a fight enters, starts, runs or ends, while the fog seals, in the Training Field; allowed in a pathway (%s) %s" % [cool, str(why_map)])
+	check.call(why_map.values().all(func(w): return String(w) != "") and cool == "", "on Map 1 a switch is refused while a fight enters, starts, runs or ends, in the Training Field; allowed in a calm chunk (%s) %s" % [cool, str(why_map)])
 	# ---- switching: separate progressions, exact returns ----
 	s.progression.level = 4
 	s.meta.unlock("double_initialized_strike")
@@ -130,9 +149,9 @@ static func run(check: Callable, c: Node3D) -> void:
 	c.switch_character_now("wizardess")
 	await tree.physics_frame
 	var fresh: bool = s.progression.level == 1 and c.rules.phase == "camp" and m.camp_loaded and not s.meta.unlocked.has("double_initialized_strike") and c.pcombat.wand.character == "wizardess"
-	check.call(fresh and c.switch_log.back() == ["wizard", "wizardess", "fresh"], "the Wizardess's first switch: a fresh profile at the camp, her own wand (%s)" % str(c.switch_log.back()))
+	check.call(fresh and c.switch_log.back() == ["wizard", "wizardess", "fresh"], "the Wizardess's first switch: a fresh profile at the field, her own wand (%s)" % str(c.switch_log.back()))
 	s.progression.level = 2
-	put(c, World.path_point(m.pathways[0].pts, 25.0))
+	put(c, World.STAIRS_FOOT + Vector3(0, 0, -12.0))
 	steps(c, 0.2)
 	var wess := essence(c)
 	c.switch_character_now("wizard")
@@ -164,11 +183,11 @@ static func run(check: Callable, c: Node3D) -> void:
 	var relaunch := Slots.new()
 	relaunch.root = sl.root
 	var back: Dictionary = relaunch.load_slot("wizard")
-	check.call(var_to_str(back) == var_to_str(snap), "a slot written to disk reads back the same (a relaunch)")
+	check.call(same(back, snap), "a slot written to disk reads back the same (a relaunch)")
 	var f := FileAccess.open(sl.slot_path("wizard"), FileAccess.WRITE)
 	f.store_string("{ not json")
 	f.close()
-	check.call(var_to_str(relaunch.load_slot("wizard")) == var_to_str(snap), "a damaged save falls back to its backup")
+	check.call(same(relaunch.load_slot("wizard"), snap), "a damaged save falls back to its backup")
 	sl.clear("wizard")
 	check.call(relaunch.load_slot("wizard").is_empty(), "a cleared slot (after a death) reads as none")
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(sl.root))

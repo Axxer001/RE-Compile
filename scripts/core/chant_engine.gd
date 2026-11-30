@@ -2,22 +2,17 @@ extends RefCounted
 # Spell Chanting (GDD §3.4.4, Tech Spec §3.3, handoff §6 and §10 R2/R3).
 # A chant blanks tokens out of code from the Grimoire's own pages; the player
 # types them back. Pure and headless: the panel shows a problem and calls check().
-# C++ since 2026-11-14 [Sir]: one tier per page lesson, in course order.
-#   Tiers (what is masked)                  code drawn from              needs unlocked
-#   1 program structure (#include, iostream, main, return)
-#                                           Scorch and Burn, Cultivate   Scorch and Burn
-#   2 syntax (; { } using namespace std)    Ring of Fire                 + Ring of Fire
-#   3 output (cout << endl)                 Quick Step                   + Quick Step
-#   4 comments (// /* */)                   Sage Arts                    + Sage Arts
-#   5 variables (int double string const =) Dragon's Breath              + Dragon's Breath
-#   6 user input (cin >>)                   Firefly                      + Firefly
+# C++ since 2026-11-14 [Sir]; the E-rank pages since 2026-11-28 [S-05]. One tier per lesson, in course order
+# (tiers 8-14 named spells that were removed, and are retired [Sir, 2026-11-30]):
+#   Tier (what is blanked)                   code drawn from                      needs unlocked
+#   1 program structure (#include iostream main return)  Scorch and Burn          Scorch and Burn
+#   2 syntax (; { } using namespace std)     Variable: Medical Reserve           + Medical Reserve
+#   3 output (cout << endl)                  Double: Initialized Strike          + Initialized Strike
+#   4 comments (// /* */)                    Const: Life Drain                   + Life Drain
+#   5 variables (const int double string =)  Medical Reserve, Life Drain         + Char: Rune Amplification
+#   6 user input (cin >>)                    String: Curse of Ra                 + Curse of Ra
 #   7 data types (int float double bool char string auto)
-#                                           Explosion                    + Explosion
-#   8 operators / 9 strings / 10 math       the three Phoenix pages      + each page
-#  11 booleans (bool true false == != < >)  Heads or Tails               + Heads or Tails
-#  12 if / else (if else && || !)           Where are my Coins?          + Where are my Coins?
-#  13 switch (switch case break default)    Let it Ride                  + Let it Ride
-#  14 while loops (while do)                All In                       + All In
+#                                            Initialized Strike, Rune Amp., Curse of Ra
 # Tier 1 draws only from its pages that are unlocked (Cultivate's code once Cultivate is).
 # Difficulty per stat [handoff §6]: level = successful chants on that stat
 # (kept in the profile); tier = min(1 + level / 2, the highest tier the
@@ -39,8 +34,7 @@ const TIER_PAGES := {1: ["scorch_and_burn"], 2: ["scorch_and_burn", "variable_me
 const TIER_SOURCE := {1: ["scorch_and_burn"], 2: ["variable_medical_reserve"], 3: ["double_initialized_strike"], 4: ["const_life_drain"],
 	5: ["variable_medical_reserve", "const_life_drain"], 6: ["string_curse_of_ra"], 7: ["double_initialized_strike", "char_rune_amplification", "string_curse_of_ra"]}
 const TIER_NAMES := {1: "program structure", 2: "syntax: ; { } and namespace", 3: "output: cout << endl", 4: "comments",
-	5: "variables: types and =", 6: "user input: cin >>", 7: "data types", 8: "operators", 9: "strings", 10: "math functions",
-	11: "booleans: bool, true/false, comparisons", 12: "if / else", 13: "switch / case", 14: "while loops"}
+	5: "variables: types and =", 6: "user input: cin >>", 7: "data types"}
 # The tier whose blanks are variable names (they must be readable from the rest
 # of the snippet). None yet: C++ variables arrive with a later page's lesson.
 const VAR_TIER := -1
@@ -53,13 +47,6 @@ const PATTERNS := {
 	5: "\\b(const)\\b(?=\\s+\\w+\\s+\\w+\\s*=)|\\b(int|double|string)\\b(?=\\s+[A-Za-z_]\\w*\\s*=)|\\s(=)\\s",
 	6: "\\b(cin)\\b|(>>)",
 	7: "\\b(int|float|double|bool|char|string|auto)\\b(?=\\s+[A-Za-z_]\\w*\\s*=)",
-	8: "\\s([-+*/%])\\s|(\\+\\+|--)(?=;)|\\s([-+*/]=)\\s",
-	9: "\\b(string)\\b(?=\\s+[A-Za-z_])|\\.(length)\\b|<(string)>|\\s(\\+=?)\\s",
-	10: "\\b(max|min|sqrt|pow|round)\\b(?=\\()|<(cmath)>",
-	11: "\\b(bool|true|false|boolalpha)\\b|\\s(==|!=|<=|>=)\\s|\\s([<>])\\s",
-	12: "\\b(if|else)\\b|(&&|\\|\\|)|(!)(?=[A-Za-z_(])",
-	13: "\\b(switch|case|break|default)\\b",
-	14: "\\b(while|do)\\b",
 }
 const PLATEAU_HINT := "Unlock more pages to deepen your chants."
 
@@ -162,7 +149,58 @@ static func _problem(key: String, d: Dictionary, picks: Array) -> Dictionary:
 		var l: String = lines[p.line]
 		lines[p.line] = l.substr(0, p.token.start) + "[?%d]" % (idx + 1) + l.substr(p.token.end)
 		answers[idx] = String(p.token.text)
-	return {"key": key, "tier": d.tier, "blanks": d.blanks, "plateau": d.plateau, "page": page, "variant": vi, "lines": lines, "answers": answers}
+	var at := []
+	at.resize(picks.size())
+	for idx in picks.size(): at[idx] = int(picks[idx].line)
+	return {"key": key, "tier": d.tier, "blanks": d.blanks, "plateau": d.plateau, "page": page, "variant": vi, "lines": lines, "answers": answers,
+		"at": at} # the line each blank is on
+
+# ---------------------------------------------------------------- one blank at a time [Sir, 2026-11-30]
+# For each blank, the chant says which line it is on, what is missing and why; after a right pick it shows that
+# line working (what it prints, or what its box now holds: the bank's g++ run, tools/make_code_assembly_bank.py).
+const WHY := {"#include": "#include, which brings a library into the program",
+	"iostream": "iostream, the library that has cout in it",
+	"main": "main, the place where the program starts", "return": "return, which ends main",
+	"using": "using, so you can write cout instead of std::cout", "namespace": "namespace, as in using namespace std;",
+	"std": "std, the name cout lives under",
+	";": "a ; at the end, because every instruction ends with one",
+	"{": "a { to open main's block", "}": "a } to close the block",
+	"cout": "cout, which sends text to the screen", "endl": "endl, which starts a new line",
+	"<<": "<<, the arrow that sends text into cout",
+	"//": "//, which starts a note the computer skips", "/*": "/*, which opens a long note", "*/": "*/, which closes the long note",
+	"const": "const, so the box can never change", "=": "=, which puts a value into the box",
+	"int": "int, the box type for whole numbers", "double": "double, the box type for numbers with a dot",
+	"float": "float, a box type for numbers with a dot", "char": "char, the box type for one letter",
+	"string": "string, the box type for text", "bool": "bool, the box type for true or false",
+	"auto": "auto, which lets C++ pick the box type",
+	"cin": "cin, which waits for the player to type", ">>": ">>, the arrow that carries what was typed into the box"}
+const DONE := {"#include": "The library is in: the program can use its tools now.",
+	"iostream": "iostream is in: now cout can show text.", "main": "The computer knows where to start.",
+	"return": "main ends here: the program is done.", "using": "Now cout works without std::.",
+	"namespace": "Now cout works without std::.", "std": "cout is found under std.",
+	";": "That instruction is finished.", "{": "main's block is open.", "}": "The block is closed: the program is whole.",
+	"//": "The note is hidden from the computer.", "/*": "The long note is open.", "*/": "The long note is closed."}
+
+## "Line 4 needs cout, which sends text to the screen." for blank n (0-based).
+static func guide(problem: Dictionary, n: int) -> String:
+	var ans := String(problem.answers[n])
+	return "Line %d needs %s." % [int(problem.get("at", [])[n]) + 1 if n < problem.get("at", []).size() else 0, WHY.get(ans, ans)]
+
+## The line of blank n working, once it is right: what it prints or what its box holds, in kid words.
+static func line_result(problem: Dictionary, n: int) -> String:
+	var at: Array = problem.get("at", [])
+	if n >= at.size(): return ""
+	var li := int(at[n])
+	var vs := CodeAssembly.variants(String(problem.page))
+	var res: Dictionary = (vs[int(problem.variant)] as Dictionary).get("results", {}).get(str(li), {}) if int(problem.variant) < vs.size() else {}
+	if res.has("prints"): return "Line %d runs. The screen shows: %s" % [li + 1, String(res.prints).strip_edges(false, true)]
+	if res.has("box"):
+		var v := String(res.value)
+		match String(res.get("type", "")):
+			"string": v = "\"%s\"" % v if v != "" else "nothing yet (it's empty)"
+			"char": v = "'%s'" % v
+		return "Line %d runs. The box %s now holds %s." % [li + 1, String(res.box), v]
+	return "Line %d is whole. %s" % [li + 1, DONE.get(String(problem.answers[n]), "")]
 
 # Whitespace and surrounding quotes don't matter; code tokens are case-sensitive;
 # a number may be written in any equal form (0.10 = 0.1).

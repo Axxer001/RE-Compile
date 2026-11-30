@@ -18,6 +18,7 @@ static func run(check: Callable, c: Node3D) -> void:
 	s.restart()
 	await tree.physics_frame
 	c.park_enemies()
+	c.chant_unlock("training") # the Breakthrough Chant's seal on it: broken here (test_breakthrough tests the chant)
 	var t: Node3D = c.training
 	var p: CharacterBody3D = c.player
 	check.call(t != null and not t.active and not t.field.visible, "the Training Field exists, hidden while the player is in the forest")
@@ -37,7 +38,7 @@ static func run(check: Callable, c: Node3D) -> void:
 	c.park_enemies()
 	# Sealed in combat.
 	var sh: CharacterBody3D = c.enemies.values()[1]
-	sh.reset_to(c.spawn.at + Vector3(0, 0, -30), 0.0)
+	sh.reset_to(c.spawn.at + Vector3(0, 0, 20), 0.0) # in the field (north of the spawn are the stairs)
 	sh.aggroed = true
 	steps(c, 0.1)
 	p.global_position = TF.FOREST_PORTAL

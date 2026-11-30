@@ -24,7 +24,8 @@ const T := {
 	"cooldown_s": RouteTree.COOLDOWN_S,
 }
 # Visibility, the fog's opaque distance in m [Sir, 2026-11-22; plan-map1-branching-route §2: blackout 3, combat 40].
-const VIS := {"camp": 30.0, "pathway": 20.0, "peace": 60.0, "combat": 40.0, "blackout": 3.0}
+# Stillmoon Heights [plan-map1-hills §4]: 60 m in and out of combat; entry, clear and arrival dip to 3 m.
+const VIS := {"camp": 40.0, "pathway": 14.0, "peace": 60.0, "combat": 60.0, "blackout": 3.0}
 const RAMP_M := 3.0             # entering a pathway or a chunk: visibility moves to the new zone's over these metres
 
 var rng := RandomNumberGenerator.new()
@@ -84,6 +85,31 @@ func enter_chunk(id := -1) -> void:
 	inside_t = 0.0
 	cooldown_left = float(tree.node(id).cooldown_left)
 	_go("boss" if String(tree.node(id).kind) == "boss" else "entering")
+
+## Through a portal (or up the stairs) into chunk `id` [plan-map1-hills §5]: the fog is at 3 m; if the
+## chunk is off its cooldown In-Combat starts at once (no portals until it is cleared); on its cooldown its
+## portals appear. `open`: always the portals (the way back from the Boss node).
+func arrive(id: int, open := false) -> void:
+	node_id = id
+	tree.current = id
+	tree.mark_explored(id)
+	chunks += 1
+	inside_t = 0.0
+	cooldown_left = float(tree.node(id).cooldown_left)
+	if String(tree.node(id).kind) == "boss":
+		_go("boss")
+		return
+	resume = "entering"
+	_go("starting" if tree.ready(id) and not open else "opening")
+	phase_t = swap_s() - 1e-4 # at the blackout's swap: the next step starts the fight (or opens the portals)
+
+## Back at the field (the way back from main chunk 1): no fights there.
+func at_field() -> void:
+	node_id = 0
+	tree.current = 0
+	inside_t = 0.0
+	exits = 0
+	_go("camp")
 
 func _start_combat() -> Dictionary:
 	_go("combat")
@@ -170,8 +196,8 @@ func timed_visibility() -> float:
 			if phase_t < half + up: return lerpf(float(VIS.blackout), float(VIS.combat), smoothstep(half, half + up, phase_t))
 			return float(VIS.combat)
 		"cooldown":
-			if phase_t < half + up: return lerpf(float(VIS.blackout), float(VIS.pathway), smoothstep(half, half + up, phase_t))
-			return float(VIS.pathway)
+			if phase_t < half + up: return lerpf(float(VIS.blackout), float(VIS.peace), smoothstep(half, half + up, phase_t))
+			return float(VIS.peace)
 	return -1.0
 
 ## An enemy died in combat (no page drops: pages lie in their chunks [plan §4]).

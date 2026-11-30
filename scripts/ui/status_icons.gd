@@ -20,6 +20,9 @@ const ICONS := {
 	"Entry Point": {"color": Color(0.9, 0.3, 0.3), "glyph": "E", "label": "Entry Point", "debuff": false, "file": "buff_strength.png"},
 	"Medical Reserve": {"color": Color(0.4, 0.85, 0.5), "glyph": "+", "label": "Medical Reserve", "debuff": false, "file": "buff_guardian_spirit.png"},
 	"Barrier": {"color": Color(0.45, 0.85, 1.0), "glyph": "O", "label": "Barrier", "debuff": false, "file": "buff_nature_shield.png"},
+	# Mortis [2026-11-30]
+	"Siphon": {"color": Color(0.3, 0.9, 0.7), "glyph": "S", "label": "Siphon", "debuff": true, "file": "debuff_bleed.png"},
+	"Soul Field": {"color": Color(0.3, 0.95, 0.72), "glyph": "F", "label": "Soul Field", "debuff": true, "file": "debuff_poison_cloud.png"},
 }
 
 static var _tex := {}

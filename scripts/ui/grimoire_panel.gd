@@ -100,6 +100,7 @@ var chant_slots: Array = []    # the token placed in each blank ("" = empty; kep
 var reject_until := -1.0       # a wrong chant: the card shakes until this session time, then a new problem [Sir, 2026-11-21]
 const SHAKE_S := 0.36          # the rejection shake (the Unity port's: sin(t * 72) * (1 - t / 0.36) * 3 px)
 var chant_started := 0.0       # session time this chant's problem was drawn
+var chant_works := ""          # the last right blank's line, working (ChantEngine.line_result) [Sir, 2026-11-30]
 var hint_shown := false
 var hint_was_ready := false
 var reset_armed := false       # Reset stats asks for a second press
@@ -512,7 +513,7 @@ func _draw_attempt() -> void:
 
 # Click a line: the first click picks it, the second swaps the two.
 func pick(pos: int) -> void:
-	if mode != "assembly" or pos < 0 or pos >= attempt.order.size(): return
+	if mode != "assembly" or pos < 0 or pos >= attempt.order.size() or bool(attempt.get("ran", false)): return
 	if picked < 0:
 		picked = pos
 	elif picked == pos:
@@ -528,19 +529,35 @@ func pick(pos: int) -> void:
 # the misplaced lines, no penalty, keep the arrangement to fix.
 func submit() -> Dictionary:
 	if mode != "assembly": return {"ok": false, "wrong_indices": []}
+	if bool(attempt.get("ran", false)): return {"ok": true, "wrong_indices": [], "output": String(attempt.variant.get("output", ""))}
 	var res: Dictionary = Validator.check(attempt.variant, attempt.order)
 	if res.ok:
-		if grimoire().unlock(selected):
-			session().progression.on_page_unlocked()
-		mode = "browse"
-		attempt = {}
-		status_text = "Page unlocked: %s  (+3 stat points, +150 EXP)" % grimoire().page(selected).title
-		if world.has_method("show_notice"): world.show_notice("Page unlocked: %s" % grimoire().page(selected).title, 2.5)
+		# [Sir, 2026-11-30] assembled: it "runs" first, and the page unlocks once its output has been seen.
+		attempt.ran = true
+		res.output = String(attempt.variant.get("output", ""))
+		status_text = "It runs! See what it shows, then unlock the page."
 	else:
 		wrong = res.wrong_indices
 		status_text = "%d line(s) out of place. No penalty - try again." % wrong.size()
 	refresh()
 	return res
+
+## After the run: the page unlocks (+3 stat points, +150 EXP once [GDD]).
+func finish_assembly() -> bool:
+	if mode != "assembly" or not bool(attempt.get("ran", false)): return false
+	if grimoire().unlock(selected):
+		session().progression.on_page_unlocked()
+	mode = "browse"
+	attempt = {}
+	status_text = "Page unlocked: %s  (+3 stat points, +150 EXP)" % grimoire().page(selected).title
+	if world.has_method("show_notice"): world.show_notice("Page unlocked: %s" % grimoire().page(selected).title, 2.5)
+	refresh()
+	return true
+
+## What the assembled program printed (the bank's g++ run), with the input typed into it when it reads one.
+func assembly_output() -> Dictionary:
+	if attempt.is_empty() or not bool(attempt.get("ran", false)): return {}
+	return {"output": String(attempt.variant.get("output", "")), "input": String(attempt.variant.get("input", ""))}
 
 func cancel_assembly() -> void:
 	mode = "browse"
@@ -602,7 +619,7 @@ func start_chant(stat: String) -> Dictionary:
 	chant_stat = stat
 	mode = "chant"
 	_draw_chant()
-	status_text = ChantEngine.PLATEAU_HINT if problem.get("plateau", false) else "Fill in the blanks."
+	status_text = ChantEngine.PLATEAU_HINT if problem.get("plateau", false) else "Fill in the blanks, one at a time."
 	refresh()
 	return problem
 
@@ -613,6 +630,7 @@ func _draw_chant() -> void:
 	problem["choices"] = ChantEngine.choices(problem, session().meta.unlocked, rng) if not problem.is_empty() else []
 	chant_slots = []
 	for i in problem.get("answers", []).size(): chant_slots.append("")
+	chant_works = ""
 	chant_started = session().run.time # a fresh problem: the hint waits again
 	hint_shown = false
 	hint_was_ready = false
@@ -665,7 +683,7 @@ func submit_chant(answers: Array) -> Dictionary:
 		session().meta.save()
 		var gain: float = session().stats.gain_for(chant_stat, tier)
 		var gain_text := ("+%.2f%%" % (gain * 100.0)) if chant_stat == "spell_mastery" else ("+%.2f" % gain if chant_stat == "mov_spd" else "+%.2f" % gain).trim_suffix(".00")
-		status_text = "The chant takes hold: %s %s." % [STAT_LABELS.get(chant_stat, chant_stat), gain_text]
+		status_text = "The chant takes hold: %s %s." % [STAT_LABELS.get(chant_stat, chant_stat), gain_text] + (("  " + chant_works) if chant_works != "" else "")
 		if world.has_method("show_notice"): world.show_notice("Chant: %s %s" % [STAT_LABELS.get(chant_stat, chant_stat), gain_text], 2.0)
 		mode = "browse"
 		problem = {}
@@ -705,23 +723,30 @@ func _shake_card() -> void:
 func _shake_step(k: float, face: Control, x0: float) -> void:
 	if is_instance_valid(face): face.position.x = x0 + sin(k * 72.0) * (1.0 - k / SHAKE_S) * 3.0
 
-# ---- tapping tokens into the blanks [Sir, 2026-11-14; 2026-11-21] ----------------------------------
-# A choice fills the first empty blank; tapping a filled blank empties it. The
-# code above shows each placed token in its blank. Filling the last blank submits
-# the chant at once (no Chant button).
+# ---- tapping tokens into the blanks [Sir, 2026-11-14; 2026-11-21; one at a time 2026-11-30] -----------
+# One blank at a time: the card says which line it is on, what is missing and why (ChantEngine.guide). A right
+# pick stays in its blank and its line is shown working (ChantEngine.line_result) while the next blank comes up;
+# a wrong pick fizzles the chant at once. The right pick in the last blank completes it (no Chant button).
 func choose(token: String) -> int:
 	if mode != "chant" or problem.is_empty() or rejecting(): return -1
 	var i := chant_slots.find("")
 	if i < 0: return -1
 	chant_slots[i] = token
+	if not ChantEngine.matches(token, String(problem.answers[i])):
+		submit_chant(chant_slots.duplicate()) # wrong: the chant fizzles
+		return i
+	chant_works = ChantEngine.line_result(problem, i)
 	if slots_full(): submit_slots()
 	else: refresh()
 	return i
 
-func clear_slot(i: int) -> void:
-	if i < 0 or i >= chant_slots.size() or rejecting(): return
-	chant_slots[i] = ""
-	refresh()
+## The blank being filled now (-1 when none).
+func current_blank() -> int:
+	return chant_slots.find("") if mode == "chant" and not problem.is_empty() else -1
+
+## A placed token is always right (a wrong one fizzles at once), so a blank is never emptied by hand.
+func clear_slot(_i: int) -> void:
+	pass
 
 func slots_full() -> bool:
 	return not chant_slots.is_empty() and not chant_slots.has("")
@@ -733,10 +758,12 @@ func submit_slots() -> Dictionary:
 # The problem's lines with each placed token shown in its blank: [?1] -> [cout].
 func slot_lines() -> Array:
 	var out: Array = []
+	var cur := current_blank()
 	for l in problem.get("lines", []):
 		var t := String(l)
 		for i in chant_slots.size():
 			if String(chant_slots[i]) != "": t = t.replace("[?%d]" % (i + 1), "[%s]" % chant_slots[i])
+			elif i == cur: t = t.replace("[?%d]" % (i + 1), "[ ?? ]") # the blank to fill now
 		out.append(t)
 	return out
 
@@ -751,13 +778,14 @@ func _chant_slots_row(col: VBoxContainer) -> void:
 		var tok := String(chant_slots[i])
 		var b := Button.new()
 		b.name = "slot_%d" % (i + 1)
-		b.text = ("%d: %s" % [i + 1, tok]) if tok != "" else ("%d: ____" % (i + 1))
+		b.text = ("%d: %s" % [i + 1, tok]) if tok != "" else ("%d: ____" % (i + 1) if i == current_blank() else "%d: ...." % (i + 1))
 		b.custom_minimum_size = Vector2(170, 56)
 		b.add_theme_font_override("font", mono)
 		b.add_theme_font_size_override("font_size", 24)
-		for st in ["normal", "hover", "pressed", "focus"]: b.add_theme_stylebox_override(st, _box(Color("fbfaf6"), CARD_INK, 2, 4, 8))
-		for fc in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]: b.add_theme_color_override(fc, CARD_INK)
-		b.tooltip_text = "Tap to empty this blank"
+		var now := i == current_blank()
+		for st in ["normal", "hover", "pressed", "focus"]: b.add_theme_stylebox_override(st, _box(Color("f3e3a0") if now else Color("fbfaf6"), BRASS if now else CARD_INK, 3 if now else 2, 4, 8))
+		for fc in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]: b.add_theme_color_override(fc, CARD_INK if tok != "" or now else Color(CARD_INK, 0.45))
+		b.tooltip_text = "The blank to fill now" if now else ("Right!" if tok != "" else "Comes next")
 		b.pressed.connect(clear_slot.bind(i))
 		row.add_child(b)
 
@@ -1433,6 +1461,8 @@ func _assembly_view(col: VBoxContainer) -> void:
 	_text(col, "Click a line, then the line to swap it with.", 14, INK_SOFT, serif)
 	var shown := assembly_lines()
 	for k in shown.size():
+		var rl := CodeAssembly.rule(shown[k]) # the piece's rule, above it [Sir, 2026-11-30]
+		if rl != "": _text(col, "// " + rl, 12, INK_SOFT, serif)
 		var b := _button(col, "%02d  %s" % [k + 1, shown[k]])
 		b.add_theme_font_override("font", mono)
 		b.add_theme_font_size_override("font_size", 13)
@@ -1446,7 +1476,11 @@ func _assembly_view(col: VBoxContainer) -> void:
 	var act := HBoxContainer.new()
 	act.add_theme_constant_override("separation", 10)
 	col.add_child(act)
-	_button(act, "Submit").pressed.connect(submit)
+	var ran := assembly_output()
+	if not ran.is_empty():
+		_text(col, ("You type: %s\n" % ran.input if String(ran.input) != "" else "") + "Screen shows: " + String(ran.output).strip_edges(), 15, INK, mono)
+		_button(act, "Unlock the page").pressed.connect(finish_assembly)
+	else: _button(act, "Submit").pressed.connect(submit)
 	_button(act, "Cancel").pressed.connect(cancel_assembly)
 
 # Previous page at the bottom-left corner, next at the bottom-right [Sir].
@@ -1680,7 +1714,7 @@ func _cell(table: Control, text: String, w: float, font: Font) -> PanelContainer
 func _card_chant(col: VBoxContainer) -> void:
 	_gap(col, 15)
 	_card_text(_card_row(col), "SPELL CHANT", 46, CARD_INK, sans_black)
-	_card_text(_card_row(col), "Speak the missing syntax to raise a stat.", 20, CARD_INK, sans_bold)
+	_card_text(_card_row(col), "Put back the missing code, one piece at a time.", 20, CARD_INK, sans_bold)
 	_gap(col, 7)
 	_pill(col, "CHANTING FOR: %s" % STAT_LABELS[chant_stat].to_upper(), 22)
 	_gap(col, 4)
@@ -1717,9 +1751,17 @@ func _card_chant(col: VBoxContainer) -> void:
 	cl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	cl.custom_minimum_size.x = inner.x - 14 # room for the scroll bar
 	scroll.add_child(cl)
-	_gap(col, 17)
-	_pill(col, "TAP THE SYNTAX INTO THE BLANKS", 22)
-	_gap(col, 9)
+	_gap(col, 8)
+	if chant_works != "": # the last right blank's line, working
+		var wl := _card_text(_card_row(col), chant_works, 18, Color("2e6b34"), sans_bold)
+		wl.name = "ChantWorks"
+		wl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	var cur := current_blank()
+	if cur >= 0: # which line, what is missing, and why
+		var gl := _card_text(_card_row(col), "Blank %d of %d: %s" % [cur + 1, chant_slots.size(), ChantEngine.guide(problem, cur)], 20, MAROON, sans_bold)
+		gl.name = "ChantGuide"
+		gl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_gap(col, 6)
 	_chant_slots_row(col)
 	_gap(col, 9)
 	_chant_choices(col)

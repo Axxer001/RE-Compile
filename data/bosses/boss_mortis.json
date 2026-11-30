@@ -1,0 +1,28 @@
+{
+	"_doc": "Mortis the Necromancer [Sir, 2026-11-30; docs/plan-mortis-boss.md]. Multipliers are of Kostas Mortus (scripts/actors/kostas_mortus.gd MORTUS). Times in seconds, distances in metres.",
+	"hp_x_mortus": 10.0,
+	"move_speed": 2.6,
+	"radius": 0.5,
+	"height": 2.6,
+	"spawn_ahead": 22.0,
+	"kill_exp_to_level": true,
+	"staff": {"every": 1.5, "reach": 3.0, "hit_at": 0.45, "damage_x_mortus": 1.5, "arc_deg": 80.0},
+	"siphon": {"pct_per_s": 0.02, "duration": 4.0, "tick": 0.5},
+	"snatch": {"min_range": 10.0, "every": 4.0, "release_at": 0.9, "cast_s": 1.8, "damage": 60.0, "speed": 7.0, "turn": 2.0, "life": 5.0},
+	"summon": {"charge": 2.0, "release_at": 1.85, "cooldown": 20.0, "first_at": 8.0, "count": 3, "max_alive": 6, "odds": {"sprite": 60, "ghoul": 30, "mortus": 10}, "ring": [4.0, 6.0]},
+	"steal": {"charge": 3.0, "orbs": 5, "every": 1.0, "release_at": 0.3, "cooldown": 25.0, "first_at": 15.0, "damage": 40.0, "speed": 14.0, "life": 6.0, "range": 30.0},
+	"shackle": {"at_hp": 0.5, "cast": 1.5, "burst_at": 1.1, "radius": 15.0, "duration": 15.0, "mov_mult": 0.7},
+	"hit_react": {"min_gap": 1.2, "length": 0.4},
+	"clips": {
+		"idle": ["Idle", "Idle_loop"],
+		"walk": ["Walk", "Walk_loop"],
+		"snatch": ["Cast_Plasma"],
+		"death": ["Death"],
+		"swing": ["Staff_Swing", "Cast_Plasma"],
+		"summon": ["Summon_Charge", "Cast_Plasma"],
+		"steal_charge": ["SoulSteal_Charge", "Idle", "Idle_loop"],
+		"steal_release": ["SoulSteal_Release", "Cast_Plasma"],
+		"hit": ["Hit_React"],
+		"shackle": ["Shackle_Cast", "Cast_Plasma"]
+	}
+}

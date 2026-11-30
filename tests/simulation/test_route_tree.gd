@@ -43,7 +43,7 @@ static func _layout(check: Callable) -> void:
 				if n.kind == "main":
 					var ex: int = (n.exits as Array).size()
 					var mains: int = (n.exits as Array).filter(func(e): return bool(e.main)).size()
-					if ex < 2 or ex > 3 or mains != 1:
+					if ex < 1 or ex > 2 or mains != 1:
 						all_ok = false
 						why = "main chunk %d: %d exits, %d main" % [n.id, ex, mains]
 				if n.kind == "side":
@@ -59,7 +59,11 @@ static func _layout(check: Callable) -> void:
 					if float(e.length) < 40.0 or float(e.length) > 60.0: all_ok = false
 					if (to.back.edge as Vector2i) != -(e.edge as Vector2i): all_ok = false
 			if t.boss_id != int(line.back().id): all_ok = false
-	check.call(all_ok, "route tree (80 trees): one correct line camp > 5 chunks > Boss; every main chunk 2-3 exits, exactly one main; side chunks 1-2 deep, dead ends; pathways 40-60 m; exits match the grid %s" % why)
+			for n in t.nodes:
+				if (n.cell as Vector2i).y > 0:
+					all_ok = false
+					why = "a node south of the start's row"
+	check.call(all_ok, "route tree (80 trees): one correct line camp > 5 chunks > Boss; every main chunk 1-2 exits (2-3 portals with the way back), exactly one main; nothing south of the start; side chunks 1-2 deep, dead ends; pathways 40-60 m; exits match the grid %s" % why)
 	var first: Dictionary = a.node(int(a.main_line()[1].id))
 	var outs: Array = a.ways_out(int(first.id))
 	check.call(outs.size() == (first.exits as Array).size() + 1 and int(outs.back()[2]) == 0, "route tree: main chunk 1's ways out include the way back to the camp (backtracking all the way)")

@@ -16,6 +16,7 @@ extends Node
 ## view_pages.gd builds the pages from, and it forwards every action there.
 
 const Pages = preload("res://scripts/ui/view_pages.gd")
+const PageLibrary = preload("res://scripts/core/page_library.gd")
 const BOOK := preload("res://assets/held_grimoire/rose_compass_grimoire.glb")
 const CodeAssembly = preload("res://scripts/core/code_assembly.gd")
 const PAGE_PX := Vector2i(860, 1248)
@@ -217,8 +218,19 @@ func _fill(v: SubViewport, page: Control) -> void:
 		c.queue_free()
 	v.add_child(page)
 
+## The left page [Sir, 2026-11-30]: the Loadout beside the Contents; on a page's spread, "the spell".
 func _build_left() -> void:
-	_fill(left_vp, Pages.loadout(self))
+	if current > 0 and not page_at(current).is_empty(): _fill(left_vp, Pages.spell(self, current))
+	else: _fill(left_vp, Pages.loadout(self))
+
+## The right page's "More" (the precise rules) on the open spread; a new page opens on its code.
+var more := false
+var _more_for := -1
+
+func toggle_more() -> void:
+	more = not more
+	_more_for = current
+	_build_right(current)
 
 func _build_right(idx: int) -> void:
 	_fill(right_vp, Pages.page(self, idx))
@@ -236,6 +248,7 @@ func rebuild() -> void:
 		leaf.visible = false
 	if flip.is_empty():
 		current = gp.page_number(gp.selected)
+		if current != _more_for: more = false
 		_build_right(current)
 	_build_left() # after `current`: the loadout's hint names the page now open
 
@@ -261,7 +274,8 @@ var toc_kind: int:
 var assembly: Dictionary:
 	get:
 		if gp.mode != "assembly" or gp.attempt.is_empty(): return {}
-		return {"id": gp.selected, "lines": gp.assembly_lines(), "picked": gp.picked, "wrong": gp.wrong, "note": gp.status_text if not gp.wrong.is_empty() else ""}
+		return {"id": gp.selected, "lines": gp.assembly_lines(), "picked": gp.picked, "wrong": gp.wrong, "note": gp.status_text if not gp.wrong.is_empty() else "",
+			"ran": gp.assembly_output()} # [2026-11-30] assembled: what it shows before the page unlocks
 
 # One page as view_pages wants it, from the live page resource.
 func _page_dict(id: String) -> Dictionary:
@@ -276,7 +290,8 @@ func _page_dict(id: String) -> Dictionary:
 		# the skill roster's fields [S-01a / S-02]
 		"number": int(pg.roster_no), "cooldown": float(pg.cooldown_s), "type": pg.skill_type if pg.skill_type != "" else pg.kind_name(),
 		"element": pg.element, "concept": pg.concept, "how": Array(pg.how_it_works), "behavior": Array(pg.behavior),
-		"cost": gp.cost_text(pg), "special_cooldown": float(pg.special_cooldown_s), "framed": int(pg.roster_no) > 0 or gp.E_FRAMED.has(id)}
+		"cost": gp.cost_text(pg), "special_cooldown": float(pg.special_cooldown_s), "framed": int(pg.roster_no) > 0 or gp.E_FRAMED.has(id),
+		"kid": PageLibrary.KID.get(id, {})} # the spreads for kids [Sir, 2026-11-30]
 
 func _pages() -> Array:
 	if _page_cache.is_empty():
@@ -349,6 +364,9 @@ func on_pick(k: int) -> void:
 func on_submit() -> void:
 	gp.submit()
 
+func on_finish_assembly() -> void:
+	gp.finish_assembly()
+
 func on_cancel_assembly() -> void:
 	gp.cancel_assembly()
 
@@ -375,6 +393,7 @@ func _prepare_pages() -> void:
 
 ## Tab: the held book tucks away, then this one rises from the bottom middle.
 func open() -> void:
+	preload("res://scripts/player/grimoire_binding.gd").select(book, gp.session().settings.character)
 	_prepare_pages()
 	var rig = _held_rig()
 	if rig != null: rig.tuck(true)

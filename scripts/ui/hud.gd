@@ -23,14 +23,14 @@ const MAX_NOTICES := 4
 
 const ProgressionStrip = preload("res://scripts/ui/progression_strip.gd")
 var progress_card: ProgressionStrip
-var objective_card: PanelContainer
+var objective_card: PanelContainer # gone [Sir, 2026-11-30]: no Objectives panel; stays null
 var combat_card: PanelContainer
 var combat_text: Label
 var spell_column: VBoxContainer
 var _spell_notices: Dictionary = {}
 var vitals: Control           # the animated wand vitals (WandVitals scene) [2026-11-29]
 var _spells: Object           # the ESpells whose barrier_broken latches the shield's break
-var mission: Label
+var mission: Label               # the mission's text, kept for the logic that reads it; never shown [Sir, 2026-11-30]
 var prompt: Label
 var notice_box: VBoxContainer
 var status_row: HBoxContainer # the player's buffs and debuffs [R12]
@@ -70,11 +70,12 @@ func _ready() -> void:
 	left.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	left.add_theme_constant_override("separation", 8)
 	add_child(left)
-	objective_card = _plaque(left, "OBJECTIVES", Color("#b5cea1"))
-	objective_card.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	objective_card.custom_minimum_size.x = 222
-	mission = objective_card.get_node("%Message")
-	mission.add_theme_font_size_override("font_size", 17)
+	# The Objectives panel is removed on every map [Sir, 2026-11-30]; the mission's progress still runs
+	# (Progression.mission, the rank-up), its text kept on a label that is never drawn.
+	mission = Label.new()
+	mission.name = "MissionText"
+	mission.visible = false
+	add_child(mission)
 	status_row = HBoxContainer.new()
 	status_row.name = "StatusRow"
 	status_row.add_theme_constant_override("separation", 4)
@@ -322,7 +323,6 @@ func refresh(m: Dictionary) -> void:
 	vitals.refresh(m, bool(m.get("wand_left", false)))
 	_set_spell(spell_readout(u))
 	mission.text = m.mission
-	objective_card.visible = not mission.text.is_empty()
 	var in_combat: bool = m.get("in_combat", false)
 	# In combat: a band on the vitals' header, not the floating plaque [Sir, 2026-11-29].
 	combat_card.visible = false

@@ -94,6 +94,35 @@ func _grade(e: Environment) -> void:
 	e.glow_hdr_threshold = 0.9
 	e.adjustment_enabled = false # the post layer desaturates
 
+# Stillmoon Heights' night sky [Sir, 2026-11-30]: the moon, one cloud layer and sparse stars above the
+# fog. The horizon is the fog's colour, so fogged geometry still melts into the background. The fog
+# hides the sky in proportion to how near it is: a dip to 3 m hides it all, the open 60 m shows it.
+const NIGHT_SKY := "res://assets/shaders/map1/sky/sky_env_stillmoon.gdshader"
+const SKY_CLOUDS := "res://assets/BinbunSky/textures/clouds/clouds_01.tres"
+const SKY_STARS := "res://assets/BinbunSky/textures/clouds/clouds_07.tres"
+const SKY_FOG_OPEN := 0.15   # fog_sky_affect with the fog fully open: the moon and clouds read clearly
+const SKY_HIDDEN_AT := 12.0  # m: fog this near hides the sky completely
+const SKY_OPEN_AT := 45.0    # m: fog this far shows it at SKY_FOG_OPEN
+
+## Puts the night sky into `e`, its moon where `moon` shines from.
+func set_night_sky(e: Environment, moon: DirectionalLight3D) -> void:
+	var mat := ShaderMaterial.new()
+	mat.shader = load(NIGHT_SKY)
+	mat.set_shader_parameter("cloud_tex", load(SKY_CLOUDS))
+	mat.set_shader_parameter("star_tex", load(SKY_STARS))
+	mat.set_shader_parameter("horizon", FOG)
+	if moon: mat.set_shader_parameter("moon_dir", moon.global_transform.basis.z) # a light shines along -Z
+	var sky := Sky.new()
+	sky.sky_material = mat
+	sky.radiance_size = Sky.RADIANCE_SIZE_32 # neither ambient nor reflections read it: keep its cubemap tiny
+	e.sky = sky
+	e.background_mode = Environment.BG_SKY
+	e.fog_sky_affect = 1.0 # until the fog first opens
+
+## How much the fog hides the sky when it is opaque at `fog_end` metres.
+static func sky_fog(fog_end: float) -> float:
+	return lerpf(1.0, SKY_FOG_OPEN, clampf((fog_end - SKY_HIDDEN_AT) / (SKY_OPEN_AT - SKY_HIDDEN_AT), 0.0, 1.0))
+
 func _add_post() -> void:
 	var layer := CanvasLayer.new()
 	layer.layer = 0 # above the world view (lofi_view, layer -1, native resolution), below the HUD (1) and panels (6, 10)

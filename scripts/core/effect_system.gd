@@ -23,6 +23,11 @@ const DEFS := {
 		"text": "Rune '{letter}': +{pow}% Magic Pow, +{mp}% Max MP, +{mov}% Mov Spd, +{mastery}% Spell Mastery."},
 	"Medical Reserve": {"name": "Medical Reserve", "kind": "buff",
 		"text": "{pct}% of your max HP and MP stored; it fills in 5 s after your last kill."},
+	# Mortis the Necromancer [2026-11-30; docs/plan-mortis-boss.md]: his staff drains (pow = the player's max HP).
+	"Siphon": {"name": "Siphon", "kind": "debuff", "dps_pct": 0.02, "tick_s": 0.5,
+		"text": "Loses 2% of max HP every second; Mortis heals as much."},
+	"Soul Field": {"name": "Soul Field", "kind": "debuff",
+		"text": "Inside Mortis's Soul Field: Mov Spd -30%."},
 	"Barrier": {"name": "Barrier", "kind": "buff",
 		"text": "Blocks enemy bodies and projectiles: {hp} / {max} HP. 5 MP per second."},
 }

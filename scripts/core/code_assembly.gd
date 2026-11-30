@@ -24,6 +24,35 @@ static func variants(page_id: String) -> Array:
 static func topic(page_id: String) -> String:
 	return String(bank().get(page_id, {}).get("topic", ""))
 
+# [Sir, 2026-11-30] Each piece carries a short rule above it, in kid words: what that kind of line does. Read
+# from the line itself (the first rule that fits), so every bank variant gets them without new data.
+static func rule(line: String) -> String:
+	var t := line.strip_edges()
+	if t == "": return ""
+	if t.begins_with("//") or t.begins_with("/*"): return "a comment: a note for people; the computer skips it"
+	if t == "#include <iostream>": return "brings in iostream, so cout can show text"
+	if t == "#include <string>": return "brings in string, for boxes that hold text"
+	if t.begins_with("#include"): return "brings in a library of ready-made tools"
+	if t == "using namespace std;": return "lets you write cout instead of std::cout"
+	if t.begins_with("int main()"): return "the program starts running here"
+	if t.begins_with("return 0;"): return "main is done: everything went well"
+	if t == "}": return "closes the block that { opened"
+	if t.begins_with("if ("): return "if: runs the part inside { } only when the check is true"
+	if t.contains("cin >>"): return "cin waits for the player to type, then fills the box"
+	if t.begins_with("const "): return "const: a box that can never change"
+	var decl := RegEx.create_from_string("^(int|double|char|string|bool)\\s+[A-Za-z_]\\w*\\s*(=|;)")
+	var m := decl.search(t)
+	if m != null:
+		match m.get_string(1):
+			"int": return "makes a box for a whole number"
+			"double": return "makes a box for a number with a dot"
+			"char": return "makes a box for one letter, in single quotes"
+			"string": return "makes a box for text, in double quotes"
+			"bool": return "makes a box for true or false"
+	if t.begins_with("cout"): return "cout sends text to the screen" + ("; endl starts a new line" if t.contains("endl") else "")
+	if RegEx.create_from_string("^[A-Za-z_]\\w*\\s*=").search(t) != null: return "puts a new value in the box"
+	return ""
+
 # The variant shown on the unlocked page: the Tech Spec block (variant 0).
 static func shown(page_id: String) -> Dictionary:
 	var v := variants(page_id)

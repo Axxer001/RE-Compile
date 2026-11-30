@@ -30,11 +30,11 @@ static func run(check: Callable, c: Node3D) -> void:
 	sorted.sort()
 	check.call(rows.size() == s.grimoire.listed().size() and nums == sorted and nums[0] == 1 and gp.page_number("") == 0, "the contents list every page in page order, ascending: %s" % str(nums))
 	var search: Control = gp.page_control("Search")
-	var tf: OptionButton = gp.page_control("TypeFilter")
-	check.call(tf != null and search != null and tf.get_parent() == search.get_parent() and tf.item_count == 5, "a type filter sits beside the search box (All, Attacks, Skills, Spells, Passives)")
+	# [Sir, 2026-11-30] the Contents page's type-filter dropdown was removed on purpose; the search stays, and the
+	# panel's kind filter (set_kind_filter) still narrows the list.
+	check.call(search != null and gp.page_control("TypeFilter") == null, "the contents keep their search box; the type-filter dropdown is gone (by design)")
 	for k in [0, 1, 2, 3]:
-		tf.select(k + 1)
-		tf.item_selected.emit(k + 1)
+		gp.set_kind_filter(k)
 		var ids: Array = gp.toc_list.get_children().map(func(n): return String(n.name).trim_prefix("toc_")).filter(func(id): return s.grimoire.page(id) != null) # rows of pages only
 		var want: int = s.grimoire.listed().filter(func(id): return int(s.grimoire.page(id).kind) == k).size()
 		var kinds_ok: bool = (not ids.is_empty() or want == 0) and ids.all(func(id): return int(s.grimoire.page(id).kind) == k) # E-rank pages are spells or passives [S-05]
@@ -47,8 +47,7 @@ static func run(check: Callable, c: Node3D) -> void:
 	var both: Array = gp.toc_list.get_children().map(func(n): return String(n.name).trim_prefix("toc_"))
 	check.call(both.size() >= 1 and both.all(func(id): return int(s.grimoire.page(id).kind) == 2 and s.grimoire.page(id).title.to_lower().contains("burn")), "search and filter combine: %s" % str(both))
 	gp.set_search("")
-	tf.select(0)
-	tf.item_selected.emit(0)
+	gp.set_kind_filter(-1)
 	check.call(gp.toc_kind == -1 and gp.toc_list.get_child_count() == s.grimoire.listed().size(), "All types brings every page back")
 
 	# ---- the Spell Chant: tap, don't type ---------------------------------------------------------
@@ -67,14 +66,19 @@ static func run(check: Callable, c: Node3D) -> void:
 	# [Sir, 2026-11-21, the Unity flow]: no Chant or Retry button, only Hint and Cancel.
 	var cancel_btn: Control = gp.page_control("ChantCancel")
 	check.call(gp.page_control("ChantGo") == null and gp.page_control("ChantRetry") == null and gp.page_control("Hint") != null and cancel_btn != null, "the chant's only buttons are Hint and Cancel")
-	var decoy: String = String(ch.filter(func(t): return not t in pr.answers)[0])
-	(gp.page_control("ChantChoices").get_child(ch.find(decoy)) as Button).pressed.emit()
-	check.call(gp.chant_slots[0] == decoy and gp.slot_lines().any(func(l): return String(l).contains("[%s]" % decoy)), "tapping a choice fills the first blank; the code shows it in place")
+	# [Sir, 2026-11-30] one blank at a time: which line, what is missing and why; a right pick shows its line working.
+	var guide0: Label = gp.page_control("ChantGuide")
+	check.call(guide0 != null and guide0.text == "Blank 1 of 2: " + Chant.guide(pr, 0) and guide0.text.contains("Line %d needs " % (int(pr.at[0]) + 1)) and gp.page_control("ChantWorks") == null and gp.slot_lines().any(func(l): return String(l).contains("[ ?? ]")), "the first blank's guide: %s" % (guide0.text if guide0 else "-"))
+	(gp.page_control("ChantChoices").get_child(ch.find(String(pr.answers[0]))) as Button).pressed.emit()
+	var works: Label = gp.page_control("ChantWorks")
+	var guide1: Label = gp.page_control("ChantGuide")
+	check.call(gp.chant_slots[0] == String(pr.answers[0]) and gp.mode == "chant" and works != null and works.text.begins_with("Line %d " % (int(pr.at[0]) + 1)) and guide1 != null and guide1.text.begins_with("Blank 2 of 2"), "a right pick stays in its blank and shows its line working (%s); the next blank's guide comes up" % (works.text if works else "-"))
 	(gp.page_control("slot_1") as Button).pressed.emit()
-	check.call(gp.chant_slots[0] == "", "tapping a filled blank empties it")
+	check.call(gp.chant_slots[0] == String(pr.answers[0]), "a right pick can't be emptied")
+	var decoy: String = String(ch.filter(func(t): return not t in pr.answers)[0])
 	s.progression.chant_streak = 2
-	for i in pr.answers.size(): gp.choose(decoy) # the last pick submits by itself
-	check.call(s.progression.chant_streak == 0 and gp.rejecting() and gp.mode == "chant", "filling the last blank submits at once; a wrong answer fizzles (the streak resets) and the card shakes")
+	gp.choose(decoy)
+	check.call(s.progression.chant_streak == 0 and gp.rejecting() and gp.mode == "chant", "a wrong pick fizzles the chant at once (the streak resets) and the card shakes")
 	gp.finish_rejection()
 	check.call(gp.problem.get("key", "") != pr.key and not gp.chant_slots.is_empty() and not gp.chant_slots.has(decoy) and gp.mode == "chant" and not gp.rejecting(), "after the shake a new chant replaces it by itself, the blanks empty")
 	var pr2: Dictionary = gp.problem

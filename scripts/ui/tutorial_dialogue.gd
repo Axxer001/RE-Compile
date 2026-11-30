@@ -1,0 +1,452 @@
+extends CanvasLayer
+## The Grimoire's two dialogue styles [Sir, 2026-11-30; docs/plan-tutorial.md §1]. Our own art: parchment and
+## bronze, EB Garamond.
+##   talk (A): the world blurred and dimmed, the Grimoire's live 3D model floating above a parchment box along the
+##     bottom ~25% with a "Grimoire" name tab, a typewriter reveal and a ▶ marker. [Space] finishes the line, then
+##     asks for the next (`advance_requested`). The model and the blur run only while talking.
+##   point (B): a callout bubble with an arrow beside the target (a HUD control or a world object), the target
+##     outlined with a soft glow and the rest dimmed a little, no blur. It moves on when the player does the
+##     action (the runner's `notify`), not on Space. Off screen, it points to the screen edge toward the target.
+## The world supplies `resolver`: target string -> {"rect": Rect2 (screen), "on": bool}, or {} when unknown.
+
+signal advance_requested
+signal closed_tip
+
+const BOOK := preload("res://assets/held_grimoire/rose_compass_grimoire.glb")
+const VoiceBlip := preload("res://scripts/ui/voice_blip.gd")
+const SERIF := preload("res://assets/fonts/EBGaramond-Variable.ttf")
+const PARCH := Color("#eadaaf")
+const PARCH_DEEP := Color("#c9b78e")
+const BRONZE := Color("#997243")
+const BRONZE_DARK := Color("#5c3f26")
+const INK := Color("#33291e")
+const GLOW := Color("#f4bf75")
+const CPS := 45.0                 # typewriter: characters a second
+const POSE_PITCH := 62.0          # the open book tipped up to face the reader (degrees)
+const BOX_H := 0.25               # the talk box: this much of the screen's height
+const DIM_POINT := 0.28           # how much a callout dims what isn't its target
+const BLUR_SHADER := """
+shader_type canvas_item;
+uniform sampler2D screen: hint_screen_texture, filter_linear_mipmap;
+void fragment() {
+	vec3 c = textureLod(screen, SCREEN_UV, 3.2).rgb;
+	COLOR = vec4(c * 0.72, 1.0);
+}
+"""
+
+var resolver: Callable
+var style := ""                   # "talk", "point" or "" (hidden)
+var mood := "calm"
+var shown := 0.0                  # characters revealed of the current line
+var step := {}
+
+var blur: ColorRect
+var talk_root: Control
+var portrait: SubViewportContainer
+var viewport: SubViewport
+var book: Node3D
+var box: PanelContainer
+var name_tab: PanelContainer
+var text_label: Label
+var marker: Label
+var point_root: Control
+var shade: Array[ColorRect] = []
+var halo: Control
+var bubble: PanelContainer
+var bubble_title: Label
+var bubble_text: Label
+var bubble_key: Label
+var bubble_close: Button
+var arrow: Control
+var target_rect := Rect2()
+var target_on := false
+var _t := 0.0
+var voice: Node                   # the Grimoire's voice blips as a talk line types (voice_blip.gd)
+
+func _ready() -> void:
+	layer = 60
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	voice = VoiceBlip.new()
+	voice.name = "Voice"
+	add_child(voice)
+	_build_talk()
+	_build_point()
+	hide_all()
+
+# ---------------------------------------------------------------- build
+func _build_talk() -> void:
+	talk_root = Control.new()
+	talk_root.name = "Talk"
+	talk_root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	talk_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(talk_root)
+	blur = ColorRect.new()
+	blur.name = "TalkBlur"
+	blur.set_anchors_preset(Control.PRESET_FULL_RECT)
+	blur.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var sm := ShaderMaterial.new()
+	sm.shader = Shader.new()
+	sm.shader.code = BLUR_SHADER
+	blur.material = sm
+	talk_root.add_child(blur)
+	# The Grimoire's portrait: its own 3D model, rendered live in its own world.
+	portrait = SubViewportContainer.new()
+	portrait.name = "Portrait"
+	portrait.stretch = true
+	portrait.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	talk_root.add_child(portrait)
+	viewport = SubViewport.new()
+	viewport.own_world_3d = true
+	viewport.transparent_bg = true
+	viewport.msaa_3d = Viewport.MSAA_4X
+	viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	portrait.add_child(viewport)
+	var cam := Camera3D.new()
+	cam.position = Vector3(0, 0.02, 0.62)
+	cam.fov = 34.0
+	viewport.add_child(cam)
+	var key := DirectionalLight3D.new()
+	key.rotation_degrees = Vector3(-35, 30, 0)
+	key.light_energy = 1.6
+	key.light_color = Color("#ffe2b0")
+	viewport.add_child(key)
+	var fill := OmniLight3D.new()
+	fill.position = Vector3(-0.35, 0.1, 0.4)
+	fill.light_color = Color("#8fa6ff")
+	fill.light_energy = 0.5
+	viewport.add_child(fill)
+	var env := WorldEnvironment.new()
+	env.environment = Environment.new()
+	env.environment.background_mode = Environment.BG_CLEAR_COLOR
+	env.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.environment.ambient_light_color = Color("#c9b78e")
+	env.environment.ambient_light_energy = 0.55
+	viewport.add_child(env)
+	book = BOOK.instantiate()
+	book.name = "GrimoireModel"
+	viewport.add_child(book)
+	_fit_book()
+	# Posed open, as it is held: its own player seeks the "Equip" clip and stops. The clip is the held book's too
+	# (one imported resource), so it is only played here, never changed (a looping clip wraps the held book shut).
+	for n in book.find_children("*", "AnimationPlayer", true, false):
+		var ap := n as AnimationPlayer
+		if ap.has_animation("Equip"):
+			ap.play("Equip")
+			ap.seek(ap.get_animation("Equip").length, true) # fully open
+			ap.pause()
+		break
+	# The box along the bottom, with its name tab.
+	box = PanelContainer.new()
+	box.name = "TalkBox"
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = PARCH
+	sb.border_color = BRONZE
+	sb.set_border_width_all(4)
+	sb.set_corner_radius_all(10)
+	sb.shadow_color = Color(0, 0, 0, 0.45)
+	sb.shadow_size = 14
+	sb.content_margin_left = 40
+	sb.content_margin_right = 40
+	sb.content_margin_top = 30
+	sb.content_margin_bottom = 22
+	box.add_theme_stylebox_override("panel", sb)
+	talk_root.add_child(box)
+	text_label = Label.new()
+	text_label.name = "TalkText"
+	text_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	text_label.vertical_alignment = VERTICAL_ALIGNMENT_TOP
+	text_label.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	text_label.add_theme_font_override("font", SERIF)
+	text_label.add_theme_color_override("font_color", INK)
+	box.add_child(text_label)
+	name_tab = PanelContainer.new()
+	name_tab.name = "NameTab"
+	name_tab.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var tb := StyleBoxFlat.new()
+	tb.bg_color = BRONZE_DARK
+	tb.border_color = BRONZE
+	tb.set_border_width_all(3)
+	tb.set_corner_radius_all(6)
+	tb.content_margin_left = 18
+	tb.content_margin_right = 18
+	tb.content_margin_top = 4
+	tb.content_margin_bottom = 4
+	name_tab.add_theme_stylebox_override("panel", tb)
+	var nl := Label.new()
+	nl.text = "Grimoire"
+	nl.add_theme_font_override("font", SERIF)
+	nl.add_theme_color_override("font_color", Color("#f5e6cb"))
+	name_tab.add_child(nl)
+	talk_root.add_child(name_tab)
+	marker = Label.new()
+	marker.name = "NextMarker"
+	marker.text = "▶"
+	marker.add_theme_color_override("font_color", BRONZE)
+	talk_root.add_child(marker)
+
+## The model framed in the portrait: centred and scaled to a fixed size, whatever its import units.
+func _fit_book() -> void:
+	var aabb := AABB()
+	var first := true
+	for mi in book.find_children("*", "MeshInstance3D", true, false):
+		var m := mi as MeshInstance3D
+		var bb: AABB = (book.global_transform.affine_inverse() * m.global_transform) * m.get_aabb() if m.is_inside_tree() else m.transform * m.get_aabb()
+		aabb = bb if first else aabb.merge(bb)
+		first = false
+	var big := maxf(aabb.size.x, maxf(aabb.size.y, aabb.size.z))
+	if big <= 0.0: return
+	var k := 0.36 / big
+	book.scale = Vector3.ONE * k
+	book.position = -aabb.get_center() * k
+	book.set_meta("base_position", book.position)
+	book.set_meta("fit_scale", k)
+
+func _build_point() -> void:
+	point_root = Control.new()
+	point_root.name = "Point"
+	point_root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	point_root.mouse_filter = Control.MOUSE_FILTER_IGNORE # the target stays clickable
+	add_child(point_root)
+	for i in 4:
+		var r := ColorRect.new()
+		r.name = "Shade%d" % i
+		r.color = Color(0.02, 0.015, 0.01, DIM_POINT)
+		r.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		point_root.add_child(r)
+		shade.append(r)
+	halo = _Halo.new()
+	halo.name = "TargetGlow"
+	halo.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	point_root.add_child(halo)
+	arrow = _Arrow.new()
+	arrow.name = "CalloutArrow"
+	arrow.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	arrow.set_anchors_preset(Control.PRESET_FULL_RECT)
+	point_root.add_child(arrow)
+	bubble = PanelContainer.new()
+	bubble.name = "Callout"
+	bubble.mouse_filter = Control.MOUSE_FILTER_PASS
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = PARCH
+	sb.border_color = BRONZE
+	sb.set_border_width_all(3)
+	sb.set_corner_radius_all(14)
+	sb.shadow_color = Color(0, 0, 0, 0.4)
+	sb.shadow_size = 10
+	sb.content_margin_left = 20
+	sb.content_margin_right = 20
+	sb.content_margin_top = 12
+	sb.content_margin_bottom = 12
+	bubble.add_theme_stylebox_override("panel", sb)
+	point_root.add_child(bubble)
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 4)
+	bubble.add_child(col)
+	var head := HBoxContainer.new()
+	col.add_child(head)
+	bubble_title = _label(head, 26, BRONZE_DARK)
+	bubble_title.name = "CalloutTitle"
+	bubble_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bubble_close = Button.new()
+	bubble_close.name = "CalloutClose"
+	bubble_close.text = "×"
+	bubble_close.flat = true
+	bubble_close.focus_mode = Control.FOCUS_NONE
+	bubble_close.add_theme_color_override("font_color", BRONZE_DARK)
+	bubble_close.pressed.connect(func() -> void: closed_tip.emit())
+	head.add_child(bubble_close)
+	bubble_text = _label(col, 21, INK)
+	bubble_text.name = "CalloutText"
+	bubble_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	bubble_key = _label(col, 21, BRONZE)
+	bubble_key.name = "CalloutKey"
+
+func _label(parent: Control, size: int, ink: Color) -> Label:
+	var l := Label.new()
+	l.add_theme_font_override("font", SERIF)
+	l.add_theme_font_size_override("font_size", size)
+	l.add_theme_color_override("font_color", ink)
+	parent.add_child(l)
+	return l
+
+# ---------------------------------------------------------------- show
+## Show a runner step: a talk step with its current `line`, or a point step. {} hides everything.
+func show_step(s: Dictionary, line := {}) -> void:
+	step = s
+	match String(s.get("style", "")):
+		"talk":
+			var new_line := style != "talk" or text_label.text != String(line.get("text", ""))
+			style = "talk"
+			talk_root.visible = true
+			point_root.visible = false
+			viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+			mood = String(line.get("mood", "calm"))
+			if new_line:
+				text_label.text = String(line.get("text", ""))
+				shown = 0.0
+				text_label.visible_characters = 0
+				voice.begin(String(line.get("speaker", "grimoire")))
+		"point":
+			style = "point"
+			voice.stop() # callouts are silent
+			talk_root.visible = false
+			viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
+			point_root.visible = true
+			bubble_title.text = String(s.get("title", ""))
+			bubble_text.text = String(s.get("text", ""))
+			bubble_key.text = ("Press [%s]" % s.key) if s.has("key") else ""
+			bubble_key.visible = s.has("key")
+			bubble_close.visible = bool(s.get("optional", false)) # a close × only on optional tips
+			_place()
+		_:
+			hide_all()
+	_layout()
+
+func hide_all() -> void:
+	style = ""
+	step = {}
+	if voice: voice.stop()
+	if talk_root: talk_root.visible = false
+	if point_root: point_root.visible = false
+	if viewport: viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
+
+func talking() -> bool:
+	return style == "talk"
+
+## The talk line is still typing out.
+func typing() -> bool:
+	return talking() and shown < float(text_label.text.length())
+
+## [Space]: mid-line it finishes the line; on a finished line it asks for the next. Returns what it did.
+func space() -> String:
+	if not talking(): return ""
+	if typing():
+		voice.stop() # the rest of the line shows at once, silently
+		shown = float(text_label.text.length())
+		text_label.visible_characters = -1
+		return "finished"
+	advance_requested.emit()
+	return "next"
+
+func _input(event: InputEvent) -> void:
+	if not talking(): return
+	if event is InputEventKey and event.pressed and not event.echo and (event.physical_keycode == KEY_SPACE or event.is_action_pressed("jump")):
+		get_viewport().set_input_as_handled() # Space speaks to the Grimoire only: no jump, nothing else
+		space()
+
+func _process(delta: float) -> void:
+	_t += delta
+	if style != "": _layout() # follows a window resize
+	if talking():
+		if typing():
+			var was := int(shown)
+			shown = minf(shown + CPS * delta, float(text_label.text.length()))
+			voice.reveal(text_label.text, was, int(shown))
+			text_label.visible_characters = int(shown) if typing() else -1
+		marker.visible = not typing()
+		marker.modulate.a = 0.55 + 0.45 * sin(_t * 5.0)
+		_animate_book()
+	elif style == "point":
+		_place()
+		(halo as _Halo).t = _t
+		halo.queue_redraw()
+
+## Idle float with a per-mood bob and tilt: calm drifts, excited bounces, warning leans back.
+func _animate_book() -> void:
+	if book == null: return
+	var base: Vector3 = book.get_meta("base_position", Vector3.ZERO)
+	var amp := {"calm": 0.008, "excited": 0.02, "warning": 0.005}.get(mood, 0.008) as float
+	var speed := {"calm": 1.6, "excited": 4.2, "warning": 1.0}.get(mood, 1.6) as float
+	book.position = base + Vector3(0, sin(_t * speed) * amp, 0)
+	var tilt := {"calm": 0.0, "excited": 6.0, "warning": -9.0}.get(mood, 0.0) as float
+	# Spine upright (a quarter turn about the book's own up), tipped toward the reader, swaying a little.
+	var sway := deg_to_rad(sin(_t * 0.6) * 8.0)
+	var roll := deg_to_rad(sin(_t * speed * 0.5) * (4.0 if mood == "excited" else 1.5))
+	var k: float = book.get_meta("fit_scale", 1.0)
+	book.basis = (Basis(Vector3.UP, sway) * Basis(Vector3.RIGHT, deg_to_rad(POSE_PITCH + tilt + sin(_t * 0.9) * 2.0)) * Basis(Vector3.FORWARD, roll) * Basis(Vector3.UP, PI * 0.5)).scaled(Vector3.ONE * k)
+
+func _layout() -> void:
+	var vs := get_viewport().get_visible_rect().size if is_inside_tree() else Vector2(1920, 1080)
+	var k := vs.y / 1080.0
+	var bh := vs.y * BOX_H
+	var margin := 48.0 * k
+	box.position = Vector2(margin, vs.y - bh - 24.0 * k)
+	box.size = Vector2(vs.x - margin * 2.0, bh)
+	text_label.add_theme_font_size_override("font_size", int(round(34 * k)))
+	name_tab.position = box.position + Vector2(28 * k, -22 * k)
+	(name_tab.get_child(0) as Label).add_theme_font_size_override("font_size", int(round(26 * k)))
+	marker.add_theme_font_size_override("font_size", int(round(28 * k)))
+	marker.position = box.position + box.size - Vector2(56, 52) * k
+	var side := minf(vs.y * 0.42, vs.x * 0.4)
+	portrait.size = Vector2(side, side)
+	portrait.position = Vector2((vs.x - side) * 0.5, box.position.y - side + 18.0 * k)
+	bubble_title.add_theme_font_size_override("font_size", int(round(28 * k)))
+	bubble_text.add_theme_font_size_override("font_size", int(round(22 * k)))
+	bubble_key.add_theme_font_size_override("font_size", int(round(22 * k)))
+	bubble.custom_minimum_size.x = 420.0 * k
+
+## The callout beside its target (above if there's room, else below), the dim around it, the arrow to it.
+func _place() -> void:
+	var vs := get_viewport().get_visible_rect().size if is_inside_tree() else Vector2(1920, 1080)
+	var r: Dictionary = resolver.call(String(step.get("target", ""))) if resolver.is_valid() else {}
+	target_on = bool(r.get("on", false))
+	arrow.visible = not r.is_empty() # an unknown target: the callout alone, centred
+	var want: Rect2 = r.get("rect", Rect2(vs * 0.5, Vector2.ZERO))
+	target_rect = want.grow(8.0) if target_on else Rect2(want.position.clamp(Vector2(24, 24), vs - Vector2(24, 24)), Vector2.ZERO)
+	var tr := target_rect
+	# The dim: four panels around the target (none off screen: nothing to keep lit).
+	var parts := [Rect2(0, 0, vs.x, tr.position.y), Rect2(0, tr.end.y, vs.x, vs.y - tr.end.y),
+		Rect2(0, tr.position.y, tr.position.x, tr.size.y), Rect2(tr.end.x, tr.position.y, vs.x - tr.end.x, tr.size.y)]
+	for i in 4:
+		shade[i].visible = target_on
+		shade[i].position = parts[i].position
+		shade[i].size = parts[i].size.max(Vector2.ZERO)
+	halo.visible = target_on
+	halo.position = tr.position
+	halo.size = tr.size
+	var bs := bubble.get_combined_minimum_size()
+	bubble.size = bs
+	var gap := 46.0
+	var c := tr.get_center()
+	var pos := Vector2(c.x - bs.x * 0.5, tr.position.y - gap - bs.y)
+	if pos.y < 16.0: pos.y = tr.end.y + gap
+	if not target_on: pos = c - bs * 0.5 + (vs * 0.5 - c).normalized() * (bs.length() * 0.5 + gap) # in from the edge
+	pos = pos.clamp(Vector2(16, 16), (vs - bs - Vector2(16, 16)).max(Vector2(16, 16)))
+	bubble.position = pos
+	var a := arrow as _Arrow
+	var bc := Rect2(pos, bs).get_center()
+	a.from = _edge_point(Rect2(pos, bs), c)
+	a.to = tr.get_center() if not target_on else _edge_point(tr, bc)
+	a.queue_redraw()
+
+## Where the segment from a rect's centre toward `toward` leaves the rect.
+static func _edge_point(r: Rect2, toward: Vector2) -> Vector2:
+	var c := r.get_center()
+	var d := toward - c
+	if d.length() < 0.001: return c
+	var sx := (r.size.x * 0.5) / absf(d.x) if absf(d.x) > 0.001 else INF
+	var sy := (r.size.y * 0.5) / absf(d.y) if absf(d.y) > 0.001 else INF
+	return c + d * minf(minf(sx, sy), 1.0)
+
+## The soft glowing outline around a target, gently pulsing.
+class _Halo extends Control:
+	var t := 0.0
+	func _draw() -> void:
+		var r := Rect2(Vector2.ZERO, size)
+		var pulse := 0.6 + 0.4 * sin(t * 4.0)
+		for i in 4:
+			draw_rect(r.grow(2.0 + i * 3.0), Color(GLOW, (0.5 - i * 0.11) * pulse), false, 3.0)
+		draw_rect(r, Color(GLOW, 0.9), false, 2.0)
+
+## The callout's arrow: a bronze line with a head at the target.
+class _Arrow extends Control:
+	var from := Vector2.ZERO
+	var to := Vector2.ZERO
+	func _draw() -> void:
+		if from.distance_to(to) < 4.0: return
+		var d := (to - from).normalized()
+		draw_line(from, to - d * 10.0, BRONZE_DARK, 7.0, true)
+		draw_line(from, to - d * 10.0, GLOW, 3.0, true)
+		var n := Vector2(-d.y, d.x)
+		draw_colored_polygon(PackedVector2Array([to, to - d * 22.0 + n * 12.0, to - d * 22.0 - n * 12.0]), GLOW)

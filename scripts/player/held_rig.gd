@@ -26,6 +26,10 @@ const TUCK_S := 0.3
 var tucked := false
 var _untucking := false
 var on_ground := false          # lying on the ground (the death sequence): no [Q] closed drop
+var death_time := -1.0
+var death_tremor := 0.0
+var death_lift := 0.0
+var death_leaf := -1.0
 var float_up := 0.0              # the death sequence lifts the book off the ground (rig +z) [Sir, 2026-11-29]
 var book_right := false          # [Sir] default: book left, wand right
 var book: Node3D
@@ -225,6 +229,12 @@ func step(delta: float) -> void:
 	book.position = Vector3(BOOK_AT.x * mx, BOOK_AT.y, BOOK_AT.z) + Vector3(-cx * 0.72 * mx, carry.y * 0.72, carry.z * 0.52) + Vector3(0, -0.52 * (1.0 - lift) - (0.0 if float_up > 0.0 or on_ground else CLOSED_DROP * (1.0 - smoothstep(0.0, 1.0, openness))) * lift, 0.04 * snap + float_up)
 	var angles := Vector3(roll.x * 0.63 + snap * 0.10, -roll.y * 0.65 * mx, (-roll.z * 0.68 + impact * 0.20 + (1.0 - lift) * 0.31) * mx)
 	book.basis = (Basis.from_euler(angles) * closed_basis.slerp(book_basis, smoothstep(0, 1, openness))).scaled(Vector3.ONE * BOOK_SCALE)
+	if on_ground:
+		var rock := sin(PI * clampf((death_time - 0.96) / 0.27, 0, 1))
+		book.position.x += mx * 0.013 * death_tremor * sin(death_time * 35.0)
+		book.rotate_object_local(Vector3.FORWARD, mx * (0.23 * rock - 0.21 * death_lift + 0.082 * death_tremor * sin(death_time * 30.0)))
+		if death_leaf >= 0.0 and death_leaf < 1.0:
+			_draw_leaf(fmod(death_leaf * 3.0, 1.0), 1)
 	_redraw += delta
 	if _redraw >= REPAINT_S:
 		_redraw = 0.0

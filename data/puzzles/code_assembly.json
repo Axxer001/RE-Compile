@@ -13,7 +13,23 @@
      "  return 0;",
      "}"
     ],
-    "swap": []
+    "swap": [],
+    "output": "Reserve: 10\n",
+    "results": {
+     "3": {
+      "box": "reserve",
+      "type": "int",
+      "value": "5"
+     },
+     "4": {
+      "box": "reserve",
+      "type": "int",
+      "value": "10"
+     },
+     "5": {
+      "prints": "Reserve: 10\n"
+     }
+    }
    },
    {
     "lines": [
@@ -32,7 +48,26 @@
       3,
       4
      ]
-    ]
+    ],
+    "output": "Ticks: 20\nPower per tick: 0.02\n",
+    "results": {
+     "3": {
+      "box": "ticks",
+      "type": "int",
+      "value": "20"
+     },
+     "4": {
+      "box": "power",
+      "type": "double",
+      "value": "0.02"
+     },
+     "5": {
+      "prints": "Ticks: 20\n"
+     },
+     "6": {
+      "prints": "Power per tick: 0.02\n"
+     }
+    }
    },
    {
     "lines": [
@@ -50,7 +85,23 @@
       3,
       4
      ]
-    ]
+    ],
+    "output": "20 m long, 5 m wide\n",
+    "results": {
+     "3": {
+      "box": "length",
+      "type": "int",
+      "value": "20"
+     },
+     "4": {
+      "box": "width",
+      "type": "int",
+      "value": "5"
+     },
+     "5": {
+      "prints": "20 m long, 5 m wide\n"
+     }
+    }
    },
    {
     "lines": [
@@ -63,7 +114,23 @@
      "  return 0;",
      "}"
     ],
-    "swap": []
+    "swap": [],
+    "output": "MP left: 0\n",
+    "results": {
+     "3": {
+      "box": "mp",
+      "type": "int",
+      "value": "50"
+     },
+     "4": {
+      "box": "mp",
+      "type": "int",
+      "value": "0"
+     },
+     "5": {
+      "prints": "MP left: 0\n"
+     }
+    }
    },
    {
     "lines": [
@@ -81,7 +148,23 @@
       3,
       4
      ]
-    ]
+    ],
+    "output": "5 seconds of fire\n",
+    "results": {
+     "3": {
+      "box": "tick",
+      "type": "double",
+      "value": "0.5"
+     },
+     "4": {
+      "box": "count",
+      "type": "int",
+      "value": "10"
+     },
+     "5": {
+      "prints": "5 seconds of fire\n"
+     }
+    }
    },
    {
     "lines": [
@@ -95,7 +178,28 @@
      "  return 0;",
      "}"
     ],
-    "swap": []
+    "swap": [],
+    "output": "Hits: 2\n",
+    "results": {
+     "3": {
+      "box": "hits",
+      "type": "int",
+      "value": "0"
+     },
+     "4": {
+      "box": "hits",
+      "type": "int",
+      "value": "1"
+     },
+     "5": {
+      "box": "hits",
+      "type": "int",
+      "value": "2"
+     },
+     "6": {
+      "prints": "Hits: 2\n"
+     }
+    }
    },
    {
     "lines": [
@@ -108,7 +212,23 @@
      "  return 0;",
      "}"
     ],
-    "swap": []
+    "swap": [],
+    "output": "15% stored\n",
+    "results": {
+     "3": {
+      "box": "kills",
+      "type": "int",
+      "value": "3"
+     },
+     "4": {
+      "box": "stored",
+      "type": "int",
+      "value": "15"
+     },
+     "5": {
+      "prints": "15% stored\n"
+     }
+    }
    },
    {
     "lines": [
@@ -121,7 +241,23 @@
      "  return 0;",
      "}"
     ],
-    "swap": []
+    "swap": [],
+    "output": "HP: 100\n",
+    "results": {
+     "3": {
+      "box": "hp",
+      "type": "int",
+      "value": "90"
+     },
+     "4": {
+      "box": "hp",
+      "type": "int",
+      "value": "100"
+     },
+     "5": {
+      "prints": "HP: 100\n"
+     }
+    }
    }
   ]
  },
@@ -138,7 +274,18 @@
      "  return 0;",
      "}"
     ],
-    "swap": []
+    "swap": [],
+    "output": "Power: 1.25\n",
+    "results": {
+     "3": {
+      "box": "power",
+      "type": "double",
+      "value": "1.25"
+     },
+     "4": {
+      "prints": "Power: 1.25\n"
+     }
+    }
    },
    {
     "lines": [
@@ -151,7 +298,23 @@
      "  return 0;",
      "}"
     ],
-    "swap": []
+    "swap": [],
+    "output": "Multiplier: 1.25\n",
+    "results": {
+     "3": {
+      "box": "level",
+      "type": "double",
+      "value": "1"
+     },
+     "4": {
+      "box": "level",
+      "type": "double",
+      "value": "1.25"
+     },
+     "5": {
+      "prints": "Multiplier: 1.25\n"
+     }
+    }
    },
    {
     "lines": [
@@ -169,7 +332,23 @@
       3,
       4
      ]
-    ]
+    ],
+    "output": "40 m by 2.5 m\n",
+    "results": {
+     "3": {
+      "box": "width",
+      "type": "double",
+      "value": "2.5"
+     },
+     "4": {
+      "box": "length",
+      "type": "double",
+      "value": "40"
+     },
+     "5": {
+      "prints": "40 m by 2.5 m\n"
+     }
+    }
    },
    {
     "lines": [
@@ -187,7 +366,23 @@
       3,
       4
      ]
-    ]
+    ],
+    "output": "7 and 7.25\n",
+    "results": {
+     "3": {
+      "box": "whole",
+      "type": "int",
+      "value": "7"
+     },
+     "4": {
+      "box": "precise",
+      "type": "double",
+      "value": "7.25"
+     },
+     "5": {
+      "prints": "7 and 7.25\n"
+     }
+    }
    },
    {
     "lines": [
@@ -205,7 +400,23 @@
       3,
       4
      ]
-    ]
+    ],
+    "output": "5\n",
+    "results": {
+     "3": {
+      "box": "damage",
+      "type": "double",
+      "value": "2.5"
+     },
+     "4": {
+      "box": "mult",
+      "type": "double",
+      "value": "2"
+     },
+     "5": {
+      "prints": "5\n"
+     }
+    }
    },
    {
     "lines": [
@@ -217,7 +428,18 @@
      "  return 0;",
      "}"
     ],
-    "swap": []
+    "swap": [],
+    "output": "Wind-up: 1.5 s\n",
+    "results": {
+     "3": {
+      "box": "seconds",
+      "type": "double",
+      "value": "1.5"
+     },
+     "4": {
+      "prints": "Wind-up: 1.5 s\n"
+     }
+    }
    },
    {
     "lines": [
@@ -229,7 +451,18 @@
      "  return 0;",
      "}"
     ],
-    "swap": []
+    "swap": [],
+    "output": "2.5\n",
+    "results": {
+     "3": {
+      "box": "half",
+      "type": "double",
+      "value": "2.5"
+     },
+     "4": {
+      "prints": "2.5\n"
+     }
+    }
    },
    {
     "lines": [
@@ -242,7 +475,23 @@
      "  return 0;",
      "}"
     ],
-    "swap": []
+    "swap": [],
+    "output": "MP: 60\n",
+    "results": {
+     "3": {
+      "box": "mp",
+      "type": "double",
+      "value": "50"
+     },
+     "4": {
+      "box": "mp",
+      "type": "double",
+      "value": "60"
+     },
+     "5": {
+      "prints": "MP: 60\n"
+     }
+    }
    }
   ]
  },
@@ -259,7 +508,18 @@
      "  return 0;",
      "}"
     ],
-    "swap": []
+    "swap": [],
+    "output": "Rune K\n",
+    "results": {
+     "3": {
+      "box": "letter",
+      "type": "char",
+      "value": "K"
+     },
+     "4": {
+      "prints": "Rune K\n"
+     }
+    }
    },
    {
     "lines": [
@@ -271,7 +531,18 @@
      "  return 0;",
      "}"
     ],
-    "swap": []
+    "swap": [],
+    "output": "Rank E\n",
+    "results": {
+     "3": {
+      "box": "grade",
+      "type": "char",
+      "value": "E"
+     },
+     "4": {
+      "prints": "Rank E\n"
+     }
+    }
    },
    {
     "lines": [
@@ -284,7 +555,23 @@
      "  return 0;",
      "}"
     ],
-    "swap": []
+    "swap": [],
+    "output": "1\n",
+    "results": {
+     "3": {
+      "box": "first",
+      "type": "char",
+      "value": "B"
+     },
+     "4": {
+      "box": "match",
+      "type": "bool",
+      "value": "true"
+     },
+     "5": {
+      "prints": "1\n"
+     }
+    }
    },
    {
     "lines": [
@@ -297,7 +584,23 @@
      "  return 0;",
      "}"
     ],
-    "swap": []
+    "swap": [],
+    "output": "Z\n",
+    "results": {
+     "3": {
+      "box": "rune",
+      "type": "char",
+      "value": "A"
+     },
+     "4": {
+      "box": "rune",
+      "type": "char",
+      "value": "Z"
+     },
+     "5": {
+      "prints": "Z\n"
+     }
+    }
    },
    {
     "lines": [
@@ -315,7 +618,23 @@
       3,
       4
      ]
-    ]
+    ],
+    "output": "FK\n",
+    "results": {
+     "3": {
+      "box": "a",
+      "type": "char",
+      "value": "F"
+     },
+     "4": {
+      "box": "b",
+      "type": "char",
+      "value": "K"
+     },
+     "5": {
+      "prints": "FK\n"
+     }
+    }
    },
    {
     "lines": [
@@ -327,7 +646,18 @@
      "  return 0;",
      "}"
     ],
-    "swap": []
+    "swap": [],
+    "output": "Amplify!\n",
+    "results": {
+     "3": {
+      "box": "mark",
+      "type": "char",
+      "value": "!"
+     },
+     "4": {
+      "prints": "Amplify!\n"
+     }
+    }
    },
    {
     "lines": [
@@ -341,7 +671,18 @@
      "  return 0;",
      "}"
     ],
-    "swap": []
+    "swap": [],
+    "output": "Kostas Mortus\n",
+    "results": {
+     "3": {
+      "box": "letter",
+      "type": "char",
+      "value": "K"
+     },
+     "5": {
+      "prints": "Kostas Mortus\n"
+     }
+    }
    },
    {
     "lines": [
@@ -353,7 +694,18 @@
      "  return 0;",
      "}"
     ],
-    "swap": []
+    "swap": [],
+    "output": "Sprite starts with S\n",
+    "results": {
+     "3": {
+      "box": "initial",
+      "type": "char",
+      "value": "S"
+     },
+     "4": {
+      "prints": "Sprite starts with S\n"
+     }
+    }
    }
   ]
  },
@@ -376,7 +728,18 @@
       0,
       1
      ]
-    ]
+    ],
+    "output": "12\n",
+    "results": {
+     "4": {
+      "box": "name",
+      "type": "string",
+      "value": "Forest Ghoul"
+     },
+     "5": {
+      "prints": "12\n"
+     }
+    }
    },
    {
     "lines": [
@@ -400,7 +763,28 @@
       4,
       5
      ]
-    ]
+    ],
+    "output": "Blighted Sprite\n",
+    "results": {
+     "4": {
+      "box": "first",
+      "type": "string",
+      "value": "Blighted"
+     },
+     "5": {
+      "box": "second",
+      "type": "string",
+      "value": "Sprite"
+     },
+     "6": {
+      "box": "both",
+      "type": "string",
+      "value": "Blighted Sprite"
+     },
+     "7": {
+      "prints": "Blighted Sprite\n"
+     }
+    }
    },
    {
     "lines": [
@@ -418,7 +802,18 @@
       0,
       1
      ]
-    ]
+    ],
+    "output": "Curse of Ra\n",
+    "results": {
+     "4": {
+      "box": "curse",
+      "type": "string",
+      "value": "Curse of Ra"
+     },
+     "5": {
+      "prints": "Curse of Ra\n"
+     }
+    }
    },
    {
     "lines": [
@@ -436,7 +831,18 @@
       0,
       1
      ]
-    ]
+    ],
+    "output": "Ghoul has 5 letters\n",
+    "results": {
+     "4": {
+      "box": "word",
+      "type": "string",
+      "value": "Ghoul"
+     },
+     "5": {
+      "prints": "Ghoul has 5 letters\n"
+     }
+    }
    },
    {
     "lines": [
@@ -456,7 +862,27 @@
       0,
       1
      ]
-    ]
+    ],
+    "output": "Name an enemy: Cursed: Ghoul\n",
+    "input": "Ghoul",
+    "results": {
+     "4": {
+      "box": "name",
+      "type": "string",
+      "value": ""
+     },
+     "5": {
+      "prints": "Name an enemy: "
+     },
+     "6": {
+      "box": "name",
+      "type": "string",
+      "value": "Ghoul"
+     },
+     "7": {
+      "prints": "Cursed: Ghoul\n"
+     }
+    }
    },
    {
     "lines": [
@@ -475,7 +901,18 @@
       0,
       1
      ]
-    ]
+    ],
+    "output": "Kostas Mortus\n",
+    "results": {
+     "4": {
+      "box": "call",
+      "type": "string",
+      "value": "Kostas"
+     },
+     "6": {
+      "prints": "Kostas Mortus\n"
+     }
+    }
    },
    {
     "lines": [
@@ -498,7 +935,23 @@
       4,
       5
      ]
-    ]
+    ],
+    "output": "0\n",
+    "results": {
+     "4": {
+      "box": "a",
+      "type": "string",
+      "value": "Ghoul"
+     },
+     "5": {
+      "box": "b",
+      "type": "string",
+      "value": "Ghuol"
+     },
+     "6": {
+      "prints": "0\n"
+     }
+    }
    },
    {
     "lines": [
@@ -516,7 +969,18 @@
       0,
       1
      ]
-    ]
+    ],
+    "output": "Length: 0\n",
+    "results": {
+     "4": {
+      "box": "empty",
+      "type": "string",
+      "value": ""
+     },
+     "5": {
+      "prints": "Length: 0\n"
+     }
+    }
    }
   ]
  },
@@ -533,7 +997,18 @@
      "  return 0;",
      "}"
     ],
-    "swap": []
+    "swap": [],
+    "output": "Drain: 0.04\n",
+    "results": {
+     "3": {
+      "box": "DRAIN",
+      "type": "double",
+      "value": "0.04"
+     },
+     "4": {
+      "prints": "Drain: 0.04\n"
+     }
+    }
    },
    {
     "lines": [
@@ -546,7 +1021,18 @@
      "  return 0;",
      "}"
     ],
-    "swap": []
+    "swap": [],
+    "output": "5 seconds\n",
+    "results": {
+     "3": {
+      "box": "SECONDS",
+      "type": "int",
+      "value": "5"
+     },
+     "5": {
+      "prints": "5 seconds\n"
+     }
+    }
    },
    {
     "lines": [
@@ -564,7 +1050,23 @@
       3,
       4
      ]
-    ]
+    ],
+    "output": "200\n",
+    "results": {
+     "3": {
+      "box": "HEAL",
+      "type": "double",
+      "value": "0.5"
+     },
+     "4": {
+      "box": "dealt",
+      "type": "double",
+      "value": "400"
+     },
+     "5": {
+      "prints": "200\n"
+     }
+    }
    },
    {
     "lines": [
@@ -577,7 +1079,18 @@
      "  return 0;",
      "}"
     ],
-    "swap": []
+    "swap": [],
+    "output": "Range: 12 m\n",
+    "results": {
+     "4": {
+      "box": "RANGE",
+      "type": "int",
+      "value": "12"
+     },
+     "5": {
+      "prints": "Range: 12 m\n"
+     }
+    }
    },
    {
     "lines": [
@@ -589,7 +1102,18 @@
      "  return 0;",
      "}"
     ],
-    "swap": []
+    "swap": [],
+    "output": "Burn: 5 s\n",
+    "results": {
+     "3": {
+      "box": "BURN",
+      "type": "double",
+      "value": "5"
+     },
+     "4": {
+      "prints": "Burn: 5 s\n"
+     }
+    }
    },
    {
     "lines": [
@@ -601,7 +1125,18 @@
      "  return 0;",
      "}"
     ],
-    "swap": []
+    "swap": [],
+    "output": "5\n",
+    "results": {
+     "3": {
+      "box": "MAX_BEAMS",
+      "type": "int",
+      "value": "5"
+     },
+     "4": {
+      "prints": "5\n"
+     }
+    }
    },
    {
     "lines": [
@@ -614,7 +1149,18 @@
      "  return 0;",
      "}"
     ],
-    "swap": []
+    "swap": [],
+    "output": "0.8\n",
+    "results": {
+     "3": {
+      "box": "SLOW",
+      "type": "double",
+      "value": "0.8"
+     },
+     "5": {
+      "prints": "0.8\n"
+     }
+    }
    },
    {
     "lines": [
@@ -632,7 +1178,23 @@
       3,
       4
      ]
-    ]
+    ],
+    "output": "26 of 40\n",
+    "results": {
+     "3": {
+      "box": "CAP",
+      "type": "int",
+      "value": "40"
+     },
+     "4": {
+      "box": "amount",
+      "type": "int",
+      "value": "26"
+     },
+     "5": {
+      "prints": "26 of 40\n"
+     }
+    }
    }
   ]
  },
@@ -648,7 +1210,13 @@
      "  return 0;",
      "}"
     ],
-    "swap": []
+    "swap": [],
+    "output": "Scorch and Burn: the fireball flies!",
+    "results": {
+     "3": {
+      "prints": "Scorch and Burn: the fireball flies!"
+     }
+    }
    },
    {
     "lines": [
@@ -659,7 +1227,13 @@
      "  return 0;",
      "}"
     ],
-    "swap": []
+    "swap": [],
+    "output": "A spark leaves your hand.",
+    "results": {
+     "3": {
+      "prints": "A spark leaves your hand."
+     }
+    }
    },
    {
     "lines": [
@@ -670,7 +1244,13 @@
      "  return 0;",
      "}"
     ],
-    "swap": []
+    "swap": [],
+    "output": "Flames answer the call.",
+    "results": {
+     "3": {
+      "prints": "Flames answer the call."
+     }
+    }
    },
    {
     "lines": [
@@ -681,7 +1261,13 @@
      "  return 0;",
      "}"
     ],
-    "swap": []
+    "swap": [],
+    "output": "The first page of the grimoire is open.",
+    "results": {
+     "3": {
+      "prints": "The first page of the grimoire is open."
+     }
+    }
    },
    {
     "lines": [
@@ -692,7 +1278,13 @@
      "  return 0;",
      "}"
     ],
-    "swap": []
+    "swap": [],
+    "output": "Burn marks the ground where it lands.",
+    "results": {
+     "3": {
+      "prints": "Burn marks the ground where it lands."
+     }
+    }
    },
    {
     "lines": [
@@ -703,7 +1295,13 @@
      "  return 0;",
      "}"
     ],
-    "swap": []
+    "swap": [],
+    "output": "Fireball ready.",
+    "results": {
+     "3": {
+      "prints": "Fireball ready."
+     }
+    }
    },
    {
     "lines": [
@@ -714,7 +1312,13 @@
      "  return 0;",
      "}"
     ],
-    "swap": []
+    "swap": [],
+    "output": "Heat gathers in your palm.",
+    "results": {
+     "3": {
+      "prints": "Heat gathers in your palm."
+     }
+    }
    },
    {
     "lines": [
@@ -725,7 +1329,13 @@
      "  return 0;",
      "}"
     ],
-    "swap": []
+    "swap": [],
+    "output": "The scorch spreads three and a half metres.",
+    "results": {
+     "3": {
+      "prints": "The scorch spreads three and a half metres."
+     }
+    }
    }
   ]
  }

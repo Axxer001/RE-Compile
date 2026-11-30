@@ -340,6 +340,7 @@ static func _bullseye() -> ImageTexture:
 const PORTAL_SCENE := "res://assets/BinbunVFX/portal_vfx/effects/simple/simple_portal_vfx.tscn"
 const OPEN_COLOR := Color(0.35, 0.75, 1.0)
 const LOCKED_COLOR := Color(0.85, 0.15, 0.12)
+const SEALED_COLOR := Color(0.25, 0.72, 1.0)     # a Breakthrough Chant's seal [2026-11-30]
 
 func _portal(parent: Node3D, at: Vector3, yaw: float, nm: String) -> Node3D:
 	var holder := Node3D.new()
@@ -385,6 +386,7 @@ func _tint_portals(open: bool) -> void:
 		var p: Node3D = h.get_node_or_null("Portal") if h else null
 		if p and "primary_color" in p:
 			var want: Color = OPEN_COLOR if open else LOCKED_COLOR
+			if open and h == forest_portal and main.has_method("chant_sealed") and main.chant_sealed("training"): want = SEALED_COLOR # (combat's red first)
 			if p.primary_color != want: p.primary_color = want
 
 # Called after the player moves each tick. Only the player is ever checked.
@@ -402,6 +404,11 @@ func check_portals(now: float) -> String:
 			_locked_notice_at = now
 			if main.has_method("show_notice"): main.show_notice("The portal is sealed while you are in combat", 1.5)
 		return "locked"
+	if near_forest and main.has_method("chant_sealed") and main.chant_sealed("training"): # [2026-11-30] a Breakthrough Chant first
+		if now - _locked_notice_at > 2.0:
+			_locked_notice_at = now
+			main.show_notice("Sealed: press F to chant", 1.5)
+		return "sealed"
 	_portal_ready_at = now + PORTAL_COOLDOWN
 	if near_forest:
 		enter()
@@ -432,7 +439,9 @@ func enter() -> void:
 	if e:
 		_night = {"fog_density": e.fog_density, "fog_light_color": e.fog_light_color, "ambient_light_color": e.ambient_light_color,
 			"ambient_light_energy": e.ambient_light_energy, "vfog": e.volumetric_fog_density, "vfog_albedo": e.volumetric_fog_albedo,
-			"bg": e.background_color, "fog_begin": e.fog_depth_begin, "fog_end": e.fog_depth_end, "far": main.player.camera.far}
+			"bg": e.background_color, "fog_begin": e.fog_depth_begin, "fog_end": e.fog_depth_end, "far": main.player.camera.far,
+			"bg_mode": e.background_mode, "sky_affect": e.fog_sky_affect}
+		e.background_mode = Environment.BG_COLOR # day-blue, not Map 1's night sky [2026-11-30]
 		# Daylight [2026-11-20]: no sky shader any more: a day-blue background and fog
 		# pushed out to the horizon, the camera's far clip opened up.
 		e.background_color = Color(0.55, 0.72, 0.9)
@@ -478,6 +487,8 @@ func _restore_night() -> void:
 		e.volumetric_fog_density = _night.vfog
 		e.volumetric_fog_albedo = _night.vfog_albedo
 		e.background_color = _night.bg
+		e.background_mode = _night.bg_mode
+		e.fog_sky_affect = _night.sky_affect
 		e.fog_depth_begin = _night.fog_begin
 		e.fog_depth_end = _night.fog_end
 		main.player.camera.far = _night.far

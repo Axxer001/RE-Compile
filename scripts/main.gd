@@ -22,10 +22,18 @@ const NavigationGrid = preload("res://scripts/world/navigation_grid.gd")
 const BlightedSprite = preload("res://scripts/actors/blighted_sprite.gd")
 const ForestGhoul = preload("res://scripts/actors/forest_ghoul.gd")   # the Dark Forest roster [Sir, 2026-11-15]
 const KostasMortus = preload("res://scripts/actors/kostas_mortus.gd")
+const Mortis = preload("res://scripts/actors/mortis.gd")             # the Boss node's boss [Sir, 2026-11-30; docs/plan-mortis-boss.md]
+const SoulOrbs = preload("res://scripts/combat/soul_orbs.gd")         # Mortis's orbs
+const SoulField = preload("res://scripts/combat/soul_field.gd")       # Soul Shackle's field
+const BossBar = preload("res://scripts/ui/boss_bar.gd")
+const Breakthrough = preload("res://scripts/core/breakthrough.gd")      # Breakthrough Chanting [Sir, 2026-11-30; docs/plan-breakthrough-chanting.md]
+const SealBarrier = preload("res://scripts/world/seal_barrier.gd")      # a sealed portal's 5 m dome
+const BreakthroughHud = preload("res://scripts/ui/breakthrough_hud.gd")
 const EnemyArrows = preload("res://scripts/combat/enemy_arrows.gd")
 const CombatDirector = preload("res://scripts/core/combat_director.gd")
 const DeathPanel = preload("res://scripts/ui/death_panel.gd")
 const DeathFall = preload("res://scripts/player/death_fall.gd")
+const PortalEntry = preload("res://scripts/world/portal_entry.gd") # [F] into a node portal [Sir, 2026-11-30]
 const LoFiView = preload("res://scripts/render/lofi_view.gd")
 const Interactable3D = preload("res://scripts/world/interactable3d.gd")
 const Hud = preload("res://scripts/ui/hud.gd")
@@ -89,6 +97,10 @@ var notices: Array = []      # [[text, seconds left]] shown stacked (newest last
 const MAX_NOTICES := 4
 var hud: CanvasLayer         # Hud (P7)
 const RouteHud = preload("res://scripts/ui/route_hud.gd")
+const Tutorial = preload("res://scripts/core/tutorial.gd")                 # the tutorial's step runner [plan-tutorial]
+const TutorialDialogue = preload("res://scripts/ui/tutorial_dialogue.gd") # the Grimoire's talk and point styles
+const StoryPanels = preload("res://scripts/ui/story_panels.gd")           # the introduction's story panels [plan-tutorial §2]
+const MagicPreview = preload("res://scripts/ui/magic_preview.gd")         # a solution played step by step [plan-tutorial §3]
 var route_hud: Control       # RouteHud: the compass (the minimap and full map were removed [Sir, 2026-11-29])
 var prompt: Label
 var pause_label: Label
@@ -123,13 +135,17 @@ var route: RefCounted          # RouteTree: this character's branching route (Ma
 var shared_run_seed := -1      # [plan §5b] the run seed both characters' trees grow from (a fresh character takes it)
 var keeps_found_pages := false # Map 1: found pages outlive a death [spec §1]
 const M1_POOL := {"sprite": 8, "ghoul": 7, "mortus": 6} # made up front; more on demand
-const M1_RING := Vector2(34, 40)  # spawns this far out, at the 40 m fog's edge, fading in from the mist (the 60 m wrap allows no farther) [spec §4]
+const M1_RING := Vector2(58, 64)  # spawns this far out, at the 40 m fog's edge, fading in from the mist (the 60 m wrap allows no farther) [spec §4]
 const M1_CORPSE_S := 6.0          # a body lies this long, then goes back to the pool
 const M1_FADE_S := 1.6            # a combat spawn fades in from the mist [layout pass §3]
 var mission_hud: Label         # top-right mission tracker
 var footstep_timer := 0.0
 var death_panel: CanvasLayer
 var death_fall: Node         # the player's death sequence [plan-death-animations §2]
+var portal_entry: Node       # entering a node portal: the walk in, its light, the other side
+const M1_DETECT_R := 100.0   # [Sir, 2026-11-30] Map 1's hostiles detect the player this far (they aggro on spawn)
+const M1_DEAGGRO_R := 110.0  # ... and never lose track inside the looping chunk (its farthest point is ~71 m)
+const M1_NAMES := {"sprite": "A Blighted Sprite", "ghoul": "A Forest Ghoul", "mortus": "Kostas Mortus"}
 var died_at := -1.0
 var page_pickups := {}         # page id -> Interactable3D (a page lying in the world)
 var grimoire_panel: CanvasLayer # Tab: Grimoire + Player ID (P5)
@@ -155,6 +171,21 @@ var espells := ESpells.new() # the ten E-rank spells' rules [S-05]
 var training: Node3D # the Training Field, through the portal beside the camp [2026-11-14]
 var effects := EffectSystem.new() # timed effects on actors (Burn)
 var arrows := EnemyArrows.new()   # the Forest Ghouls' arrows [2026-11-15]
+var boss_orbs := SoulOrbs.new()    # Mortis's Soul Snatch and Soul Steal orbs [2026-11-30]
+var soul_field := SoulField.new()  # Mortis's Soul Shackle field
+var boss_bar: Control              # the boss HP bar (HUD)
+var boss_page := ""                # the page Mortis left (taken on the way out if not picked up)
+var chant := Breakthrough.new()    # this life's written-code locks and their problems
+var chant_hud: CanvasLayer         # the chant's system window
+var tutorial: RefCounted           # the tutorial's step runner (progress in session.meta) [plan-tutorial]
+var tutorial_ui: CanvasLayer       # the Grimoire's dialogue: talk (A) and point (B)
+var story_ui: CanvasLayer          # the introduction's story panels
+var tutorial_after_story := false  # "Restart Tutorial": Part 1 starts when the intro ends
+var preview: CanvasLayer           # the magical preview (page unlock, stat chant, Breakthrough)
+var chant_key := ""                # the lock the HUD is open on ("" = closed)
+var chant_drafts := {}             # lock -> the text typed there (a retry starts from it)
+var chant_last := {}               # lock -> the last wrong chant {got, expected, hint}: shown when its window opens again
+const CHANT_PULSE_M := 7.0         # the cooldown's pulse throws the player this far back from the portal
 # The Dark Forest roster [Sir, 2026-11-15; docs/plan-dark-forest-roster.md]: Sprites in
 # packs of 4, Forest Ghouls in pairs in every fourth spawn zone, one Kostas Mortus
 # guarding each clearing that holds a page; at most 20 Sprites awake at once.
@@ -274,6 +305,8 @@ func _ready() -> void:
 	effects.resist_fn = effect_resist
 	arrows.root = spell_root
 	arrows.vfx = vfx
+	boss_orbs.root = spell_root
+	soul_field.root = spell_root
 	pcombat = PlayerCombat.new()
 	pcombat.name = "PlayerCombat"
 	add_child(pcombat)
@@ -292,6 +325,14 @@ func _ready() -> void:
 	death_fall.restart_fn = func() -> void: session.restart()
 	death_fall.manual = external_driver
 	add_child(death_fall)
+	portal_entry = PortalEntry.new()
+	portal_entry.name = "PortalEntry"
+	portal_entry.player = player
+	portal_entry.held_rig = pcombat.rig
+	portal_entry.arrive_fn = func(to: int, _kind: String) -> void:
+		if to == -2: _m1_arrive(int(route.node(route.boss_id).parent), true) # Mortis fallen: back to chunk 5, its portals out
+		else: _m1_arrive(to)
+	add_child(portal_entry)
 	grimoire_panel = GrimoirePanel.new()
 	add_child(grimoire_panel)
 	grimoire_panel.setup(self)
@@ -316,6 +357,7 @@ func _ready() -> void:
 	art.apply(self)
 	if world_kind == "forest": # the Silent Hill night: the camera draws no further than the fog hides [graphics direction]
 		player.camera.far = ArtDirection.FAR_CLIP
+		art.set_night_sky(env.environment, map1.find_child("Moon", false, false) as DirectionalLight3D) # [Sir, 2026-11-30]
 		var floor_mesh: MeshInstance3D = find_child("floor", true, false).find_children("*", "MeshInstance3D", true, false)[0] if find_child("floor", true, false) else null
 		if floor_mesh and ResourceLoader.exists(GROUND_MAT) and ResourceLoader.exists(GROUND_SHADER):
 			var gm: ShaderMaterial = (load(GROUND_MAT) as ShaderMaterial).duplicate() # the grass's ground colour
@@ -335,6 +377,8 @@ func _ready() -> void:
 	pause_menu.new_game_requested.connect(new_game)
 	pause_menu.block_reason = switch_block_reason # CH-01: the Switch button, greyed out with the reason
 	pause_menu.switch_requested.connect(func(id: String) -> void: request_switch(id))
+	pause_menu.tutorial_reason = calm_block_reason # "Restart Tutorial": only when calm, with the reason
+	pause_menu.tutorial_restart_requested.connect(func() -> void: restart_tutorial())
 	_load_user_settings.call_deferred()
 	reset_run()
 	if not external_driver:
@@ -351,6 +395,30 @@ func _make_hud() -> void:
 	route_hud = RouteHud.new() # Map 1's compass [plan-map1-branching-route §5]
 	route_hud.setup(self)
 	hud.add_child(route_hud)
+	boss_bar = BossBar.new() # Mortis's HP [plan-mortis-boss §4]
+	hud.add_child(boss_bar)
+	chant_hud = BreakthroughHud.new() # Breakthrough Chanting's window [plan-breakthrough-chanting §4]
+	chant_hud.name = "BreakthroughHud"
+	add_child(chant_hud)
+	chant_hud.submitted.connect(_chant_submit)
+	chant_hud.left.connect(_chant_close)
+	tutorial = Tutorial.new(session.meta)
+	tutorial.meta_fn = func() -> RefCounted: return session.meta # follows the profile through the load and a switch
+	tutorial.step_changed.connect(_tutorial_show)
+	tutorial_ui = TutorialDialogue.new()
+	tutorial_ui.name = "TutorialDialogue"
+	tutorial_ui.resolver = tutorial_target
+	add_child(tutorial_ui)
+	tutorial_ui.advance_requested.connect(_tutorial_advance)
+	move_child.call_deferred(tutorial_ui, -1) # last: its [Space] is read before any other panel's
+	story_ui = StoryPanels.new()
+	story_ui.name = "StoryPanels"
+	add_child(story_ui)
+	story_ui.finished.connect(_story_done)
+	move_child.call_deferred(story_ui, -1) # over everything, its keys first
+	preview = MagicPreview.new()
+	preview.name = "MagicPreview"
+	add_child(preview)
 
 # The real game only: a test runner never has main as its current scene, so a
 # player's saved bindings cannot change what the suites press.
@@ -385,6 +453,10 @@ func _number_for(foe: CharacterBody3D, applied: float) -> void:
 func apply_settings() -> void:
 	AudioMix.apply_volumes(session.settings.volumes)
 	if pcombat and pcombat.wand and pcombat.wand.has_method("set_character"): pcombat.wand.set_character(session.settings.character) # CH-01: each character's own wand
+	if pcombat and pcombat.rig:
+		preload("res://scripts/player/grimoire_binding.gd").select(pcombat.rig.book, session.settings.character)
+	if grimoire_panel and grimoire_panel.view:
+		preload("res://scripts/player/grimoire_binding.gd").select(grimoire_panel.view.book, session.settings.character)
 	if damage_numbers != null: damage_numbers.enabled = session.settings.damage_numbers
 	GrassFieldScript.view_distance = session.settings.grass_distance
 	var gf: Node = find_child("GrassField", true, false)
@@ -469,6 +541,8 @@ func on_pause_changed(is_paused: bool) -> void:
 ## While the player lies dead [Sir, 2026-11-29]: every living hostile drops its aggro and stands
 ## (none clips into the fallen view); the dying ones finish their soul burn-out.
 func _death_world_step(delta: float) -> void:
+	if not boss_orbs.orbs.is_empty(): boss_orbs.reset() # Mortis's orbs and field end with the player [plan-mortis-boss §3]
+	soul_field.end()
 	for id in enemies:
 		var foe: CharacterBody3D = enemies[id]
 		if foe.reserve: continue
@@ -482,6 +556,10 @@ func simulate(intent: Dictionary, delta: float) -> void:
 		return
 	player.carry_factor = pcombat.combat.movement_factor()
 	player.stats = session.stats # Mov Spd drives the run speed
+	if portal_entry != null and portal_entry.active(): # entering a portal: input locked, the sequence walks the player in
+		portal_entry.step(delta)
+		intent = neutral_intent(intent)
+		player._look_queue = Vector2.ZERO
 	intent = frozen_intent(intent)
 	player.simulate(intent, delta, session.run.time)
 	if training: training.check_portals(session.run.time)
@@ -493,6 +571,20 @@ func simulate(intent: Dictionary, delta: float) -> void:
 	if notice_time > 0.0: notice_time -= delta
 	for n in notices: n[1] -= delta
 	notices = notices.filter(func(n): return n[1] > 0.0)
+
+## The intent with nothing pressed or moved (the same keys, each at rest).
+static func neutral_intent(intent: Dictionary) -> Dictionary:
+	var out := {}
+	for k in intent:
+		var v: Variant = intent[k]
+		match typeof(v):
+			TYPE_BOOL: out[k] = false
+			TYPE_INT: out[k] = 0
+			TYPE_FLOAT: out[k] = 0.0
+			TYPE_VECTOR2: out[k] = Vector2.ZERO
+			TYPE_VECTOR3: out[k] = Vector3.ZERO
+			_: out[k] = v
+	return out
 
 # An INT or DOUBLE beam [playtest, 2026-11-28]: the camera is locked on the beam (no looking)
 # while it is active; the player still moves (DOUBLE's beams: 70% slower, ESpells' "beam_slow"; INT's: full speed).
@@ -519,6 +611,11 @@ func page_in_reach() -> Node3D:
 func target_in_view() -> Dictionary:
 	var near_page := page_in_reach()
 	if near_page != null: return {"kind": "page", "target": near_page}
+	var ct := chant_target()
+	if not ct.is_empty(): return {"kind": "chant", "target": ct}
+	if map1 != null and not (portal_entry != null and portal_entry.active()):
+		var pt: Dictionary = map1.portal_in_reach(player.global_position)
+		if not pt.is_empty(): return {"kind": "portal", "target": pt}
 	var hit: Dictionary = player.look_target()
 	if hit.is_empty(): return {"kind": "", "target": null}
 	var col: Object = hit.collider
@@ -535,6 +632,12 @@ func try_interact(down: bool) -> String:
 	if not pressed: return ""
 	var t := target_in_view()
 	if t.kind == "page": return pick_up_page(t.target.target_id)
+	if t.kind == "chant": # [F] at a sealed portal: the Breakthrough Chant [plan-breakthrough-chanting §4]
+		open_chant(t.target)
+		return "chant"
+	if t.kind == "portal" and portal_entry != null: # [F] Enter [Sir, 2026-11-30]
+		portal_entry.start(t.target.node, int(t.target.to), String(t.target.kind))
+		return "portal"
 	return ""
 
 # A page in the world: found (listed, locked) until its Code Assembly is solved.
@@ -589,6 +692,7 @@ func restore_character(snap: Dictionary) -> String:
 		push_warning("Character snapshot not restored (%s): back to the camp" % why)
 		return why
 	WorldSnapshot.apply(self, snap)
+	_chant_reset() # the restored map's locks (its seed's; a seal broken before the switch is sealed again)
 	return ""
 
 ## Switches to `id` at once (the 5 s sequence wraps this in stage 4): the departing run is saved,
@@ -616,8 +720,15 @@ func switch_character_now(id: String) -> String:
 ## CH-01: switching is allowed "anywhere calm" [Sir]: the camp, pathways, a field in its cooldown or
 ## after a cleared fight. "" when it is; otherwise the reason, shown with the greyed-out option.
 func switch_block_reason() -> String:
+	var why := calm_block_reason()
+	if why == "" and tutorial != null and tutorial.switch_locked(): why = "Finish the tutorial first" # [plan-tutorial §8]
+	return why
+
+## "Anywhere calm" (CH-01), shared by the Switch and "Restart Tutorial": "" when calm, else the reason.
+func calm_block_reason() -> String:
 	if died_at >= 0.0 or player.health.dead: return "Not while dead: return to the camp first"
 	if map1 != null and rules.phase == "boss": return "Not during the boss fight"
+	if portal_entry != null and portal_entry.active(): return "Not while entering a portal"
 	if director.in_combat: return "Not in combat"
 	if map1 != null and rules.phase in ["entering", "starting", "combat", "ending"]: return "Not while a fight is starting or running"
 	if map1 != null and (map1.chunk.has("exit_job") or map1.sealing()): return "Not while the fog seals the way"
@@ -662,10 +773,18 @@ func peek_character(id: String) -> Dictionary:
 ## A pooled enemy by id (made if a restored run had more than this one has yet).
 func ensure_enemy(id: String, kind: String) -> CharacterBody3D:
 	if enemies.has(id): return enemies[id]
-	var foe: CharacterBody3D = BlightedSprite.new() if kind == "sprite" else (ForestGhoul.new() if kind == "ghoul" else KostasMortus.new())
+	var foe: CharacterBody3D = _new_enemy(kind)
 	_add_enemy(get_node("Enemies"), id, foe, zones[0])
 	_to_reserve(foe)
 	return foe
+
+## A new (unplaced) hostile of `kind`: sprite, ghoul, mortus or mortis (the boss).
+func _new_enemy(kind: String) -> CharacterBody3D:
+	match kind:
+		"sprite": return BlightedSprite.new()
+		"ghoul": return ForestGhoul.new()
+		"mortis": return Mortis.new()
+	return KostasMortus.new()
 
 # Death [Sir R5]: the run is lost, what was learned is kept.
 func show_death_panel() -> void:
@@ -716,6 +835,7 @@ func _build_interactables() -> void:
 		pg.add_child(glow)
 		page_pickups[id] = pg
 func hide_overlays() -> void:
+	if chant_hud != null and chant_hud.is_open(): _chant_close(false)
 	if grimoire_panel != null and grimoire_panel.visible:
 		grimoire_panel.close()
 		if pcombat.rig and not player.health.dead: pcombat.rig.equip(true)
@@ -869,9 +989,17 @@ func effects_step(delta: float) -> void:
 	projectiles.tick(delta, session.run.time, {"targets": combat_targets(), "ray": world_ray, "los": clear_line, "noise": noise})
 	espells.tick(delta, session.run.time)
 	arrows.tick(delta, session.run.time, {"player": player, "player_health": player.health, "ray": world_ray, "shield_r": espells.barrier_radius()})
+	boss_orbs.tick(delta, session.run.time, {"player": player, "player_health": player.health, "ray": world_ray, "shield_r": espells.barrier_radius()})
+	_soul_field_step(session.run.time)
 	if training: training.tick(delta, session.run.time)
 	vfx.tick(session.run.time)
 	_effect_ticks(session.run.time)
+
+## The Soul Field [plan-mortis-boss §2]: inside it the player is slowed (refreshed each tick, gone 0.2 s after).
+func _soul_field_step(now: float) -> void:
+	soul_field.tick(now)
+	if soul_field.inside(player.global_position, now) and not player.health.dead:
+		session.stats.add_modifier("soul_field", "mov_spd", soul_field.mov_mult, 0.0, now + 0.2)
 
 # Effect damage (Burn) becomes DamagePackets: one packet id per tick, so a
 # tick lands once however often it is offered.
@@ -880,6 +1008,12 @@ func _effect_ticks(now: float) -> void:
 		var h: Node = enemies[ev.target].health if enemies.has(ev.target) else (player.health if ev.target == "player" else (training.health_of(String(ev.target)) if training else null))
 		if h == null or h.dead: continue
 		if not effect_packets.has(ev.action_id): effect_packets[ev.action_id] = CombatController.next_id()
+		if String(ev.effect) == "Siphon": # Mortis drains the player and heals as much [plan-mortis-boss §2]
+			var src: Node = enemies.get(String(ev.source))
+			var hp0: float = h.hp
+			h.apply(DamagePacket.new(effect_packets[ev.action_id], String(ev.source), "infected", ev.amount, "drain"), now)
+			if src != null and not src.health.dead: src.health.hp = minf(src.health.max_hp, src.health.hp + maxf(0.0, hp0 - h.hp))
+			continue
 		_burn_ticking = true
 		h.apply(DamagePacket.new(effect_packets[ev.action_id], String(ev.source), "player", ev.amount, "fire"), now)
 		_burn_ticking = false
@@ -1035,10 +1169,41 @@ func _wire_enemy(foe: CharacterBody3D) -> void:
 	var eid := String(foe.enemy_id)
 	foe.health.incoming_mult = func(pk) -> float: # Reveal: +30% taken (Life Drain ignores it)
 		return (float(base_mult.call(pk)) if base_mult.is_valid() else 1.0) * espells.enemy_taken_mult(eid, pk, session.run.time)
-	if foe.kind == "mortus": foe.hit_fx = func(at: Vector3) -> void: if vfx: vfx.mortus_impact(at, session.run.time)
+	if foe.kind == "mortus" or foe.kind == "mortis": foe.hit_fx = func(at: Vector3) -> void: if vfx: vfx.mortus_impact(at, session.run.time)
 	else: foe.hit_fx = func(at: Vector3) -> void: if vfx: vfx.enemy_hit(at, session.run.time)
 	if foe.kind == "ghoul": foe.arrows = arrows
 	if foe.kind == "mortus": foe.knock_player = knock_player
+	if foe.kind == "mortis": _wire_mortis(foe)
+
+## Mortis's hooks [plan-mortis-boss §2-3]: his orbs, the raised undead, Siphon, the Soul Field.
+func _wire_mortis(foe: CharacterBody3D) -> void:
+	foe.orbs = boss_orbs
+	foe.raise_fn = func(kind: String, at: Vector3) -> CharacterBody3D: return _raise_undead(kind, at)
+	foe.raised_alive_fn = raised_alive
+	foe.siphon_fn = func(now: float) -> void: effects.apply("player", "Siphon", Mortis.c("siphon", "duration"), now, String(foe.enemy_id), player.health.max_hp)
+	foe.field_fn = func(at: Vector3, now: float) -> void:
+		soul_field.start(at, Mortis.c("shackle", "radius"), Mortis.c("shackle", "duration"), Mortis.c("shackle", "mov_mult"), now)
+		show_notice("Soul Shackle", 2.0)
+
+## Call of the Undead: one raised hostile at `at`, hunting at once, outside the fight's spawn budget.
+func _raise_undead(kind: String, at: Vector3) -> CharacterBody3D:
+	if map1 == null: return null
+	var e := _m1_place(kind, at, true)
+	e.set_meta("raised", true)
+	return e
+
+## Raised undead alive now (the cap counts these).
+func raised_alive() -> int:
+	var n := 0
+	for e in enemies.values():
+		if not e.reserve and not e.health.dead and e.has_meta("raised"): n += 1
+	return n
+
+## The boss in play (alive or falling), or null.
+func boss() -> CharacterBody3D:
+	for e in enemies.values():
+		if e.kind == "mortis" and not e.reserve: return e
+	return null
 
 # EffectSystem.resist_fn: Kostas Mortus takes half of every effect.
 func effect_resist(target_id: String) -> float:
@@ -1057,6 +1222,9 @@ func _push_player(delta: float) -> void:
 	if player_knock.is_empty(): return
 	var step: float = minf(float(player_knock.left), KNOCK_SPEED * delta)
 	var col := player.move_and_collide(player_knock.dir * step)
+	if col != null and col.get_normal().angle_to(Vector3.UP) <= player.floor_max_angle: # a slope, not a wall: slide up it [2026-11-30]
+		col = player.move_and_collide(col.get_remainder().slide(col.get_normal()))
+		if col != null and col.get_normal().angle_to(Vector3.UP) <= player.floor_max_angle: col = null
 	player_knock.left = float(player_knock.left) - step
 	if col != null or float(player_knock.left) <= 0.001: player_knock = {} # a tree or rock stops the push
 
@@ -1072,9 +1240,41 @@ func on_enemy_died(id: String) -> void:
 	espells.on_kill(session.run.time, enemies[id].global_position if enemies.has(id) else Vector3.INF) # VARIABLE's Medical Reserve (its motes leave the fallen hostile)
 	effects.clear_target(id)
 	dead_at[id] = session.run.time
-	session.progression.on_kill(int(enemies[id].kill_exp)) # Sprite 25, Ghoul 35, Mortus 200 [Sir, 2026-11-15]
+	if enemies[id].kind == "mortis": # level-up XP: exactly what the player's level still needs [plan-mortis-boss §2]
+		var pr: RefCounted = session.progression
+		enemies[id].kill_exp = maxi(1, pr.exp_required(pr.level) - pr.exp)
+	session.progression.on_kill(0 if enemies[id].has_meta("no_exp") else int(enemies[id].kill_exp)) # Sprite 25, Ghoul 35, Mortus 200 [Sir, 2026-11-15]; Mortis's raised fall with him for nothing
 	session.meta.note_kill(session.progression.kills)
 	if map1: rules.on_kill(String(enemies[id].kind)) # no page drops: pages lie in their chunks [plan §4]
+	if map1 and enemies[id].kind == "mortis": _mortis_fell(enemies[id])
+
+## Mortis falls [plan-mortis-boss §2-3]: his raised undead fall with him, his orbs and field end, the Boss
+## node is cleared for good, a page drops at his feet, and the way back opens.
+func _mortis_fell(m: CharacterBody3D) -> void:
+	var now := session.run.time
+	for e in enemies.values():
+		if e != m and e.has_meta("raised") and not e.reserve and not e.health.dead:
+			e.set_meta("no_exp", true)
+			e.health.apply(DamagePacket.new(CombatController.next_id(), "mortis", "player", e.health.hp + 1.0, "test"), now)
+	boss_orbs.reset()
+	soul_field.end()
+	route.node(route.boss_id).cleared = true
+	boss_page = _boss_drop_page(m.global_position + m.facing * 1.5)
+	boss_defeated()
+
+## The boss's page: one still to find that no chunk holds; "" when none is left.
+func _boss_drop_page(at: Vector3) -> String:
+	var given := {}
+	for n in route.nodes: if String(n.page_id) != "": given[String(n.page_id)] = true
+	var pool := page_pool().filter(func(pid): return not given.has(pid))
+	if pool.is_empty(): pool = page_pool()
+	if pool.is_empty(): return ""
+	var pid: String = pool[0]
+	var pg: Node3D = page_pickups[pid]
+	pg.global_position = Vector3(at.x, map1.height_at(Vector2(at.x, at.z)) + 0.6, at.z)
+	pg.set_meta("dropped", true)
+	_sync_page_pickups()
+	return pid
 
 # The spawner: a dead Sprite goes back to the pool after RESPAWN_S; while fewer
 # than TARGET_ALIVE are in play (and never more than MAX_ALIVE), one comes out
@@ -1195,16 +1395,10 @@ func park_enemies(keep := []) -> void:
 
 # Rank and level-ups get the top-centre banner [R15], not a small notice.
 # The 16-bit dither follows the world view's pixel grid (it changes with the window).
-func _on_ranked(rank: String, points: int) -> void:
-	var AP = PageLibrary.AbilityPage
-	var from: String = AP.RANKS[maxi(0, AP.rank_index(rank) - 1)]
-	var lines := ["+%d stat points" % points, "+%d EXP" % session.progression.EXP.rank_up]
-	var pages := []
-	for id in PageLibrary.IDS:
-		var pg: Resource = session.grimoire.page(id)
-		if pg != null and String(pg.rank_req) == rank: pages.append(pg.title)
-	if not pages.is_empty(): lines.append("Now equippable: " + ", ".join(pages))
-	banner.push_rank(from, rank, lines)
+## A rank-up shows nothing [Sir, 2026-11-30]: the rank still rises (Progression) and the progression strip
+## shows the new rank; the popup is gone, like the level-up's.
+func _on_ranked(_rank: String, _points: int) -> void:
+	pass
 
 func _on_leveled(_level: int, _points: int) -> void:
 	pass # no level-up banner [Sir, 2026-11-29]: the wand's HUD shows the level
@@ -1212,6 +1406,93 @@ func _on_leveled(_level: int, _points: int) -> void:
 # A notification (level up, rank up, page found or unlocked, not enough MP, on
 # cooldown...): newest last; the same text again only refreshes its timer.
 var notices_shown: Array[String] = [] # the last notices shown (tests read it; they expire from `notices`)
+# ---------------------------------------------------------------- the tutorial [Sir, 2026-11-30; plan-tutorial]
+## While the Grimoire talks the world waits (the session skips its tick) and Space only speaks to it.
+func tutorial_paused() -> bool:
+	if story_ui != null and story_ui.playing(): return true # the story panels: the world waits under them
+	return tutorial != null and tutorial.running() and tutorial.talking()
+
+## The introduction's story panels, full screen; the world waits until they end or are skipped.
+## "Restart Tutorial" [Sir, 2026-12-01; plan-tutorial §8]: the save's tutorial back to not done, a fresh run at the
+## foot of the stairs (the field before Stillmoon Heights) carrying this run's level, XP, stats, found pages and
+## loadout, the Training Field as it was, then the intro from panel 1 and Part 1 after it. Unlocked pages live in
+## the profile and stay; rewards already paid stay paid (Tutorial.grant). "" when done, else why not (calm only).
+func restart_tutorial() -> String:
+	var why := calm_block_reason()
+	if why != "":
+		show_notice(why, 2.0)
+		return why
+	if session.paused(): session.handle_action("pause")
+	var snap := capture_character()
+	var field_open := chant != null and not chant.locked(Breakthrough.TRAINING)
+	tutorial.restart() # also ends any part showing now
+	session.restart() # back to the field and the stairs
+	WorldSnapshot.apply_profile(self, snap)
+	if field_open and chant.locked(Breakthrough.TRAINING): chant_unlock(Breakthrough.TRAINING)
+	tutorial_after_story = true
+	if not play_story(): _story_done(false) # no story data: straight to Part 1
+	return ""
+
+## The intro has ended (watched or skipped): a tutorial waiting on it starts its next part.
+func _story_done(_skipped: bool) -> void:
+	if tutorial_after_story:
+		tutorial_after_story = false
+		var p: String = tutorial.next_part()
+		if p != "": tutorial.start(p)
+	tutorial_sync()
+
+func play_story() -> bool:
+	var ok: bool = story_ui != null and story_ui.play()
+	tutorial_sync()
+	return ok
+
+## "" when `action` may happen; else why not (shown as a notice by the session).
+func tutorial_blocks(action: String) -> String:
+	return tutorial.blocked(action) if tutorial != null else ""
+
+## What the player did, for a point step waiting on it.
+func tutorial_event(event: String, arg := "") -> void:
+	if tutorial != null: tutorial.notify(event, arg)
+
+## The input context follows the talking: an overlay ("tutorial") while it talks over the open world.
+func tutorial_sync() -> void:
+	var inp: RefCounted = session.input
+	var talk := tutorial_paused()
+	if talk and inp.context == inp.Context.GAMEPLAY:
+		inp.open_overlay("tutorial")
+	elif not talk and inp.context == inp.Context.OVERLAY and inp.overlay == "tutorial":
+		inp.close_overlay()
+
+func _tutorial_show(_s := {}) -> void:
+	if tutorial_ui == null: return
+	tutorial_ui.show_step(tutorial.step(), tutorial.line())
+	tutorial_sync()
+	if not tutorial_paused(): session.input.flush() # a Space held through the last line doesn't jump
+
+func _tutorial_advance() -> void:
+	if tutorial.advance(): _tutorial_show()
+
+## Where a callout points: "hud:<name>" (a visible control) or a world object (the first node in the group named
+## by the target). {"rect": screen rect, "on": on screen}; {} when there is none.
+func tutorial_target(target: String) -> Dictionary:
+	if target.begins_with("hud:"):
+		var n: Node = find_child(target.substr(4), true, false)
+		if n is Control and (n as Control).is_visible_in_tree():
+			return {"rect": (n as Control).get_global_rect(), "on": true}
+		return {}
+	var node: Node = get_tree().get_first_node_in_group(target) if is_inside_tree() else null
+	var cam := get_viewport().get_camera_3d() if is_inside_tree() else null
+	if not (node is Node3D) or cam == null: return {}
+	var at: Vector3 = (node as Node3D).global_position
+	var vs := get_viewport().get_visible_rect().size
+	var p := cam.unproject_position(at)
+	var on := not cam.is_position_behind(at) and Rect2(Vector2.ZERO, vs).has_point(p)
+	if not on: # off screen: toward it, at the edge
+		var d := p - vs * 0.5
+		if cam.is_position_behind(at): d = -d
+		p = vs * 0.5 + d.normalized() * vs.length()
+	return {"rect": Rect2(p - Vector2(60, 60), Vector2(120, 120)) if on else Rect2(p, Vector2.ZERO), "on": on}
+
 func show_notice(text: String, seconds := 1.5, spell := false) -> void:
 	notices_shown.append(text)
 	if notices_shown.size() > 20: notices_shown.pop_front()
@@ -1266,10 +1547,14 @@ func publish(_delta: float) -> void:
 	var t := target_in_view()
 	hud.refresh({"xp": pr.exp, "xp_required": pr.exp_required(pr.level), "level": pr.level, "rank": pr.rank, "hp": player.health.hp, "max_hp": player.health.max_hp,
 		"mp": pcombat.mp, "max_mp": pcombat.max_mp(now), "mission": mission, "in_combat": director.in_combat, "combat_text": combat_text, "spell_notices": spell_notices, "slots": pcombat.slot_view(now),
-		"statuses": player_statuses(now), "prompt": "F  Pick up page" if t.kind == "page" else "", "notices": lines, "channel": channel_view(now),
+		"statuses": player_statuses(now), "prompt": "F  Pick up page" if t.kind == "page" else ("F  Enter" if t.kind == "portal" else ("F  Break the seal" if t.kind == "chant" else "")), "notices": lines, "channel": channel_view(now),
 		"now": now, "espells": espells.ui_state(now),
 		"wand_left": pcombat.rig != null and bool(pcombat.rig.book_right), # the wand vitals sit by the wand (book right = wand left)
 		"move": clampf(player.horizontal_speed() / maxf(player.run_top(), 0.001), 0.0, 1.0)})
+	if boss_bar: # Mortis's HP while he fights [plan-mortis-boss §4]
+		var b := boss()
+		var fighting: bool = b != null and not b.health.dead and b.aggroed and map1 != null and rules.phase == "boss" and not (training and training.active)
+		boss_bar.show_boss(Mortis.NAME if fighting else "", b.health.hp / maxf(b.health.max_hp, 1.0) if b != null else 0.0, _delta)
 	if route_hud:
 		route_hud.refresh()
 		route_hud.visible = route_hud.active() and not (training and training.active)
@@ -1348,6 +1633,7 @@ func player_statuses(now: float) -> Array:
 	if espells.was_in_combat: out.append({"id": "Entry Point", "frac": 1.0, "s": 0.0}) # MAIN FUNCTION: while in combat (no timer)
 	if espells.reserve_pct > 0.0: out.append({"id": "Medical Reserve", "frac": espells.reserve_pct / ESpells.VARIABLE.cap, "s": maxf(0.0, espells.reserve_at - now)})
 	if espells.barrier_on: out.append({"id": "Barrier", "frac": espells.barrier_hp / maxf(1.0, espells.barrier_max(now)), "s": 0.0})
+	if soul_field.inside(player.global_position, now): out.append({"id": "Soul Field", "frac": clampf((soul_field.until - now) / maxf(Mortis.c("shackle", "duration"), 0.1), 0.0, 1.0), "s": soul_field.until - now})
 	out.append_array(effect_statuses("player", now))
 	return out
 
@@ -1422,6 +1708,10 @@ func reset_run() -> void:
 	effects.resist_fn = effect_resist
 	projectiles.effects = effects
 	arrows.reset()
+	_chant_reset() # a new life: new locks, new problems [plan-breakthrough-chanting §2]
+	boss_orbs.reset()
+	soul_field.end()
+	boss_page = ""
 	player_knock = {}
 	effect_packets.clear()
 	_effect_full.clear()
@@ -1474,8 +1764,8 @@ func _m1_pages() -> void:
 			given[id] = true
 			n.page_at = route.page_spot(int(n.id), ch.layout.rocks)
 		var pg: Node3D = page_pickups[id]
-		if not bool(pg.get_meta("dropped", false)) and not ch.get("wrap", false): # out on the ground of the chunk's own tile
-			var at: Vector3 = ch.centre + Vector3(n.page_at.x, 0, n.page_at.y)
+		if not bool(pg.get_meta("dropped", false)): # out on the ground, at its nearest image round the player (the chunk loops)
+			var at: Vector3 = Map1World.nearest_image(ch.centre + Vector3(n.page_at.x, 0, n.page_at.y), player.global_position)
 			pg.global_position = Vector3(at.x, map1.height_at(Vector2(at.x, at.z)) + 0.6, at.z)
 			pg.set_meta("dropped", true)
 			_sync_page_pickups()
@@ -1529,7 +1819,7 @@ func _m1_enemy(kind: String) -> CharacterBody3D:
 		if e.kind == kind and e.reserve and not dead_at.has(e.enemy_id): return e
 	var n := 1
 	while enemies.has("%s_%d" % [kind, n]): n += 1
-	var foe: CharacterBody3D = BlightedSprite.new() if kind == "sprite" else (ForestGhoul.new() if kind == "ghoul" else KostasMortus.new())
+	var foe: CharacterBody3D = _new_enemy(kind)
 	_add_enemy(get_node("Enemies"), "%s_%d" % [kind, n], foe, zones[0])
 	return foe
 
@@ -1537,6 +1827,10 @@ func _m1_enemy(kind: String) -> CharacterBody3D:
 ## fades in from the mist over M1_FADE_S.
 func _m1_place(kind: String, at: Vector3, fade := false) -> CharacterBody3D:
 	var e := _m1_enemy(kind)
+	if e.has_meta("raised"): e.remove_meta("raised")
+	if e.has_meta("no_exp"): e.remove_meta("no_exp")
+	e.aggro_r = M1_DETECT_R # Map 1: detection to 100 m; it never loses track inside the looping chunk
+	e.deaggro_r = M1_DEAGGRO_R
 	at.y = map1.height_at(Vector2(at.x, at.z))
 	var to := player.global_position - at
 	e.reset_to(at, rad_to_deg(atan2(-to.x, -to.z)), noise.last_id())
@@ -1616,46 +1910,26 @@ func _map1_step(delta: float, now: float) -> void:
 	var p := player.global_position
 	for ev in map1.update(p, delta):
 		match String(ev.event):
-			"entered_pathway": # no pathway encounters [Sir, 2026-11-22]
+			"entered_pathway": # the stairs: no fights on them [plan-map1-hills §3]
 				rules.enter_pathway()
 				nav_dirty = true
-			"entered_chunk":
-				rules.enter_chunk(int(ev.get("node", -1)))
-				nav_dirty = true
-			"exit_taken":
-				rules.enter_pathway()
-				_nav_next = true # next frame, on its own: this one took the exit [M-07]
-			"boss_portal": # chunk 5's portal: the Boss node, an endless field [Sir, 2026-11-29]
-				_m1_teleport(map1.enter_boss_arena())
-				for e in enemies.values(): if not e.reserve: _to_reserve(e)
-				rules.enter_chunk(route.boss_id)
-				show_notice("The Boss node", 2.5)
-				_rebuild_navs(true)
-				nav_dirty = false
-				p = player.global_position
-			"return_portal": # Mortis fallen: back to chunk 5, beside its portal
-				_m1_teleport(map1.leave_boss_arena())
-				var c5: int = int(map1.chunk.get("node", -1))
-				rules.enter_chunk(c5)
-				rules._go("cooldown") # it opens at once: its ways out and its portal stand
-				rules.exits = route.ways_out(c5).size()
-				_rebuild_navs(true)
-				nav_dirty = false
-				p = player.global_position
-			"camp_returned": # backtracking: the camp has loaded ahead [Sir, 2026-11-29]
-				if training: training.set_forest_portal(true)
-				nav_dirty = true
-			"camp_unloaded": # left behind, out of sight (no seal: turning round brings it back)
+			"camp_unloaded": # the field unloads behind the climber; the fog closes the way down
 				if training: training.set_forest_portal(false)
-				nav_dirty = true
-			"camp_sealed":
-				if training: training.set_forest_portal(false) # nothing of the camp stays behind
 				if audio: audio.seal()
 				nav_dirty = true
-			"sealed":
-				if audio: audio.seal() # the fog closes the pathway behind [A-AUD-01]
-				nav_dirty = true
+			"stairs_top": # the top: In-Combat in main chunk 1 behind the 3 m fog [plan-map1-hills §3]
+				_m1_arrive(route.main_line()[1].id)
+				p = player.global_position
+			"portal": # a node portal [plan-map1-hills §5]: the field, a combat chunk or the Boss node
+				_m1_arrive(int(ev.to))
+				p = player.global_position
+			"return_portal": # Mortis fallen: back to chunk 5, its portals out
+				_m1_arrive(int(route.node(route.boss_id).parent), true)
+				p = player.global_position
 			"wrap_shift": # the field repeats every CHUNK: shift the grids, no rebuild (8 ms) [perf]
+				if not (map1.chunk.get("portals", []) as Array).is_empty() or is_instance_valid(map1.chunk.get("return_portal")):
+					nav_dirty = true # portals stand still while the field repeats: their boxes need a real rebuild
+					continue
 				var sh: Vector2 = Vector2(ev.shift) * Map1World.CHUNK
 				nav.origin += sh
 				nav_climb.origin += sh
@@ -1673,24 +1947,22 @@ func _map1_step(delta: float, now: float) -> void:
 				map1.start_combat()
 				nav_dirty = true
 			"spawn": # no spot found (or spawning held): it goes back to the front of the queue, never lost
-				if not spawning or _m1_spawn_ring(String(ev.kind)) == null: rules.queue.push_front(String(ev.kind))
+				var foe: CharacterBody3D = _m1_spawn_ring(String(ev.kind)) if spawning else null
+				if foe == null: rules.queue.push_front(String(ev.kind))
+				else: show_notice("%s has seen you" % String(M1_NAMES.get(String(ev.kind), "A hostile")), 2.0) # it comes at once [Sir, 2026-11-30]
 			"combat_end": # the fog closes in: when the next wave comes, as a notice top-centre [Sir, 2026-11-22]
 				var cd := int(RouteTree.COOLDOWN_S)
 				show_notice(NEXT_WAVE_NOTICE % ("%d:%02d" % [cd / 60, cd % 60]), NEXT_WAVE_NOTICE_S)
-			"exits_open":
-				var at: Vector3 = map1.end_combat(p, ev.ways)
-				_m1_into_square(at)
-				player.global_position = at + Vector3(0, 0.05, 0) # the middle of the closed field
-				player.velocity = Vector3.ZERO
-				fall_speed = 0.0
-				p = player.global_position
-				# The completed exit geometry requests one navigation rebuild before reveal.
+			"exits_open": # the chunk's portals appear round the player (never moved) [plan-map1-hills §4-5]
+				map1.end_combat(p, ev.ways)
+				nav_dirty = true # their solid boxes join the walkers' grid
 	if nav_dirty and map1.frame_build_us < NAV_DEFER_US: # not on top of a frame the map spent building [M-07]
 		_rebuild_navs(true)
 		nav_dirty = false
 	var reg: Dictionary = map1.region_of(p)
 	if not map1.chunk.is_empty() and map1.chunk.wrap: _m1_recentre()
 	_m1_fades(delta)
+	_chant_step()
 	_m1_lost()
 	_m1_pages()
 	if not (training and training.active) and art: # Map 1's fog [layout pass §4]: the camp's long view, the forest's breathing 24-32 m
@@ -1712,8 +1984,176 @@ func _map1_step(delta: float, now: float) -> void:
 			env.fog_depth_end = presentation.end
 			env.fog_depth_begin = presentation.begin
 			env.fog_depth_curve = presentation.curve
+			env.fog_sky_affect = ArtDirection.sky_fog(presentation.end) # the near fog hides the sky, the open fog shows the moon
 		player.camera.far = presentation.far
 		if pcombat.wand and pcombat.wand.lamp: pcombat.wand.lamp.light_volumetric_fog_energy = map1.fog.WAND_FOG if zone != "camp" else 1.0 # the wand's cone lights the fog
+
+# ---- Breakthrough Chanting [Sir, 2026-11-30; docs/plan-breakthrough-chanting.md] -------------------------
+
+## A new life's locks: the main line's (by depth), the Boss Node's, and the Training Field's (Sir's test hook).
+func _chant_reset() -> void:
+	if chant_hud != null and chant_hud.is_open(): _chant_close(false)
+	chant_drafts.clear()
+	chant_last.clear()
+	if map1 == null or route == null: return
+	var ids: Array = route.main_line().map(func(n): return int(n.id))
+	chant.reset(map_seed, ids, session.meta.unlocked, DarkForest.page_ids())
+
+## Breaks lock `key` and drops its barrier at once (no player standing inside it is ever shoved by a stale collider).
+func chant_unlock(key: String) -> void:
+	chant.unlock(key)
+	_chant_seals()
+
+## Whether lock `key` is sealed now.
+func chant_sealed(key: String) -> bool:
+	return chant.locked(key)
+
+## The lock a portal carries: main-line portals by their ends; the way back from the Boss Node never.
+func _portal_chant_key(pt: Dictionary) -> String:
+	if map1 == null or map1.chunk.is_empty() or int(pt.get("to", -1)) < 0: return ""
+	return Breakthrough.key(int(map1.chunk.get("node", -1)), int(pt.to))
+
+## A sealed portal within [F]'s reach: {key, node, depth}, or {}.
+func chant_target() -> Dictionary:
+	if chant_hud != null and chant_hud.is_open(): return {}
+	if training and training.active == false and training.forest_open and chant.locked(Breakthrough.TRAINING) and map1 != null and map1.camp_loaded:
+		var fp: Vector3 = training.FOREST_PORTAL
+		if Vector2(player.global_position.x - fp.x, player.global_position.z - fp.z).length() <= SealBarrier.REACH:
+			return {"key": Breakthrough.TRAINING, "node": training.forest_portal, "depth": "Training Field"}
+	if map1 != null and not map1.chunk.is_empty() and not (portal_entry != null and portal_entry.active()):
+		var best := {}
+		var best_d: float = SealBarrier.REACH # [F] reaches a sealed portal from its barrier's edge [2026-11-30]
+		for pt in map1.chunk.get("portals", []):
+			if not is_instance_valid(pt.node): continue
+			var k := _portal_chant_key(pt)
+			if k == "" or not chant.locked(k): continue
+			var q: Vector3 = (pt.node as Node3D).global_position
+			var d := Vector2(player.global_position.x - q.x, player.global_position.z - q.z).length()
+			if d <= best_d and absf(player.global_position.y - q.y) < 4.0:
+				best_d = d
+				var to := int(pt.to)
+				var depth: String = "Boss Node" if to == route.boss_id else "Depth %d" % maxi(1, route.main_line().map(func(n): return int(n.id)).find(to))
+				best = {"key": k, "node": pt.node, "depth": depth}
+		if not best.is_empty(): return best
+	return {}
+
+## [F] at a sealed portal: the chant's window, its problem fixed for this life; the world keeps running.
+func open_chant(tg: Dictionary) -> void:
+	var k := String(tg.key)
+	var p := chant.problem(k)
+	if p.is_empty(): # no problem fits (no owned page at all): the seal yields
+		chant.unlock(k)
+		return
+	chant_key = k
+	var titles := {}
+	for pg in p.get("pages", []):
+		var page: Resource = session.grimoire.page(String(pg))
+		titles[pg] = String(page.title) if page != null else String(pg)
+	session.input.open_overlay("breakthrough") # movement, F, spells and the camera stop; the world does not
+	chant_hud.open(p, String(tg.depth), session.meta.unlocked, titles, String(chant_drafts.get(k, "")), chant_last.get(k, {}))
+	if not external_driver: Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+## Ctrl+Enter: an interpreter error stays in the window; a wrong chant closes it and costs 20% of max HP; a right
+## one breaks the seal ([F] then enters as usual).
+func _chant_submit(text: String) -> void:
+	if chant_key == "": return
+	chant_drafts[chant_key] = text
+	var r: Dictionary = Breakthrough.check(chant.problem(chant_key), text)
+	if String(r.kind) == "error":
+		chant_hud.set_result(String(r.message))
+		return
+	var k := chant_key
+	_chant_close()
+	if r.ok:
+		chant_unlock(k)
+		show_notice("The seal breaks", 2.5)
+		sfx.play("pickup", player.global_position)
+		return
+	chant.failures += 1
+	chant_last[k] = {"got": r.get("got", ""), "expected": r.get("expected", ""), "hint": r.get("hint", r.message)}
+	show_notice("The seal rejects the chant. " + String(r.message), 5.0)
+	var hurt: float = player.health.max_hp * Breakthrough.DAMAGE_PCT
+	player.health.apply(DamagePacket.new(CombatController.next_id(), "breakthrough", "infected", hurt, "spell"), session.run.time)
+
+func _chant_close(release_overlay := true) -> void:
+	if chant_hud != null: chant_hud.close()
+	chant_key = ""
+	if release_overlay and session.input.overlay == "breakthrough": session.input.close_overlay() # (only while that overlay is up)
+	if not external_driver and not session.paused() and not player.health.dead: Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+## Each frame: the seals' look; while the window is open at a combat chunk's portal, the cooldown's countdown from
+## 10 s, and at 1 s the pulse: out of the window, thrown back, the 3 m fog, the fight starts (its portals unload).
+func _chant_step() -> void:
+	if map1 == null: return
+	_chant_seals()
+	if chant_key == "" or not chant_key.begins_with("m:"): return
+	if rules.phase != "cooldown":
+		_chant_close()
+		return
+	var left: float = float(route.node(rules.node_id).cooldown_left)
+	chant_hud.set_countdown(left if left <= Breakthrough.COUNTDOWN_S else -1.0)
+	if left <= Breakthrough.PULSE_AT_S: _chant_pulse()
+
+## The seals' look and barriers: each loaded portal's, and the Training Field's.
+func _chant_seals() -> void:
+	if map1 == null: return
+	for pt in map1.chunk.get("portals", []):
+		if is_instance_valid(pt.node): pt.node.set_sealed(chant.locked(_portal_chant_key(pt)))
+	if training and is_instance_valid(training.forest_portal): # the Training Field's seal wears the same dome
+		var tb: Node3D = training.forest_portal.get_node_or_null("SealBarrier")
+		if tb == null:
+			tb = SealBarrier.new()
+			training.forest_portal.add_child(tb)
+		tb.set_on(chant.locked(Breakthrough.TRAINING) and training.forest_open and not training.active)
+		tb.arm(player.global_position)
+
+func _chant_pulse() -> void:
+	var from: Vector3 = player.global_position
+	for pt in map1.chunk.get("portals", []):
+		if is_instance_valid(pt.node) and _portal_chant_key(pt) == chant_key: from = (pt.node as Node3D).global_position
+	_chant_close()
+	var away := player.global_position - from
+	away.y = 0.0
+	if away.length() < 0.1: away = Vector3(-sin(player.yaw), 0, -cos(player.yaw)) * -1.0
+	knock_player(away.normalized(), CHANT_PULSE_M)
+	show_notice("The seal flares: hostiles return", 2.0)
+	rules.resume = "cooldown"
+	rules._go("starting") # the combat entry's blackout, already at its 3 m: the fight starts behind it
+	rules.phase_t = float(rules.T.fade_down_s)
+
+## Through a portal (or up the stairs) to node `id`: the world swaps under the 3 m fog, the player lands
+## there, the rules take over (a fight at once, or the portals on a cooldown). `open`: portals regardless.
+func _m1_arrive(id: int, open := false) -> void:
+	if boss_page != "" and page_pickups.has(boss_page) and not session.grimoire.is_found(boss_page): pick_up_page(boss_page) # Mortis's page, taken on the way out
+	if boss_page != "" and page_pickups.has(boss_page): page_pickups[boss_page].set_meta("dropped", false)
+	boss_page = ""
+	boss_orbs.reset()
+	soul_field.end()
+	for e in enemies.values(): if not e.reserve: _to_reserve(e)
+	dead_at.clear()
+	_m1_teleport(map1.travel(id))
+	if id == 0:
+		player.yaw = deg_to_rad(float(Map1World.SPAWN.yaw))
+		player.apply_look()
+		rules.at_field()
+		if training: training.set_forest_portal(true)
+	else:
+		if training: training.set_forest_portal(false)
+		rules.arrive(id, open)
+		if String(route.node(id).kind) == "boss": _boss_arrive()
+	_rebuild_navs(true)
+	nav_dirty = false
+
+## The Boss node [plan-mortis-boss §3]: Mortis stands ahead of the player and comes at once (full HP every
+## visit); once defeated, he is gone and the way back is open.
+func _boss_arrive() -> void:
+	if bool(route.node(route.boss_id).cleared):
+		show_notice("The Boss node", 2.5)
+		boss_defeated()
+		return
+	var fwd := Vector3(-sin(player.yaw), 0, -cos(player.yaw))
+	_m1_place("mortis", player.global_position + fwd * float(Mortis.cfg().get("spawn_ahead", 22.0)))
+	show_notice("Mortis the Necromancer", 3.0)
 
 ## Moves the player to `at` (on the ground, still): a portal, a field closing round them.
 func _m1_teleport(at: Vector3) -> void:
@@ -1757,6 +2197,8 @@ func _m1_recentre() -> void:
 		e.global_position += sh
 		e.origin += sh
 		e.path.clear()
+	boss_orbs.recentre(p, period, half)
+	soul_field.recentre(p, period, half)
 	for id in page_pickups:
 		var pg: Node3D = page_pickups[id]
 		if not pg.visible: continue

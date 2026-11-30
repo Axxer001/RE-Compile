@@ -19,6 +19,7 @@ var chant_tier := {}    # stat -> chant difficulty level (P6)
 const RECORDS := {"chants": 0, "best_hit": 0.0, "best_kills": 0, "total_kills": 0, "deaths": 0, "best_level": 1, "longest_run_s": 0.0}
 var records := RECORDS.duplicate()
 var card_no := ""       # the guild card number, drawn once per profile
+var tutorial := {"done": [], "at": ""} # the tutorial [plan-tutorial §8]: parts done, the part under way (resumes at its start)
 
 func unlock(page_id: String) -> bool:
 	if page_id in unlocked: return false
@@ -39,6 +40,7 @@ func save(to := "") -> int:
 	cf.set_value("meta", "chant_tier", chant_tier)
 	cf.set_value("meta", "records", records)
 	cf.set_value("meta", "card_no", card_no)
+	cf.set_value("meta", "tutorial", tutorial)
 	var err := cf.save(p + ".tmp")
 	if err == OK and FileAccess.file_exists(p):
 		var previous := ConfigFile.new()
@@ -72,6 +74,10 @@ func load_from(from := "") -> bool:
 	if r is Dictionary:
 		for k in RECORDS: if r.has(k): records[k] = r[k]
 	card_no = String(cf.get_value("meta", "card_no", ""))
+	# A profile saved before the tutorial existed has played on without it: its tutorial counts as done.
+	var tu = cf.get_value("meta", "tutorial", {"done": ["pages", "stat_chant", "breakthrough", "combat"], "at": ""})
+	tutorial = {"done": (tu.get("done", []) as Array).duplicate() if tu is Dictionary and tu.get("done") is Array else [], "at": String(tu.get("at", "")) if tu is Dictionary else "",
+		"granted": (tu.get("granted", []) as Array).duplicate() if tu is Dictionary and tu.get("granted") is Array else []}
 	return true
 
 func reset() -> void:
@@ -80,6 +86,7 @@ func reset() -> void:
 	chant_tier = {}
 	records = RECORDS.duplicate()
 	card_no = ""
+	tutorial = {"done": [], "at": ""}
 
 # The card number: "AG-" + a 4-digit year-like block + 5 digits, drawn once (kept).
 func ensure_card_no(rng: RandomNumberGenerator) -> String:

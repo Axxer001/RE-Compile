@@ -139,6 +139,9 @@ func press(action: String) -> String:
 		"pause":
 			if context in [Context.DEATH, Context.EXTRACTION]:
 				return "" # the end panel owns focus; nothing to pause
+			if context == Context.OVERLAY and overlay == "tutorial": # mid-dialogue: pause; the dialogue waits
+				set_context(Context.PAUSE)
+				return "paused"
 			if context == Context.OVERLAY:
 				close_overlay()
 				return "overlay_closed"

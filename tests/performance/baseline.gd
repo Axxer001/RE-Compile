@@ -342,6 +342,10 @@ class ProfileWorld extends "res://scripts/main.gd":
 			return
 		player.carry_factor = pcombat.combat.movement_factor()
 		player.stats = session.stats
+		if portal_entry != null and portal_entry.active():
+			portal_entry.step(delta)
+			intent = neutral_intent(intent)
+			player._look_queue = Vector2.ZERO
 		intent = frozen_intent(intent)
 		var part := Time.get_ticks_usec()
 		player.simulate(intent, delta, session.run.time)

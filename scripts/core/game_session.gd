@@ -68,6 +68,10 @@ func _call(method: String, args := []) -> void:
 # One fixed simulation tick. Paused ticks do not advance the clock or the world.
 # Order: input -> player (movement, interaction) -> actors -> effects -> publish.
 func step(delta: float) -> void:
+	_call("tutorial_sync")
+	if world.has_method("tutorial_paused") and world.tutorial_paused(): # the Grimoire talks: the world waits [plan-tutorial §1]
+		input.sample()
+		return
 	if paused():
 		input.sample() # keep release tracking current
 		return
@@ -86,6 +90,12 @@ func handle_event(event: InputEvent) -> void:
 	handle_action(input.action_for_event(event))
 
 func handle_action(action: String) -> void:
+	# The tutorial refuses what its step doesn't allow, with the reason [plan-tutorial §1].
+	if input.context == InputRouter.Context.GAMEPLAY and world.has_method("tutorial_blocks"):
+		var why: String = world.tutorial_blocks(action)
+		if why != "":
+			_call("show_notice", [why, 1.8])
+			return
 	# The Grimoire overlay opens only once the world has one (P5).
 	if action == "grimoire" and input.context == InputRouter.Context.GAMEPLAY and not world.has_method("show_grimoire"): return
 	# Gambling Addiction [Sir, 2026-11-15]: the Grimoire will not open while it lasts.
@@ -100,6 +110,7 @@ func handle_action(action: String) -> void:
 			_call("show_grimoire")
 		"overlay_closed":
 			_call("hide_overlays")
+	if outcome != "": _call("tutorial_event", [outcome])
 
 # Applied damage interrupts every overlay, including unfinished puzzles and chants.
 func on_player_damaged() -> void:
