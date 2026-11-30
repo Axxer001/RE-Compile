@@ -1656,6 +1656,13 @@ func new_save_captures(c: Node3D) -> void:
 	s.grimoire.found.clear()
 	s.restart()
 	# Phase 6 [Sir, 2026-12-01; plan-tutorial §7, §8]: the skip prompt mid-part, the Tutorials menu, the stairs' portal.
+	# The View's book closes on its own frames: let it finish (it was still sinking, closed, in front of the camera).
+	var vw6: Node = c.grimoire_panel.view
+	var vg := 0
+	while vw6 != null and vw6.mode != "held" and vg < 600:
+		await frame()
+		vg += 1
+	check(vw6 == null or vw6.mode == "held", "the Grimoire's View has closed before the menu shots (%s)" % (vw6.mode if vw6 else "-"))
 	c.begin_tutorial()
 	c.story_ui.skip()
 	s.step(1.0 / 60.0)
@@ -1664,6 +1671,7 @@ func new_save_captures(c: Node3D) -> void:
 	pmn._on("skip")
 	for i in 3: await frame()
 	shot("pause-skip-prompt-1920x1080.png")
+	check(not c.tutorial_ui.visible, "paused: the Grimoire's dialogue (its portrait included) is hidden under the menu")
 	var vr: Rect2 = get_viewport().get_visible_rect()
 	check(pmn.skip_confirm.visible and vr.encloses(pmn.skip_confirm.get_global_rect()) and vr.encloses(pmn.box.get_global_rect()), "the skip prompt, on screen: \"%s\"" % pmn.skip_label.text)
 	pmn._on("skip_no")
@@ -1682,6 +1690,7 @@ func new_save_captures(c: Node3D) -> void:
 	pmn._on("tutorials")
 	for i in 3: await frame()
 	shot("pause-tutorials-menu-1920x1080.png")
+	check(not c.tutorial_ui.talk_root.visible and c.grimoire_panel.view.mode == "held", "behind the Tutorials menu: no portrait, no open book")
 	var replay_on: bool = pmn.tutorial_rows.get_children().all(func(r): return not (r.get_node("Replay") as Button).disabled)
 	check(pmn.tutorials.visible and vr.encloses(pmn.tutorials.get_global_rect()) and pmn.tutorial_rows.get_child_count() == 4 and replay_on, "the Tutorials menu: the 4 parts, each with Replay (in the field, calm), on screen")
 	pmn._on("tutorials_back")
@@ -1698,6 +1707,7 @@ func new_save_captures(c: Node3D) -> void:
 	c.session.step(1.0 / 60.0)
 	c.publish(0.0)
 	check(is_instance_valid(spt) and c.target_in_view().kind == "portal" and c.hud.prompt.text == "F  Enter", "the stairs' top: an open portal, [F] Enter (%s)" % c.hud.prompt.text)
+	check(c.map1.stairs.find_children("PortalLantern", "OmniLight3D", true, false).size() == 2, "two lanterns light the stairs' portal")
 	s.restart()
 	win.size = size0
 	for i in 3: await frame()
