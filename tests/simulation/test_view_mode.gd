@@ -129,9 +129,10 @@ static func run(check: Callable, c: Node3D) -> void:
 	check.call(gp.mode == "assembly" and v.right_vp.find_child("line_0", true, false) != null and v.right_vp.find_child("Submit", true, false) != null, "a sealed page's Solve opens the real Code Assembly on the page")
 	gp.attempt.order = range(gp.attempt.order.size()) # put it right (the variant's own order)
 	v.on_submit()
-	var ran: bool = not s.grimoire.is_unlocked("variable_medical_reserve") and v.right_vp.find_child("AssemblyRun", true, false) != null and v.right_vp.find_child("rule_0", true, false) != null
-	v.on_finish_assembly()
-	check.call(ran and s.grimoire.is_unlocked("variable_medical_reserve") and gp.mode == "browse", "Submit runs the assembled program on the page (its output, a rule above each piece); Unlock then unlocks it")
+	var ran: bool = s.grimoire.is_unlocked("variable_medical_reserve") and v.right_vp.find_child("AssemblyRun", true, false) != null and v.right_vp.find_child("rule_0", true, false) != null
+	check.call(v.right_vp.find_child("AssemblyHeading", true, false).text == "Page Unlocked!" and v.right_vp.find_child("Cancel", true, false) == null, "success shows the unlock heading and dismisses with Continue alone")
+	v.right_vp.find_child("Continue", true, false).pressed.emit()
+	check.call(ran and s.grimoire.is_unlocked("variable_medical_reserve") and gp.mode == "browse", "Submit runs the assembled program on the page (its output, a rule above each piece); Continue opens the unlocked page")
 	s.progression.rank = "E"
 
 	# ---- idle inspection ---------------------------------------------------------------------

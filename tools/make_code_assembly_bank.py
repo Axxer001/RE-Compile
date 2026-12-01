@@ -271,6 +271,17 @@ for pid, b in BANK.items():
         os.unlink(path)
 if bad:
     print("compile errors:", bad); sys.exit(1)
+# [Sir, 2026-12-01] one fixed puzzle per page: a page's Code Assembly is its first variant, always the same problem.
+# The stat chant still cuts its blanks from the whole sets: those pages keep them as chant-only sources
+# ("chant:<page>", read through chant_engine.SOURCE_BANK); first_program is the chant's own already.
+CHANT_PAGES = ["variable_medical_reserve", "double_initialized_strike", "char_rune_amplification", "string_curse_of_ra", "const_life_drain"]
+OUT = {}
+for pid, b in BANK.items():
+    if pid == "first_program":
+        OUT[pid] = b
+        continue
+    if pid in CHANT_PAGES: OUT["chant:" + pid] = {"topic": b["topic"], "variants": b["variants"]}
+    OUT[pid] = {"topic": b["topic"], "variants": b["variants"][:1]}
 out = sys.argv[1]
-json.dump(BANK, open(out, "w", encoding="utf-8", newline="\n"), indent=1, ensure_ascii=False)
-print("ok", {k: len(v["variants"]) for k, v in BANK.items()}, "compiled with", compiler)
+json.dump(OUT, open(out, "w", encoding="utf-8", newline="\n"), indent=1, ensure_ascii=False)
+print("ok", {k: len(v["variants"]) for k, v in OUT.items()}, "compiled with", compiler)

@@ -32,7 +32,7 @@ static func run(check: Callable, c: Node3D) -> void:
 	var unreadable := 0
 	for i in 400:
 		var pr: Dictionary = Chant.draw(rng.randi_range(0, 9), all5, rng)
-		var lines: Array = CodeAssembly.variants(pr.page)[pr.variant].lines
+		var lines: Array = Chant.source_variants(pr.page)[pr.variant].lines
 		for a in pr.answers:
 			if String(a).is_valid_float(): numeric += 1
 			# A blanked variable name must appear elsewhere in its snippet (it can be read back).

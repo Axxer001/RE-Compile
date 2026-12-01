@@ -12,23 +12,23 @@
   ]},
   {"id": "open_book", "style": "point", "title": "Open your Grimoire", "text": "Press [Tab] to open my pages.", "key": "Tab",
    "wait": "grimoire_opened", "allow": ["grimoire"], "block": "Press [Tab] to open the Grimoire first."},
-  {"id": "equip", "style": "point", "title": "Equip COUT and CIN", "text": "Open COUT's page and CIN's page, and put each one in a loadout slot.",
+  {"id": "equip", "style": "point", "title": "Equip COUT and CIN", "text": "Open COUT's page, then CIN's, and click a slot in the Loadout strip on the left page.", "target": "view:loadout",
    "wait": "loadout_ready", "allow": ["grimoire"], "block": "Equip COUT and CIN in the Grimoire first."},
   {"id": "walk", "style": "point", "title": "Walk forward", "text": "Close the book ([Tab]) and walk up the path.",
    "wait": "sprites_spawned", "allow": ["grimoire"], "block": "Walk up the path first."},
-  {"id": "spells", "style": "talk", "lines": [
+  {"id": "spells", "style": "show", "lines": [
    {"text": "Three Blighted Sprites! Don't worry: in my lesson they won't attack.", "mood": "warning"},
    {"text": "You're In-Combat now, so MAIN's passive, Entry Point, has switched on.", "mood": "calm"},
    {"text": "COUT, Revelation, reveals enemies so they take more damage. CIN, Scorch and Burn, throws fire.", "mood": "calm"}
   ]},
   {"id": "reveal", "style": "point", "title": "Reveal them", "text": "Turn to COUT with its number key, then click to cast it at the Sprites.",
    "wait": "revealed", "allow": ["grimoire"], "block": "Reveal the Sprites with COUT first."},
-  {"id": "revealed", "style": "talk", "lines": [
+  {"id": "revealed", "style": "show", "lines": [
    {"text": "Revealed! cout shows things on the screen, and COUT shows their weak spots.", "mood": "excited"}
   ]},
   {"id": "burn", "style": "point", "title": "Charge a Burn", "text": "Turn to CIN. One click throws a small fireball: not enough! Hold [RMB] to charge a Burn, then let go.", "key": "RMB",
    "wait": "sprites_defeated", "allow": ["grimoire"], "block": "Defeat the Sprites first."},
-  {"id": "burned", "style": "talk", "lines": [
+  {"id": "burned", "style": "show", "lines": [
    {"text": "All three, in one Burn! cin takes input in, and your Burn takes in power while you hold it.", "mood": "excited"},
    {"text": "And MAIN's bonus kept you strong the whole fight. Everything starts at main.", "mood": "calm"}
   ]},

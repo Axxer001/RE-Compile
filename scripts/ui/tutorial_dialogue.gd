@@ -8,6 +8,11 @@ extends CanvasLayer
 ##     outlined with a soft glow and the rest dimmed a little, no blur. Off screen, it points to the screen edge
 ##     toward the target. [Sir, 2026-12-01] It freezes the player until [Space] dismisses it (`dismissed`); its
 ##     instruction then stays up as the objective (top left) until the player does the action (the runner's `notify`).
+##   show (C) [Sir, 2026-12-01]: the Grimoire talks while the player looks at what it explains (the open book, the
+##     Player ID, the Breakthrough window, the HUD). A compact parchment box (~30% wide, a few lines) with the same
+##     bronze edge, name tab, typewriter, voice and ▶, a small live closed Grimoire at its left edge, no blur and no
+##     dim. It docks to the screen corner (or the side) farthest from its `target` and never overlaps it; bottom
+##     left without one. [Space] advances as for talk; input stays frozen.
 ## The world supplies `resolver`: target string -> {"rect": Rect2 (screen), "on": bool}, or {} when unknown.
 
 signal advance_requested
@@ -64,6 +69,13 @@ var objective: PanelContainer     # the instruction kept up after [Space], until
 var objective_title: Label
 var objective_text: Label
 var frozen := false               # a coach mark is up, waiting on [Space]
+var show_rect := Rect2()          # the show box's place this frame (tests read it)
+var show_target := Rect2()        # what it docked away from (tests read it; empty without a target)
+var _sb_talk: StyleBoxFlat
+var _sb_show: StyleBoxFlat
+const SHOW_W := 0.30              # the show box: this much of the screen's width (narrower only to clear its target)
+const SHOW_FONT := 24.0           # its text (px at 1080p)
+const SHOW_PORTRAIT := 108.0      # its small Grimoire (px at 1080p), at its left edge
 var arrow: Control
 var target_rect := Rect2()
 var target_on := false
@@ -159,6 +171,11 @@ func _build_talk() -> void:
 	sb.content_margin_top = 30
 	sb.content_margin_bottom = 22
 	box.add_theme_stylebox_override("panel", sb)
+	_sb_talk = sb
+	_sb_show = sb.duplicate()
+	_sb_show.content_margin_top = 22
+	_sb_show.content_margin_bottom = 16
+	_sb_show.content_margin_right = 26
 	talk_root.add_child(box)
 	text_label = Label.new()
 	text_label.name = "TalkText"
@@ -316,10 +333,13 @@ func show_step(s: Dictionary, line := {}, acked := false) -> void:
 	frozen = false
 	objective.visible = false
 	match String(s.get("style", "")):
-		"talk":
-			var new_line := style != "talk" or text_label.text != String(line.get("text", ""))
-			style = "talk"
+		"talk", "show":
+			var st := String(s.get("style", ""))
+			var new_line := style != st or text_label.text != String(line.get("text", ""))
+			style = st
 			talk_root.visible = true
+			blur.visible = st == "talk" # show: what it explains stays sharp and undimmed
+			box.add_theme_stylebox_override("panel", _sb_talk if st == "talk" else _sb_show)
 			point_root.visible = false
 			viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 			mood = String(line.get("mood", "calm"))
@@ -359,7 +379,7 @@ func hide_all() -> void:
 	if viewport: viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
 
 func talking() -> bool:
-	return style == "talk"
+	return style == "talk" or style == "show"
 
 ## The talk line is still typing out.
 func typing() -> bool:
@@ -442,6 +462,69 @@ func _layout() -> void:
 	objective.size = objective.get_combined_minimum_size()
 	objective_title.add_theme_font_size_override("font_size", int(round(24 * k)))
 	objective_text.add_theme_font_size_override("font_size", int(round(19 * k)))
+	if style == "show": _layout_show(vs, k)
+
+## The show box [Sir, 2026-12-01]: sized to its line, docked where it clears its target, the small Grimoire at its left.
+func _layout_show(vs: Vector2, k: float) -> void:
+	var fs := int(round(SHOW_FONT * k))
+	text_label.add_theme_font_size_override("font_size", fs)
+	var ps := SHOW_PORTRAIT * k
+	_sb_show.content_margin_left = ps * 0.72 + 14.0 * k
+	var m := 24.0 * k
+	var r: Dictionary = resolver.call(String(step.get("target", ""))) if resolver.is_valid() and step.has("target") else {}
+	var tr: Rect2 = (r.get("rect", Rect2()) as Rect2).grow(8.0 * k) if bool(r.get("on", false)) else Rect2()
+	show_target = tr
+	var cands := []
+	var w := maxf(vs.x * SHOW_W, 360.0 * k)
+	var h := _show_h(w, fs, k)
+	var top := m + 26.0 * k # room for the name tab
+	cands.append(Rect2(Vector2(m, vs.y - h - m), Vector2(w, h)))            # bottom left (the default)
+	cands.append(Rect2(Vector2(vs.x - w - m, vs.y - h - m), Vector2(w, h)))  # bottom right
+	cands.append(Rect2(Vector2(m, top), Vector2(w, h)))                      # top left
+	cands.append(Rect2(Vector2(vs.x - w - m, top), Vector2(w, h)))           # top right
+	if tr.has_area(): # the side columns beside the target, as wide as the gap allows
+		for gap in [[m, tr.position.x - m], [tr.end.x + m * 0.5, vs.x - m]]:
+			var gw: float = float(gap[1]) - float(gap[0])
+			if gw >= 380.0 * k: # room for a few words a line beside its small Grimoire
+				var gh := _show_h(gw, fs, k)
+				cands.append(Rect2(Vector2(float(gap[0]), vs.y - gh - m), Vector2(gw, gh)))
+				cands.append(Rect2(Vector2(float(gap[0]), top), Vector2(gw, gh)))
+		# below or above it, across the screen's middle
+		if vs.y - tr.end.y - m >= h + m: cands.append(Rect2(Vector2((vs.x - w) * 0.5, vs.y - h - m), Vector2(w, h)))
+		if tr.position.y - top >= h + m * 0.5: cands.append(Rect2(Vector2((vs.x - w) * 0.5, top), Vector2(w, h)))
+		# a wide strip under (or over) a target that fills the screen's middle (the open book): one or two lines
+		var sw := vs.x * 0.62
+		var sh := _show_h(sw, fs, k, 1.3)
+		var sm := 4.0 * k
+		cands.append(Rect2(Vector2((vs.x - sw) * 0.5 + ps * 0.28, vs.y - sh - sm), Vector2(sw, sh)))
+		cands.append(Rect2(Vector2((vs.x - sw) * 0.5 + ps * 0.28, sm + 26.0 * k), Vector2(sw, sh)))
+	var pick: Rect2 = cands[0]
+	if tr.has_area():
+		var best := -1.0
+		for c in cands:
+			var cr: Rect2 = c
+			var whole := Rect2(cr.position - Vector2(ps * 0.28, 20.0 * k), cr.size + Vector2(ps * 0.28, 20.0 * k)) # with its portrait and tab
+			if whole.intersects(tr) or not Rect2(Vector2.ZERO, vs).encloses(cr): continue
+			var d := cr.get_center().distance_to(tr.get_center())
+			if d > best:
+				best = d
+				pick = cr
+	show_rect = pick
+	box.position = pick.position
+	box.size = pick.size
+	name_tab.position = box.position + Vector2(ps * 0.72 + 8.0 * k, -18.0 * k)
+	(name_tab.get_child(0) as Label).add_theme_font_size_override("font_size", int(round(22 * k)))
+	marker.add_theme_font_size_override("font_size", int(round(22 * k)))
+	marker.position = box.position + box.size - Vector2(34, 34) * k
+	portrait.size = Vector2(ps, ps)
+	portrait.position = Vector2(box.position.x - ps * 0.28, box.position.y + (box.size.y - ps) * 0.5)
+	if portrait.get_index() < box.get_index(): talk_root.move_child(portrait, box.get_index()) # drawn over the box's edge
+
+## The show box's height for width `w`: the whole line wrapped, plus its margins.
+func _show_h(w: float, fs: int, k: float, min_lines := 2.6) -> float:
+	var inner := w - _sb_show.content_margin_left - _sb_show.content_margin_right
+	var th: float = SERIF.get_multiline_string_size(text_label.text, HORIZONTAL_ALIGNMENT_LEFT, maxf(inner, 40.0), fs).y
+	return maxf(th, float(fs) * min_lines) + _sb_show.content_margin_top + _sb_show.content_margin_bottom + 4.0 * k
 
 ## The callout beside its target (above if there's room, else below), the dim around it, the arrow to it.
 func _place() -> void:

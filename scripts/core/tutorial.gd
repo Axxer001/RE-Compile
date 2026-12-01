@@ -10,6 +10,7 @@ extends RefCounted
 
 signal step_changed(step: Dictionary)
 signal part_finished(part: String)
+signal goal_unmet(step: Dictionary)   # [Sir, 2026-12-01] the step's event came, but its goal isn't met in the game
 
 const PARTS := ["pages", "stat_chant", "breakthrough", "combat"]
 ## What a step can let through; anything else here is refused while a part runs.
@@ -23,6 +24,9 @@ var data := {}                # that part's data
 var step_i := 0
 var line_i := 0
 var acked := false            # the current point step's coach mark was dismissed ([Space])
+## (step) -> bool [Sir, 2026-12-01]: whether the step's goal really holds in the game (main.tutorial_goal_met). An
+## event alone never moves a step on: the goal is checked first.
+var goal_fn: Callable
 var replaying := false        # the part runs again from the Tutorials menu: no rewards, no next part after it [§8]
 
 func _init(meta_value: RefCounted = null) -> void:
@@ -116,7 +120,7 @@ func step() -> Dictionary:
 	return s[step_i] if step_i < s.size() else {}
 
 func talking() -> bool:
-	return String(step().get("style", "")) == "talk"
+	return String(step().get("style", "")) in ["talk", "show"] # show (C): the small box over what it explains
 
 func pointing() -> bool:
 	return String(step().get("style", "")) == "point"
@@ -153,6 +157,9 @@ func notify(event: String, arg := "") -> bool:
 	var s := step()
 	if talking() or String(s.get("wait", "")) != event: return false
 	if s.has("arg") and String(s.arg) != arg: return false
+	if goal_fn.is_valid() and not bool(goal_fn.call(s)):
+		goal_unmet.emit(s)
+		return false
 	_next_step()
 	return true
 

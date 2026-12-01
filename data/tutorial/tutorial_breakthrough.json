@@ -1,26 +1,27 @@
 {
  "part": "breakthrough",
  "title": "Breakthrough Chanting",
- "_format": "As tutorial_pages.json [plan-tutorial §5]. When this part starts the Training Field's portal appears, sealed under its dome. The seal's problem here is fixed (`problem`, from data/puzzles/breakthrough.json) and a wrong chant costs no HP. preview with `problem`: that problem's solution typed out.",
+ "_format": "As tutorial_pages.json [plan-tutorial §5]. When this part starts the Training Field's portal appears, sealed under its dome. The seal's problem here is fixed (`problem`, from data/puzzles/breakthrough.json) and a wrong chant costs no HP.",
  "problem": "first_words",
  "steps": [
   {"id": "summon", "style": "talk", "lines": [
-   {"text": "Close the book for a moment. Watch this!", "mood": "excited"},
+   {"text": "Close the book for a moment. Watch this!", "mood": "excited"}
+  ]},
+  {"id": "summon_seal", "style": "show", "target": "world:tutorial:training_seal", "lines": [
    {"text": "I've called up the Training Field's portal. See the glowing dome? That's a seal.", "mood": "calm"},
    {"text": "Seals guard some portals on the main path, and always the Boss Node. You break them with a chant you write yourself.", "mood": "calm"}
   ]},
   {"id": "open_seal", "style": "point", "title": "Open the seal", "text": "Walk up to the dome and press [F].", "key": "F",
    "target": "world:tutorial:training_seal", "wait": "chant_opened", "arg": "training", "allow": ["interact", "grimoire"], "block": "Walk to the dome and press [F] first."},
-  {"id": "explain", "style": "talk", "lines": [
+  {"id": "explain", "style": "show", "target": "chant:hud", "lines": [
    {"text": "This is Breakthrough Chanting. The top tells you what the seal wants to hear.", "mood": "calm"},
    {"text": "Part of the program is already written for you. You write the missing lines, using the variables shown.", "mood": "calm"},
    {"text": "Press [Ctrl+Enter] to chant it. Careful: a wrong chant normally costs 20% of your HP!", "mood": "warning"},
-   {"text": "But this is my lesson, so here a wrong chant costs nothing. Watch me write one first.", "mood": "excited"}
+   {"text": "But this is my lesson, so here a wrong chant costs nothing. Give it a try.", "mood": "excited"}
   ]},
-  {"id": "preview_seal", "style": "preview", "title": "Breaking a seal", "wait": "preview_done", "allow": ["interact", "grimoire"]},
   {"id": "write", "style": "point", "title": "Write the chant", "text": "Type the missing line, then press [Ctrl+Enter].", "key": "Ctrl+Enter",
    "wait": "seal_broken", "arg": "training", "allow": ["interact", "grimoire"], "block": "Break the seal first."},
-  {"id": "broken", "style": "talk", "lines": [
+  {"id": "broken", "style": "show", "lines": [
    {"text": "The seal is broken! The Training Field is open.", "mood": "excited"}
   ]}
  ]

@@ -1115,11 +1115,16 @@ func run(c: Node3D) -> void:
 	var cover := shot("fp-grimoire-idle-cover.png")
 	check(vw.mode == "inspect" and vw.openness < 0.05 and distinct(gshot, cover), "the idle inspection shows the closed book's front cover")
 	vw.interrupt()
-	vw.step(1.0)
+	var rg := 0 # [2026-12-01] back from the idle cover to the open book first (one big step caught it mid-turn, tilted)
+	while vw.mode != "view" and rg < 600:
+		vw.step(1.0 / 60.0)
+		rg += 1
+	for i in 30: vw.step(1.0 / 60.0)
 	c.grimoire_panel.select_page("scorch_and_burn")
 	c.grimoire_panel.start_assembly("const_life_drain")
 	for i in 3: await frame()
 	var ashot := shot("fp-code-assembly.png")
+	check(vw.mode == "view", "the Code Assembly opens on the open book, level (not mid-turn: %s)" % vw.mode)
 	check(distinct(gshot, ashot) and vw.right_vp.find_child("line_0", true, false) != null and vw.right_vp.find_child("rule_0", true, false) != null, "the Code Assembly draws on the page, a rule above each piece")
 	# [Sir, 2026-11-30] teaching patterns: assembled, it runs and shows its output before the page unlocks.
 	var agp: CanvasLayer = c.grimoire_panel
@@ -1127,7 +1132,7 @@ func run(c: Node3D) -> void:
 	agp.submit()
 	for i in 3: await frame()
 	shot("fp-code-assembly-run.png")
-	check(vw.right_vp.find_child("AssemblyRun", true, false) != null and vw.right_vp.find_child("Unlock", true, false) != null and not c.session.grimoire.is_unlocked("const_life_drain"), "assembled: the program runs on the page (its output), the page still sealed until Unlock")
+	check(vw.right_vp.find_child("AssemblyRun", true, false) != null and vw.right_vp.find_child("Continue", true, false) != null and c.session.grimoire.is_unlocked("const_life_drain"), "assembled: Page Unlocked! at once, the program's run on the page, and Continue [Sir, 2026-12-01]")
 	agp.cancel_assembly()
 	var gpn: Control = c.grimoire_panel.panel
 	var grect := Rect2(gpn.position, gpn.size)
@@ -1245,6 +1250,8 @@ func run(c: Node3D) -> void:
 	await spread_captures(c)
 	await tutorial_captures(c)
 	await new_save_captures(c)
+	await show_captures(c)
+	await view_pages_captures(c)
 	c.session.restart()
 	finish()
 
@@ -1319,7 +1326,7 @@ func spread_captures(c: Node3D) -> void:
 	for i in 3: await frame()
 	shot("spread-assembly-run.png")
 	var rbody: Control = (vw.right_vp as SubViewport).get_child(0).get_child(0)
-	check(rules_ok and vw.right_vp.find_child("AssemblyRun", true, false) != null and vw.right_vp.find_child("Unlock", true, false) != null and rbody.get_combined_minimum_size().y <= rbody.size.y + 1.0, "the Code Assembly on the page: a rule above each piece; assembled, its run and Unlock, all on the page")
+	check(rules_ok and vw.right_vp.find_child("AssemblyRun", true, false) != null and vw.right_vp.find_child("Continue", true, false) != null and rbody.get_combined_minimum_size().y <= rbody.size.y + 1.0, "the Code Assembly on the page: a rule above each piece; assembled, Page Unlocked! with its run and Continue, all on the page")
 	gp.finish_assembly()
 	s.handle_action("grimoire")
 
@@ -1408,7 +1415,7 @@ func tutorial_captures(c: Node3D) -> void:
 		while c.tutorial.talking():
 			ui.space()
 			ui.space()
-		c.tutorial.notify("walk_done") # past the walk-in [Sir, 2026-12-01]: back where the mark was placed
+		c._walk_step(c.WALK_S) # the walk-in, played through (its goal is checked in the game) [Sir, 2026-12-01]; then back where the mark was placed
 		c.player.global_position = at0
 		c.player.yaw = yaw0
 		c.player.pitch = pitch0
@@ -1458,26 +1465,6 @@ func tutorial_captures(c: Node3D) -> void:
 		check(st.ask.visible and Rect2(Vector2.ZERO, get_viewport().get_visible_rect().size).encloses(st.ask.get_global_rect()), "%dx%d: Skip the story? asked in the page" % [res.x, res.y])
 		st.skip()
 		for i in 2: await frame()
-		# Phase 3: the magical preview above the open book, mid-step, for each of its three uses.
-		var MP = load("res://scripts/ui/magic_preview.gd")
-		var pv: CanvasLayer = c.preview
-		pv.auto = false
-		var bp: Dictionary = load("res://scripts/core/breakthrough.gd").problem_by_id(String((load("res://scripts/core/breakthrough.gd").bank().problems as Array)[0].id))
-		var rng := RandomNumberGenerator.new()
-		rng.seed = 7
-		var uses := {"assembly": ["Unlocking MEDICAL RESERVE", MP.for_assembly(load("res://scripts/core/code_assembly.gd").variants("variable_medical_reserve")[0]), 4],
-			"chant": ["A stat chant", MP.for_chant(load("res://scripts/core/chant_engine.gd").draw(1, ["scorch_and_burn", "variable_medical_reserve"], rng)), 1],
-			"breakthrough": ["Breaking a seal", MP.for_breakthrough(bp, c.chant_hud.SKELETON), 2]}
-		for u in uses:
-			pv.play(uses[u][0], uses[u][1])
-			for i in int(uses[u][2]): pv.next_step()
-			pv.advance(0.5) # faded in, the step's line part-typed
-			for i in 3: await frame()
-			shot("preview-%s-%dx%d.png" % [u, res.x, res.y])
-			var pr2: Rect2 = pv.panel.get_global_rect()
-			check(Rect2(Vector2.ZERO, get_viewport().get_visible_rect().size).encloses(pr2) and pr2.position.y < get_viewport().get_visible_rect().size.y * 0.2, "%dx%d: the %s preview sits above the book, on screen" % [res.x, res.y, u])
-			pv.close()
-		pv.auto = true
 		# "Restart Tutorial" [Sir, 2026-12-01]: the pause menu's button, then its in-menu confirm.
 		var pm: CanvasLayer = c.pause_menu
 		s.handle_action("pause")
@@ -1557,13 +1544,12 @@ func new_save_captures(c: Node3D) -> void:
 		rig.step(1.0 / 60.0)
 		vw.step(1.0 / 60.0)
 	while c.tutorial.talking(): c._tutorial_advance() # the Grimoire's lines over the book, past for the shot
-	if c.preview.playing(): c.preview.close()
 	if c.tutorial.frozen(): ui.space()
 	ui.visible = false # the book alone for this one
 	for i in 4: await frame()
 	shot("tutorial-empty-loadout-1920x1080.png")
 	ui.visible = true
-	check(vw.mode == "view" and c.grimoire_panel.visible, "the open Grimoire (its Loadout page on the left) %s" % str([vw.mode, c.grimoire_panel.visible, s.input.context, s.input.overlay, c.tutorial.step().get("id", ""), c.tutorial.frozen(), c.preview.playing()]))
+	check(vw.mode == "view" and c.grimoire_panel.visible, "the open Grimoire (its Loadout page on the left) %s" % str([vw.mode, c.grimoire_panel.visible, s.input.context, s.input.overlay, c.tutorial.step().get("id", ""), c.tutorial.frozen()]))
 	check(c.pcombat.loadout.values().all(func(pg): return pg == null) and c.session.grimoire.is_found("cout_revelation") and not c.session.grimoire.is_unlocked("cout_revelation"), "the loadout is empty; COUT and CIN in the book, sealed")
 	# [Sir, 2026-12-01] CIN's Code Assembly teaches cin: its sealed page's pieces, then its run with what was typed in.
 	var gp: Node = c.grimoire_panel
@@ -1594,12 +1580,13 @@ func new_save_captures(c: Node3D) -> void:
 	var size_keep: Vector2i = get_window().size
 	for res in [Vector2i(1280, 720), Vector2i(1920, 1080)]:
 		get_window().size = res
-		for case in [["scorch_and_burn", 6], ["string_curse_of_ra", 4]]:
+		for case in [["scorch_and_burn", "scorch_and_burn", 0], ["string_curse_of_ra", "chant:string_curse_of_ra", 4]]: # (STRING's longest run: its chant set's)
 			gp.cancel_assembly()
 			c.session.grimoire.found[case[0]] = true
+			c.session.meta.unlocked.erase(case[0]) # sealed again (a right Submit unlocks at once)
 			gp.select_page(case[0])
 			gp.start_assembly(case[0])
-			gp.attempt.variant = CodeAssemblyR.variants(case[0])[case[1]]
+			gp.attempt.variant = CodeAssemblyR.variants(case[1])[case[2]]
 			gp.attempt.order = range((gp.attempt.variant.lines as Array).size())
 			gp.submit()
 			vw.flip = {}
@@ -1612,16 +1599,15 @@ func new_save_captures(c: Node3D) -> void:
 			for i in 4: await frame()
 			shot("assembly-run-%s-%dx%d.png" % [case[0], res.x, res.y])
 			var runbox: Control = vw.right_vp.find_child("AssemblyRun", true, false)
-			var unb: Control = vw.right_vp.find_child("Unlock", true, false)
-			var canb: Control = vw.right_vp.find_child("Cancel", true, false)
+			var unb: Control = vw.right_vp.find_child("Continue", true, false)
 			var page := Rect2(Vector2.ZERO, Vector2(vw.right_vp.size))
-			var ok: bool = runbox != null and unb != null and canb != null and unb.is_visible_in_tree() and canb.is_visible_in_tree()
+			var ok: bool = runbox != null and unb != null and unb.is_visible_in_tree()
 			if ok:
 				var rr: Rect2 = runbox.get_global_rect()
-				for bb in [unb.get_global_rect(), canb.get_global_rect()]:
-					if not page.encloses(bb) or bb.intersects(rr) or bb.position.y < rr.end.y: ok = false
+				var bb: Rect2 = unb.get_global_rect()
+				if not page.encloses(bb) or bb.intersects(rr) or bb.position.y < rr.end.y: ok = false
 				ok = ok and page.encloses(rr)
-			check(ok, "%dx%d, %s's longest run: the run box (%s) and Unlock / Cancel (%s, %s) all whole on the page, the buttons clear below it" % [res.x, res.y, case[0], runbox.get_global_rect() if runbox else "-", unb.get_global_rect() if unb else "-", canb.get_global_rect() if canb else "-"])
+			check(ok, "%dx%d, %s's longest run: Page Unlocked!, the run box (%s) and Continue (%s) whole on the page, the button clear below it" % [res.x, res.y, case[0], runbox.get_global_rect() if runbox else "-", unb.get_global_rect() if unb else "-"])
 	get_window().size = size_keep
 	for i in 3: await frame()
 	# [Sir, 2026-12-01] a bool's run reads true / false (its code says cout << boolalpha;).
@@ -1707,10 +1693,239 @@ func new_save_captures(c: Node3D) -> void:
 	c.session.step(1.0 / 60.0)
 	c.publish(0.0)
 	check(is_instance_valid(spt) and c.target_in_view().kind == "portal" and c.hud.prompt.text == "F  Enter", "the stairs' top: an open portal, [F] Enter (%s)" % c.hud.prompt.text)
-	check(c.map1.stairs.find_children("PortalLantern", "OmniLight3D", true, false).size() == 2, "two lanterns light the stairs' portal")
+	check(c.map1.stairs.find_children("*PortalLantern*", "OmniLight3D", true, false).size() == 2, "two lanterns light the stairs' portal")
+	# "Start Sandbox" [Sir, 2026-12-01]: the button and its confirm; then the Boss Node shortcut behind the spawn.
+	s.restart()
+	await frame()
+	var me: String = s.settings.character
+	var mo: RefCounted = c.meta_for("wizardess" if me == "wizard" else "wizard")
+	var kp := {"tutorial": s.meta.tutorial.duplicate(true), "unlocked": s.meta.unlocked.duplicate(), "roster_free": s.meta.roster_free, "owned": s.meta.owned.duplicate()}
+	var ko := {"tutorial": mo.tutorial.duplicate(true), "unlocked": mo.unlocked.duplicate(), "roster_free": mo.roster_free, "owned": mo.owned.duplicate()}
+	s.handle_action("pause")
+	pmn._on("sandbox")
+	for i in 3: await frame()
+	shot("pause-sandbox-confirm-1920x1080.png")
+	check(pmn.sandbox_confirm.visible and pmn.sandbox_yes.visible and vr.encloses(pmn.sandbox_confirm.get_global_rect()) and vr.encloses(pmn.box.get_global_rect()), "the pause menu: \"Start Sandbox\" and its confirm, on screen (\"%s\")" % pmn.sandbox_label.text)
+	pmn._on("sandbox_yes")
+	for i in 3: await frame()
+	var sbp: Node3D = c.map1.sandbox_portal
+	place(c, c.spawn.at, 180.0, 4.0) # at the spawn, turned round
+	await PortalWaitR.ready(get_tree(), sbp)
+	c.publish(0.0)
+	for i in 3: await frame()
+	shot("sandbox-boss-portal-1920x1080.png")
+	check(is_instance_valid(sbp) and not sbp.sealed and not get_viewport().get_camera_3d().is_position_behind(sbp.global_position) and sbp.find_children("*PortalLantern*", "OmniLight3D", true, false).size() == 2, "Sandbox: an open Boss Node portal right behind the spawn, two lanterns lighting it")
+	for k in kp: s.meta.set(k, kp[k])
+	s.meta.sandbox = false
+	for k in ko: mo.set(k, ko[k])
+	mo.sandbox = false
+	s.grimoire.found.clear()
 	s.restart()
 	win.size = size0
 	for i in 3: await frame()
+
+## The View Grimoire's spreads to Sir's reference [Sir, 2026-12-01; docs/reference/grimoire-pages/] at 1920x1080: a
+## spell with the loadout strip, a passive page, Page Unlocked!, the full rules, the contents without filter tabs.
+func view_pages_captures(c: Node3D) -> void:
+	var s: RefCounted = c.session
+	var gp: CanvasLayer = c.grimoire_panel
+	var vw: Node = gp.view
+	var rig: Node3D = c.pcombat.rig
+	var win := get_window()
+	var size0: Vector2i = win.size
+	win.size = Vector2i(1920, 1080)
+	c.park_enemies()
+	if not gp.visible:
+		s.handle_action("grimoire")
+		for i in int((vw.TUCK_WAIT_S + vw.RISE_S + vw.OPEN_TOTAL_S) * 60.0) + 30:
+			rig.step(1.0 / 60.0)
+			vw.step(1.0 / 60.0)
+	var settle := func() -> void:
+		vw.flip = {}
+		vw.rebuild()
+		vw.interrupt()
+		vw.idle = 0.0
+		for i in 60:
+			rig.step(1.0 / 60.0)
+			vw.step(1.0 / 60.0)
+	if String(gp.tab) != "grimoire": gp.show_tab("grimoire")
+	var lp := func(n: String) -> Node: return vw.left_vp.find_child(n, true, false)
+	var rp := func(n: String) -> Node: return vw.right_vp.find_child(n, true, false)
+	# A spell: the loadout strip under its example; the corner links.
+	gp.select_page("bool_barrier")
+	settle.call()
+	gp.equip_selected("spell_4")
+	settle.call()
+	for i in 3: await frame()
+	shot("view-spell-loadout-1920x1080.png")
+	var row: Node = lp.call("EquipRow")
+	check(row != null and row.get_child_count() == 5 and lp.call("slot_spell_1") != null and lp.call("slot_passive") != null and lp.call("unequip_spell_4") != null and gp.status_text == "Equipped BOOL: Barrier.", "a spell's spread: the loadout strip's 5 slots under its example, × on its own slot, \"%s\"" % gp.status_text)
+	check(lp.call("ToContents") != null and lp.call("PrevPage") != null and rp.call("FullRules") != null and rp.call("NextPage") != null, "the corners: Table of Contents and Previous Page on the left, Full rules and Next Page on the right")
+	# A passive page: its hint.
+	gp.status_text = ""
+	gp.select_page("main_function")
+	settle.call()
+	for i in 3: await frame()
+	shot("view-passive-page-1920x1080.png")
+	var hint_ok := false
+	for l in vw.left_vp.find_children("*", "Label", true, false): if (l as Label).text == "Choose the passive slot [5].": hint_ok = true
+	check(hint_ok, "a passive page: \"Choose the passive slot [5].\"")
+	# The full rules.
+	vw.toggle_more()
+	settle.call()
+	for i in 3: await frame()
+	shot("view-full-rules-1920x1080.png")
+	check(bool(vw.more) and rp.call("FullRules") != null, "Full rules: the precise rules on the right page")
+	vw.toggle_more()
+	# Page Unlocked!
+	s.grimoire.found["variable_medical_reserve"] = true
+	s.meta.unlocked.erase("variable_medical_reserve")
+	gp.select_page("variable_medical_reserve")
+	gp.start_assembly("variable_medical_reserve")
+	gp.attempt.order = range(gp.attempt.order.size())
+	gp.submit()
+	settle.call()
+	for i in 3: await frame()
+	shot("view-page-unlocked-1920x1080.png")
+	var head: Node = rp.call("AssemblyHeading")
+	check(s.grimoire.is_unlocked("variable_medical_reserve") and head != null and (head as Label).text == "Page Unlocked!" and rp.call("Continue") != null and rp.call("AssemblyRun") != null, "a right Submit: Page Unlocked! at once, the run, and Continue")
+	gp.finish_assembly()
+	# The contents, no filter tabs.
+	vw.jump_to(0)
+	settle.call()
+	for i in 3: await frame()
+	shot("view-contents-1920x1080.png")
+	check(vw.right_vp.find_children("*", "OptionButton", true, false).is_empty() and gp.find_children("TypeFilter", "", true, false).is_empty() and vw.right_vp.find_children("*", "LineEdit", true, false).size() >= 1, "the Table of Contents: no type tabs; the search (Trace a name) kept")
+	gp.close()
+	c.hide_overlays()
+	if s.input.context == s.input.Context.OVERLAY: s.input.close_overlay()
+	win.size = size0
+	var vg := 0
+	while vw.mode != "held" and vg < 600:
+		await frame()
+		vg += 1
+
+## Style C, "show" [Sir, 2026-12-01]: the small box over what the Grimoire explains: "sealed" over the open book, the
+## chant's explanation over the Player ID, at both sizes, never overlapping its target. Then a failed Code Assembly,
+## dealt again at once, reshuffled.
+func show_captures(c: Node3D) -> void:
+	var s: RefCounted = c.session
+	var ui: CanvasLayer = c.tutorial_ui
+	var gp: CanvasLayer = c.grimoire_panel
+	var vw: Node = gp.view
+	var rig: Node3D = c.pcombat.rig
+	var win := get_window()
+	var size0: Vector2i = win.size
+	var keep: Dictionary = s.meta.tutorial.duplicate(true)
+	c.park_enemies()
+	for res in [Vector2i(1280, 720), Vector2i(1920, 1080)]:
+		win.size = res
+		for i in 3: await frame()
+		for case in [["pages", "sealed", "grimoire", "book"], ["stat_chant", "chant_intro", "player_id", "card"]]:
+			var start_profile: bool = String(case[3]) == "book" # "sealed" over a tutorial's start: MAIN found, COUT and CIN sealed, an empty loadout
+			var kept_book := {"roster_free": s.meta.roster_free, "unlocked": s.meta.unlocked.duplicate(), "owned": s.meta.owned.duplicate(), "found": s.grimoire.found.duplicate(), "loadout": c.pcombat.loadout.duplicate()}
+			if start_profile:
+				if gp.visible:
+					gp.close()
+					c.hide_overlays()
+					if s.input.context == s.input.Context.OVERLAY: s.input.close_overlay()
+					var vgb := 0
+					while vw.mode != "held" and vgb < 600:
+						await frame()
+						vgb += 1
+				s.meta.roster_free = false
+				s.meta.unlocked = []
+				s.meta.owned = ["cout_revelation", "scorch_and_burn"]
+				s.grimoire.found.clear()
+				for id in ["main_function", "cout_revelation", "scorch_and_burn"]: s.grimoire.found[id] = true
+				for sl in ["spell_1", "spell_2", "spell_3", "spell_4", "passive"]: c.pcombat.equip(sl, null)
+			if not gp.visible: # a fresh open: the book up, level, on its contents
+				s.handle_action("grimoire")
+				for i in int((vw.TUCK_WAIT_S + vw.RISE_S + vw.OPEN_TOTAL_S) * 60.0) + 30:
+					rig.step(1.0 / 60.0)
+					vw.step(1.0 / 60.0)
+			if String(case[2]) == "player_id":
+				gp.show_tab("player_id")
+				for i in 120: await frame() # the card comes up on its own frames
+			s.meta.tutorial = {"done": [], "at": ""}
+			c.tutorial.start(String(case[0]), true)
+			var steps_arr: Array = c.tutorial.data.steps
+			for k in steps_arr.size():
+				if String(steps_arr[k].id) == String(case[1]): c.tutorial.step_i = k
+			c.tutorial.line_i = 0
+			c._tutorial_show()
+			ui.space() # the line whole
+			vw.interrupt()
+			vw.idle = 0.0
+			for i in 6: await frame()
+			ui._layout()
+			shot("tutorial-show-%s-%dx%d.png" % [case[3], res.x, res.y])
+			var vr: Rect2 = get_viewport().get_visible_rect()
+			check(ui.style == "show" and not ui.blur.visible and ui.show_target.has_area() and not ui.show_rect.intersects(ui.show_target) and vr.encloses(ui.show_rect) and not ui.portrait.get_global_rect().intersects(ui.show_target) and ui.portrait.get_index() > ui.box.get_index(), "%dx%d: \"%s\" in the show box, clear of the %s (%s; it %s), its small Grimoire over the box's edge, no blur" % [res.x, res.y, case[1], case[3], ui.show_rect, ui.show_target])
+			if start_profile:
+				var vg_ok: bool = c.pcombat.loadout.values().all(func(pg): return pg == null) and not s.grimoire.is_unlocked("cout_revelation") and s.grimoire.is_found("main_function")
+				var unlocked_n := -1
+				for l in vw.right_vp.find_children("*", "Label", true, false):
+					var m := RegEx.create_from_string("([0-9]+) of ([0-9]+) pages unlocked").search((l as Label).text)
+					if m != null: unlocked_n = int(m.get_string(1))
+				check(vg_ok and unlocked_n >= 0 and unlocked_n <= 1, "%dx%d: the book behind \"sealed\" is a tutorial's start: MAIN found, COUT and CIN sealed, the loadout empty; the Contents say %d unlocked" % [res.x, res.y, unlocked_n])
+				gp.close()
+				c.hide_overlays()
+				if s.input.context == s.input.Context.OVERLAY: s.input.close_overlay()
+				var vgc := 0
+				while vw.mode != "held" and vgc < 600:
+					await frame()
+					vgc += 1
+				s.meta.roster_free = kept_book.roster_free
+				s.meta.unlocked = kept_book.unlocked
+				s.meta.owned = kept_book.owned
+				s.grimoire.found = kept_book.found
+				for sl in kept_book.loadout: c.pcombat.equip(sl, kept_book.loadout[sl])
+			c.tutorial.stop()
+			if String(case[2]) == "player_id": # closed again: the next size opens the book afresh
+				gp.close()
+				c.hide_overlays()
+				if s.input.context == s.input.Context.OVERLAY: s.input.close_overlay()
+				var vg0 := 0
+				while vw.mode != "held" and vg0 < 600:
+					await frame()
+					vg0 += 1
+	win.size = size0
+	for i in 3: await frame()
+	s.handle_action("grimoire")
+	for i in int((vw.TUCK_WAIT_S + vw.RISE_S + vw.OPEN_TOTAL_S) * 60.0) + 30:
+		rig.step(1.0 / 60.0)
+		vw.step(1.0 / 60.0)
+	# A failed Code Assembly, dealt again at once (the same puzzle, reshuffled).
+	gp.show_tab("grimoire")
+	s.grimoire.found["variable_medical_reserve"] = true
+	s.meta.unlocked.erase("variable_medical_reserve")
+	gp.select_page("variable_medical_reserve")
+	gp.start_assembly("variable_medical_reserve")
+	vw.flip = {}
+	vw.rebuild()
+	for i in 90:
+		rig.step(1.0 / 60.0)
+		vw.step(1.0 / 60.0)
+	for i in 3: await frame()
+	shot("assembly-before-submit-1920x1080.png")
+	var tried: Array = (gp.attempt.order as Array).duplicate()
+	var v0: Dictionary = gp.attempt.variant
+	var rs: Dictionary = gp.submit()
+	vw.rebuild()
+	for i in 30: vw.step(1.0 / 60.0)
+	for i in 3: await frame()
+	shot("assembly-failed-reshuffled-1920x1080.png")
+	check(not rs.ok and bool(rs.get("reshuffled", false)) and gp.attempt.variant == v0 and gp.attempt.order != tried and gp.mode == "assembly", "a failed Submit: the same puzzle at once, reshuffled (%s -> %s)" % [str(tried), str(gp.attempt.order)])
+	gp.cancel_assembly()
+	gp.close()
+	c.hide_overlays()
+	if s.input.context == s.input.Context.OVERLAY: s.input.close_overlay()
+	s.meta.tutorial = keep
+	var vg := 0
+	while vw.mode != "held" and vg < 600:
+		await frame()
+		vg += 1
 
 func breakthrough_captures(c: Node3D) -> void:
 	var B = load("res://scripts/core/breakthrough.gd")

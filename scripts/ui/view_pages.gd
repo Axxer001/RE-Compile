@@ -23,7 +23,6 @@ const COLORS := [Color("#923d2c"), Color("#ae5526"), Color("#36685e"), Color("#5
 const ROMAN := ["I", "II", "III", "IV", "V"]
 const KIND_WORD := ["ATTACK", "SKILL", "SPELL", "PASSIVE"]
 const KIND_COLOR := [Color("#923d2c"), Color("#36685e"), Color("#5f547b"), Color("#6b5a2e")]
-const KIND_FILTERS := [[-1, "All types"], [0, "Attacks"], [1, "Skills"], [2, "Spells"], [3, "Passives"]]
 const SLOTS := ["spell_1", "spell_2", "spell_3", "spell_4", "passive"]
 const SIDE := 74            # inner margin left / right
 const TOP := 168            # below the header rule
@@ -65,14 +64,13 @@ static func _weight(f: Font, w: int, slant := 0.0) -> FontVariation:
 ## The page itself: parchment, a burnt edge, the gold frame, the running header
 ## and the folio line at the foot (as the Held grimoire's ink draws them).
 class Paper extends Control:
+	var left_leaf := false
 	var header := "FIELD GRIMOIRE"
 	var footer := ""
 	var accent := Color("#997243")
 	func _draw() -> void:
-		draw_rect(Rect2(0, 0, size.x, size.y), Color("#eadaaf"))
-		for j in 24: draw_rect(Rect2(j, j, size.x - j * 2, size.y - j * 2), Color(0.43, 0.31, 0.14, 0.20 - j * 0.0082), false, 1.2)
-		draw_rect(Rect2(36, 36, size.x - 72, size.y - 72), Color("#997243"), false, 2.2)
-		draw_rect(Rect2(46, 46, size.x - 92, size.y - 92), Color(0.6, 0.45, 0.26, 0.45), false, 1.0)
+		var parchment := preload("res://assets/held_grimoire/worn_folio_left.png") if left_leaf else preload("res://assets/held_grimoire/worn_folio_right.png")
+		draw_texture_rect(parchment, Rect2(Vector2.ZERO, size), false)
 		var f: Font = load("res://scripts/ui/view_pages.gd").sans_bold
 		draw_string(f, Vector2(0, 112), header, HORIZONTAL_ALIGNMENT_CENTER, size.x, 30, Color("#715e44"))
 		_rule(140)
@@ -205,9 +203,10 @@ static func icon(src) -> Texture2D:
 	if src is Texture2D: return src
 	return null
 
-static func paper(header: String, footer: String) -> Array:
+static func paper(header: String, footer: String, left_leaf := false) -> Array:
 	fonts()
 	var root := Paper.new()
+	root.left_leaf = left_leaf
 	root.header = header
 	root.footer = footer
 	root.size = Vector2(W, H)
@@ -222,7 +221,7 @@ static func paper(header: String, footer: String) -> Array:
 # ---------------------------------------------------------------- left page: loadout
 
 static func loadout(host: Node) -> Control:
-	var pr := paper("FIELD GRIMOIRE", "Loadout")
+	var pr := paper("FIELD GRIMOIRE", "Loadout", true)
 	var root: Control = pr[0]
 	var col: VBoxContainer = pr[1]
 	label(col, "Loadout", serif, 70, INK, HORIZONTAL_ALIGNMENT_CENTER)
@@ -347,6 +346,19 @@ static func _turns(parent: Control, scroll: ScrollContainer) -> void:
 	bar.changed.connect(update, CONNECT_DEFERRED)
 	bar.value_changed.connect(func(_v: float) -> void: update.call())
 
+static func _edge(root: Control, caption: String, nm: String, action: Callable, right := false, upper := false) -> Button:
+	var b := link(root, caption, 26)
+	b.name = nm
+	b.size = Vector2(272, 48)
+	b.alignment = HORIZONTAL_ALIGNMENT_RIGHT if right else HORIZONTAL_ALIGNMENT_LEFT
+	b.position = Vector2(W - SIDE - b.size.x if right else SIDE, 48 if upper else H - 93)
+	b.pressed.connect(action)
+	return b
+
+static func _next_edge(root: Control, host: Node, idx: int) -> void:
+	var next := _edge(root, "Next Page  ›", "NextPage", host.manual_flip.bind(1), true)
+	next.disabled = idx >= host.pages.size()
+
 static func contents(host: Node) -> Control:
 	var pr := paper("FIELD GRIMOIRE", "Contents")
 	var root: Control = pr[0]
@@ -373,18 +385,6 @@ static func contents(host: Node) -> Control:
 	search.add_theme_stylebox_override("focus", underline)
 	search.text_changed.connect(host.on_search)
 	bar.add_child(search)
-	var tabs := HBoxContainer.new()
-	tabs.add_theme_constant_override("separation", 16)
-	col.add_child(tabs)
-	var group := ButtonGroup.new()
-	for filter in KIND_FILTERS:
-		var tab := link(tabs, "All" if int(filter[0]) == -1 else String(filter[1]), 24, FAINT)
-		tab.toggle_mode = true
-		tab.button_group = group
-		tab.button_pressed = host.toc_kind == int(filter[0])
-		tab.add_theme_color_override("font_pressed_color", RED)
-		tab.add_theme_stylebox_override("pressed", underline)
-		tab.pressed.connect(host.on_kind.bind(int(filter[0])))
 	gap(col, 4)
 	var scroll := ScrollContainer.new()
 	scroll.name = "ContentsScroll"
@@ -400,15 +400,7 @@ static func contents(host: Node) -> Control:
 	host.toc_list = list
 	fill_toc(host, list)
 	_turns(col, scroll)
-	var foot := HBoxContainer.new()
-	col.add_child(foot)
-	var fill := Control.new()
-	fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	fill.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	foot.add_child(fill)
-	var nxt := link(foot, "Next page  ›", 30)
-	nxt.name = "NextPage"
-	nxt.pressed.connect(host.manual_flip.bind(1))
+	_next_edge(root, host, 0)
 	return root
 
 static func fill_toc(host: Node, list: VBoxContainer) -> void:
@@ -529,32 +521,13 @@ static func ability(host: Node, idx: int) -> Control:
 	if open:
 		var eq: String = host.equipped_on(pg.id)
 		label(meta, ("Equipped on " + eq) if eq != "" else "Click a slot on the left to equip it.", serif_italic, 22, COLORS[2])
-	if not open:
+	if not open or host.assembly.get("id", "") == pg.id:
 		col.add_child(Rule.new(620))
 		_sealed(host, col, pg)
 	else:
 		_strip(col, pg)
 		_body(host, col, pg)
-	var foot := HBoxContainer.new()
-	col.add_child(foot)
-	var prev := link(foot, "‹  Previous", 30)
-	prev.name = "PrevPage"
-	prev.pressed.connect(host.manual_flip.bind(-1))
-	var f1 := Control.new()
-	f1.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	f1.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	foot.add_child(f1)
-	var toc := link(foot, "Contents", 28, FAINT)
-	toc.name = "ToContents"
-	toc.pressed.connect(host.jump_to.bind(0))
-	var f2 := Control.new()
-	f2.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	f2.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	foot.add_child(f2)
-	var nxt := link(foot, "Next  ›", 30)
-	nxt.name = "NextPage"
-	nxt.disabled = idx >= host.pages.size()
-	nxt.pressed.connect(host.manual_flip.bind(1))
+	_next_edge(root, host, idx)
 	return root
 
 ## The boxed strip under the title: Element | Type | Cooldown.
@@ -814,10 +787,10 @@ static func _lesson_bbcode(s: String) -> String:
 static func _sealed(host: Node, col: VBoxContainer, pg: Dictionary) -> void:
 	var a: Dictionary = host.assembly
 	if not a.is_empty() and a.id == pg.id:
-		label(col, "Code Assembly", serif, 44, INK, HORIZONTAL_ALIGNMENT_CENTER)
-		label(col, "Topic: " + String(pg.topic), serif_italic, 24, FAINT, HORIZONTAL_ALIGNMENT_CENTER)
 		var ran: Dictionary = a.get("ran", {})
-		label(col, "It runs! See what it shows." if not ran.is_empty() else "Click a line, then the line to swap it with.", sans, 21, FAINT, HORIZONTAL_ALIGNMENT_CENTER)
+		label(col, "Code Assembly" if ran.is_empty() else "Page Unlocked!", serif, 44, INK, HORIZONTAL_ALIGNMENT_CENTER).name = "AssemblyHeading"
+		label(col, "Topic: " + String(pg.topic), serif_italic, 24, FAINT, HORIZONTAL_ALIGNMENT_CENTER)
+		label(col, "Your incantation is complete." if not ran.is_empty() else "Click a line, then the line to swap it with.", sans, 21, FAINT, HORIZONTAL_ALIGNMENT_CENTER)
 		var lines: Array = a.lines
 		var cf := _code_font()
 		# [Sir, 2026-12-01] the run box and its buttons always show whole: the code rows go in a list that scrolls when
@@ -878,16 +851,16 @@ static func _sealed(host: Node, col: VBoxContainer, pg: Dictionary) -> void:
 			col.add_child(scr)
 			col.move_child(scr, act.get_index())
 			label(scr, run_text, cf, 21, Color("#a6f0b0"))
-			var un := plate(act, "Unlock the page")
-			un.name = "Unlock"
+			var un := plate(act, "Continue")
+			un.name = "Continue"
 			un.pressed.connect(host.on_finish_assembly)
 		else:
 			var sub := plate(act, "Submit")
 			sub.name = "Submit"
 			sub.pressed.connect(host.on_submit)
-		var can := plate(act, "Cancel")
-		can.name = "Cancel"
-		can.pressed.connect(host.on_cancel_assembly)
+			var can := plate(act, "Cancel")
+			can.name = "Cancel"
+			can.pressed.connect(host.on_cancel_assembly)
 		if String(a.note) != "": label(col, a.note, serif_italic, 25, RED, HORIZONTAL_ALIGNMENT_CENTER)
 	else:
 		gap(col, 40)
@@ -914,7 +887,7 @@ static func _sealed(host: Node, col: VBoxContainer, pg: Dictionary) -> void:
 static func page(host: Node, idx: int) -> Control:
 	if idx == 0: return contents(host)
 	var pg: Dictionary = host.page_at(idx)
-	if pg.is_empty() or not host.is_unlocked(pg.id): return ability(host, idx)
+	if pg.is_empty() or not host.is_unlocked(pg.id) or host.assembly.get("id", "") == pg.id: return ability(host, idx)
 	return code_page(host, idx)
 
 # ---------------------------------------------------------------- the spreads for kids [Sir, 2026-11-30]
@@ -972,7 +945,7 @@ static func spell(host: Node, idx: int) -> Control:
 	var kid: Dictionary = pg.get("kid", {})
 	var kind := int(pg.kind_i)
 	var open: bool = host.is_unlocked(pg.id)
-	var pr := paper("FIELD GRIMOIRE", "The spell")
+	var pr := paper("FIELD GRIMOIRE", "The spell", true)
 	var root: Control = pr[0]
 	(root as Paper).accent = KIND_COLOR[kind]
 	var col: VBoxContainer = pr[1]
@@ -984,7 +957,7 @@ static func spell(host: Node, idx: int) -> Control:
 	# The picture box: art when it exists (kid.art), else the page's icon, large.
 	var pic := PanelContainer.new()
 	pic.name = "Picture"
-	pic.custom_minimum_size = Vector2(0, 270)
+	pic.custom_minimum_size = Vector2(0, 174)
 	pic.add_theme_stylebox_override("panel", _box(Color(1, 1, 1, 0.10), GOLD, 2, 8, 8))
 	col.add_child(pic)
 	var art := String(kid.get("art", ""))
@@ -1000,9 +973,9 @@ static func spell(host: Node, idx: int) -> Control:
 		med.dim = not open
 		med.framed = bool(pg.get("framed", false))
 		if med.framed: med.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-		med.radius = 112
+		med.radius = 74
 		med.ring = KIND_COLOR[kind]
-		med.custom_minimum_size = Vector2(250, 250)
+		med.custom_minimum_size = Vector2(148, 148)
 		med.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		var cc := CenterContainer.new()
 		cc.add_child(med)
@@ -1022,47 +995,60 @@ static func spell(host: Node, idx: int) -> Control:
 		chip.add_theme_stylebox_override("panel", st)
 		label(chip, String(c), serif_bold, 27, INK, HORIZONTAL_ALIGNMENT_CENTER, false)
 		chips.add_child(chip)
-	var fill := Control.new()
-	fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	fill.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	col.add_child(fill)
 	var ex := PanelContainer.new()
 	ex.name = "Example"
 	ex.add_theme_stylebox_override("panel", _box(Color(0.6, 0.45, 0.26, 0.10), GOLD, 2, 6, 12))
 	col.add_child(ex)
 	var exl := label(ex, "For example: " + String(kid.get("example", "")), serif_italic, 27, INK)
 	exl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	# Where it's equipped: click a number to put it there (the loadout spread shows them all).
-	var row := HBoxContainer.new()
-	row.name = "EquipRow"
-	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	row.add_theme_constant_override("separation", 10)
-	col.add_child(row)
-	if not open:
-		label(row, "Sealed: solve the puzzle on the right to unlock it.", serif_italic, 25, RED, HORIZONTAL_ALIGNMENT_CENTER)
-	else:
-		label(row, "Equip on:", serif_italic, 25, FAINT, HORIZONTAL_ALIGNMENT_CENTER, false)
-		var slots: Array = ["passive"] if kind == 3 else ["spell_1", "spell_2", "spell_3", "spell_4"]
-		for slot in slots:
-			var on: bool = host.loadout.get(slot, "") == String(pg.id)
-			var b := Button.new()
-			b.name = "slot_" + slot
-			b.text = "[%s]" % ("5" if slot == "passive" else slot.right(1))
-			b.focus_mode = Control.FOCUS_NONE
-			b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-			b.add_theme_font_override("font", sans_bold)
-			b.add_theme_font_size_override("font_size", 26)
-			b.add_theme_color_override("font_color", Color("#f8f0dc") if on else INK)
-			b.add_theme_stylebox_override("normal", _box(KIND_COLOR[kind] if on else Color("#efe4c4"), GOLD, 2, 6, 6))
-			b.add_theme_stylebox_override("hover", _box(Color("#f6ecd0"), RED, 2, 6, 6))
-			b.add_theme_stylebox_override("pressed", _box(Color("#f6ecd0"), RED, 2, 6, 6))
-			b.pressed.connect(host.on_slot.bind(slot))
-			row.add_child(b)
-			if on:
-				var x := link(row, "×", 30, RED)
-				x.name = "unequip_" + slot
-				x.tooltip_text = "Unequip"
-				x.pressed.connect(host.on_unequip.bind(slot))
+	label(col, "Loadout", serif_bold, 32, INK, HORIZONTAL_ALIGNMENT_CENTER)
+	var hint := "Choose an active slot [1–4]." if kind != 3 else "Choose the passive slot [5]."
+	if not open: hint = "Solve the Code Assembly to equip this page."
+	elif not host.rank_ok(pg.rank): hint = "Requires adventure rank %s." % pg.rank
+	label(col, host.notice if host.notice != "" else hint, serif_italic, 24, FAINT, HORIZONTAL_ALIGNMENT_CENTER)
+	var slots := GridContainer.new()
+	slots.name = "EquipRow"
+	slots.columns = SLOTS.size()
+	slots.add_theme_constant_override("h_separation", 8)
+	col.add_child(slots)
+	for i in SLOTS.size():
+		var slot: String = SLOTS[i]
+		var equipped: String = host.loadout.get(slot, "")
+		var occupant: Dictionary = host.page_by_id(equipped)
+		var title := _title(occupant) if not occupant.is_empty() else "Empty slot"
+		var selected: bool = equipped == pg.id
+		var cell := VBoxContainer.new()
+		cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		slots.add_child(cell)
+		var b := link(cell, "+" if occupant.is_empty() else "", 32, FAINT)
+		b.name = "slot_" + slot
+		b.flat = false
+		b.icon = icon(occupant.get("icon", null))
+		b.expand_icon = true
+		b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		b.custom_minimum_size = Vector2(76, 76)
+		b.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		b.tooltip_text = title
+		b.disabled = not host.can_equip_selected(slot)
+		var face := Color("#e4d4aa") if occupant.is_empty() else Color("#30251e")
+		b.add_theme_stylebox_override("normal", _box(face, RED if selected else COLORS[i], 5 if selected else 3, 38, 14))
+		b.add_theme_stylebox_override("hover", _box(face.lightened(0.13), RED, 5, 38, 14))
+		b.add_theme_stylebox_override("pressed", _box(face.darkened(0.12), GOLD, 5, 38, 14))
+		b.add_theme_stylebox_override("disabled", _box(face, FAINT, 2, 38, 14))
+		b.pressed.connect(host.on_slot.bind(slot))
+		var caption := HBoxContainer.new()
+		caption.alignment = BoxContainer.ALIGNMENT_CENTER
+		cell.add_child(caption)
+		label(caption, "[5] Passive" if i == 4 else "[%d]" % (i + 1), serif_bold, 22, COLORS[i], HORIZONTAL_ALIGNMENT_CENTER, false)
+		if selected:
+			var remove := link(caption, "×", 22, RED)
+			remove.name = "unequip_" + slot
+			remove.tooltip_text = "Unequip"
+			remove.pressed.connect(host.on_unequip.bind(slot))
+		var name_label := label(cell, title, serif, 23, RED if selected else INK, HORIZONTAL_ALIGNMENT_CENTER)
+		name_label.name = "title_" + slot
+	_edge(root, "Table of Contents", "ToContents", host.jump_to.bind(0), false, true)
+	_edge(root, "‹  Previous Page", "PrevPage", host.manual_flip.bind(-1))
 	return root
 
 ## The right page: "the code inside". A label, a heading and one sentence; a dark code block with only the taught
@@ -1080,6 +1066,7 @@ static func code_page(host: Node, idx: int) -> Control:
 	col.add_theme_constant_override("separation", 10)
 	label(col, "The code inside  ·  %s" % String(pg.get("concept", "")), sans_bold, 24, KIND_COLOR[kind], HORIZONTAL_ALIGNMENT_CENTER).name = "CodeLabel"
 	var more: bool = bool(host.get("more"))
+	_edge(root, "Code lesson" if more else "Full rules", "FullRules", host.toggle_more, true, true)
 	if more: _more(col, pg)
 	else:
 		label(col, String(kid.get("heading", pg.title)), serif_bold, 44, INK, HORIZONTAL_ALIGNMENT_CENTER).name = "CodeHeading"
@@ -1146,33 +1133,7 @@ static func code_page(host: Node, idx: int) -> Control:
 	fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	fill.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	col.add_child(fill)
-	var foot := HBoxContainer.new()
-	col.add_child(foot)
-	var prev := link(foot, "‹  Previous", 28)
-	prev.name = "PrevPage"
-	prev.pressed.connect(host.manual_flip.bind(-1))
-	var f1 := Control.new()
-	f1.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	f1.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	foot.add_child(f1)
-	var toc := link(foot, "Contents", 26, FAINT)
-	toc.name = "ToContents"
-	toc.pressed.connect(host.jump_to.bind(0))
-	var f2 := Control.new()
-	f2.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	f2.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	foot.add_child(f2)
-	var mt := link(foot, "◂  Back to the code" if more else "More  ▸", 26, RED)
-	mt.name = "MoreToggle"
-	mt.pressed.connect(host.toggle_more)
-	var f3 := Control.new()
-	f3.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	f3.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	foot.add_child(f3)
-	var nxt := link(foot, "Next  ›", 28)
-	nxt.name = "NextPage"
-	nxt.disabled = idx >= host.pages.size()
-	nxt.pressed.connect(host.manual_flip.bind(1))
+	_next_edge(root, host, idx)
 	return root
 
 ## "More": the precise reference (the page's full rules, the special, the live numbers), kept from before.

@@ -81,8 +81,7 @@ var tab := "grimoire"          # "grimoire" | "player_id"
 var mode := "browse"           # "browse" | "assembly" | "chant"
 var selected := ""             # page id on the right-hand page ("" = the unnumbered Table of Contents)
 var toc_query := ""            # the contents' search text
-var toc_kind := -1             # the contents' type filter: -1 all, else AbilityPage.Kind [Sir, 2026-11-14]
-const KIND_FILTERS := [[-1, "All types"], [0, "Attacks"], [1, "Skills"], [2, "Spells"], [3, "Passives"]]
+
 var toc_list: VBoxContainer    # the contents' rows (rebuilt as the search changes)
 var blur: ColorRect
 var card_side := "front"       # Player ID: "front" | "back"
@@ -350,7 +349,6 @@ func open(which := "grimoire") -> void:
 	toc_query = ""
 	status_text = ""
 	visible = true
-	toc_kind = -1
 	_view()
 	refresh()
 	_studio()
@@ -418,14 +416,9 @@ func toc_ids() -> Array:
 	var q := toc_query.strip_edges().to_lower()
 	var ids: Array = grimoire().listed().filter(func(id):
 		var pg: Resource = grimoire().page(id)
-		if toc_kind >= 0 and int(pg.kind) != toc_kind: return false
 		return q == "" or pg.title.to_lower().contains(q) or pg.kind_name().to_lower().contains(q))
 	ids.sort_custom(func(a, b): return page_number(a) < page_number(b))
 	return ids
-
-func set_kind_filter(kind: int) -> void:
-	toc_kind = kind
-	_refill_toc()
 
 func set_search(text: String) -> void:
 	toc_query = text
@@ -537,27 +530,33 @@ func submit() -> Dictionary:
 	if bool(attempt.get("ran", false)): return {"ok": true, "wrong_indices": [], "output": String(attempt.variant.get("output", ""))}
 	var res: Dictionary = Validator.check(attempt.variant, attempt.order)
 	if res.ok:
-		# [Sir, 2026-11-30] assembled: it "runs" first, and the page unlocks once its output has been seen.
 		attempt.ran = true
 		res.output = String(attempt.variant.get("output", ""))
-		status_text = "It runs! See what it shows, then unlock the page."
+		var exp_ok: bool = not world.has_method("unlock_exp") or world.unlock_exp() # the tutorial's Part 1 pays a level instead [plan-tutorial §3]
+		if grimoire().unlock(selected):
+			session().progression.on_page_unlocked(exp_ok)
+			if world.has_method("tutorial_event"): world.tutorial_event("page_unlocked", selected)
+			if world.has_method("show_notice"): world.show_notice("Page unlocked: %s" % grimoire().page(selected).title, 2.5)
+		status_text = ""
 	else:
-		wrong = res.wrong_indices
-		status_text = "%d line(s) out of place. No penalty - try again." % wrong.size()
+		# [Sir, 2026-12-01] a failed Submit deals the same puzzle again at once, reshuffled (never solved, never the
+		# order just tried): no extra click.
+		var tried: Array = (attempt.order as Array).duplicate()
+		attempt.order = CodeAssembly.shuffled(attempt.variant, rng, tried)
+		attempts += 1
+		picked = -1
+		wrong = []
+		res["reshuffled"] = true
+		status_text = "%d line(s) were out of place. The lines are shuffled again: no penalty, try once more." % (res.wrong_indices as Array).size()
 	refresh()
 	return res
 
-## After the run: the page unlocks (+3 stat points, +150 EXP once [GDD]).
+## Dismiss the successful run and read the unlocked page.
 func finish_assembly() -> bool:
 	if mode != "assembly" or not bool(attempt.get("ran", false)): return false
-	var exp_ok: bool = not world.has_method("unlock_exp") or world.unlock_exp() # the tutorial's Part 1 pays a level instead [plan-tutorial §3]
-	if grimoire().unlock(selected):
-		session().progression.on_page_unlocked(exp_ok)
-		if world.has_method("tutorial_event"): world.tutorial_event("page_unlocked", selected)
 	mode = "browse"
 	attempt = {}
-	status_text = "Page unlocked: %s  (+3 stat points%s)" % [grimoire().page(selected).title, ", +150 EXP" if exp_ok else ""]
-	if world.has_method("show_notice"): world.show_notice("Page unlocked: %s" % grimoire().page(selected).title, 2.5)
+	status_text = ""
 	refresh()
 	return true
 
@@ -1296,24 +1295,6 @@ func _contents_page(col: VBoxContainer) -> void:
 	bar.add_theme_constant_override("separation", 8)
 	col.add_child(bar)
 	bar.add_child(search)
-	var kf := OptionButton.new()
-	kf.name = "TypeFilter"
-	kf.tooltip_text = "Show one type of ability"
-	for f in KIND_FILTERS: kf.add_item(String(f[1]), int(f[0]) + 1)
-	kf.select(toc_kind + 1)
-	kf.add_theme_font_override("font", serif)
-	kf.add_theme_font_size_override("font_size", 16)
-	kf.add_theme_color_override("font_color", INK)
-	kf.add_theme_color_override("font_hover_color", INK)
-	kf.add_theme_color_override("font_pressed_color", INK)
-	kf.add_theme_color_override("font_focus_color", INK)
-	kf.add_theme_stylebox_override("normal", _box(Color("efe6cc"), INK_SOFT, 1, 3, 8))
-	kf.add_theme_stylebox_override("hover", _box(Color("f3ebd3"), BRASS, 1, 3, 8))
-	kf.add_theme_stylebox_override("pressed", _box(Color("f3ebd3"), BRASS, 2, 3, 8))
-	kf.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
-	kf.custom_minimum_size = Vector2(150, 0)
-	kf.item_selected.connect(func(i: int) -> void: set_kind_filter(int(KIND_FILTERS[i][0])))
-	bar.add_child(kf)
 	var scroll := ScrollContainer.new()
 	scroll.name = "ContentsScroll"
 	scroll.custom_minimum_size = Vector2(PAGE_W - 48, PAGE_H - 210)
@@ -1418,7 +1399,7 @@ func _right_page(col: VBoxContainer) -> void:
 	_text(meta_col, "Rank %s%s" % [pg.rank_req, "" if rank_ok else "  (yours: %s)" % session().progression.rank], 16, INK if rank_ok else RED_INK, serif)
 	_text(meta_col, "Page %d of %d" % [page_number(selected), pages().size()-1], 15, INK_SOFT, serif)
 	_ornament(col, PAGE_W - 60)
-	if not open:
+	if not open or mode == "assembly":
 		if mode == "assembly" and not attempt.is_empty(): _assembly_view(col)
 		else:
 			_text(col, "This page is sealed.", 19, INK, serif_bold, HORIZONTAL_ALIGNMENT_CENTER, PAGE_W - 60)
@@ -1467,8 +1448,9 @@ func _right_page(col: VBoxContainer) -> void:
 	_page_footer(outer)
 
 func _assembly_view(col: VBoxContainer) -> void:
-	_text(col, "Code Assembly  -  Topic: %s" % CodeAssembly.topic(selected), 17, INK, serif_bold, HORIZONTAL_ALIGNMENT_LEFT, PAGE_W - 60)
-	_text(col, "Click a line, then the line to swap it with.", 14, INK_SOFT, serif)
+	var ran := assembly_output()
+	_text(col, "Page Unlocked!" if not ran.is_empty() else "Code Assembly  -  Topic: %s" % CodeAssembly.topic(selected), 17, INK, serif_bold, HORIZONTAL_ALIGNMENT_LEFT, PAGE_W - 60)
+	if ran.is_empty(): _text(col, "Click a line, then the line to swap it with.", 14, INK_SOFT, serif)
 	var shown := assembly_lines()
 	for k in shown.size():
 		var rl := CodeAssembly.rule(shown[k]) # the piece's rule, above it [Sir, 2026-11-30]
@@ -1486,12 +1468,12 @@ func _assembly_view(col: VBoxContainer) -> void:
 	var act := HBoxContainer.new()
 	act.add_theme_constant_override("separation", 10)
 	col.add_child(act)
-	var ran := assembly_output()
 	if not ran.is_empty():
 		_text(col, ("You type: %s\n" % ran.input if String(ran.input) != "" else "") + "Screen shows: " + String(ran.output).strip_edges(), 15, INK, mono)
-		_button(act, "Unlock the page").pressed.connect(finish_assembly)
-	else: _button(act, "Submit").pressed.connect(submit)
-	_button(act, "Cancel").pressed.connect(cancel_assembly)
+		_button(act, "Continue").pressed.connect(finish_assembly)
+	else:
+		_button(act, "Submit").pressed.connect(submit)
+		_button(act, "Cancel").pressed.connect(cancel_assembly)
 
 # Previous page at the bottom-left corner, next at the bottom-right [Sir].
 func _page_footer(col: VBoxContainer) -> void:

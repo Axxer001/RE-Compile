@@ -30,25 +30,12 @@ static func run(check: Callable, c: Node3D) -> void:
 	sorted.sort()
 	check.call(rows.size() == s.grimoire.listed().size() and nums == sorted and nums[0] == 1 and gp.page_number("") == 0, "the contents list every page in page order, ascending: %s" % str(nums))
 	var search: Control = gp.page_control("Search")
-	# [Sir, 2026-11-30] the Contents page's type-filter dropdown was removed on purpose; the search stays, and the
-	# panel's kind filter (set_kind_filter) still narrows the list.
-	check.call(search != null and gp.page_control("TypeFilter") == null, "the contents keep their search box; the type-filter dropdown is gone (by design)")
-	for k in [0, 1, 2, 3]:
-		gp.set_kind_filter(k)
-		var ids: Array = gp.toc_list.get_children().map(func(n): return String(n.name).trim_prefix("toc_")).filter(func(id): return s.grimoire.page(id) != null) # rows of pages only
-		var want: int = s.grimoire.listed().filter(func(id): return int(s.grimoire.page(id).kind) == k).size()
-		var kinds_ok: bool = (not ids.is_empty() or want == 0) and ids.all(func(id): return int(s.grimoire.page(id).kind) == k) # E-rank pages are spells or passives [S-05]
-		var pn: Array = ids.map(func(id): return gp.page_number(id))
-		var pn_sorted := pn.duplicate()
-		pn_sorted.sort()
-		check.call(kinds_ok and ids.size() == want and pn == pn_sorted, "filter %s: only those pages (%d), still in page order" % [gp.KIND_FILTERS[k + 1][1], ids.size()])
+	check.call(search != null and gp.page_control("TypeFilter") == null, "Contents has search and no type selector")
 	gp.set_search("burn")
-	gp.set_kind_filter(2)
-	var both: Array = gp.toc_list.get_children().map(func(n): return String(n.name).trim_prefix("toc_"))
-	check.call(both.size() >= 1 and both.all(func(id): return int(s.grimoire.page(id).kind) == 2 and s.grimoire.page(id).title.to_lower().contains("burn")), "search and filter combine: %s" % str(both))
+	var found: Array = gp.toc_ids()
+	check.call(not found.is_empty() and found.all(func(id): return s.grimoire.page(id).title.to_lower().contains("burn")), "Contents search matches the title")
 	gp.set_search("")
-	gp.set_kind_filter(-1)
-	check.call(gp.toc_kind == -1 and gp.toc_list.get_child_count() == s.grimoire.listed().size(), "All types brings every page back")
+	check.call(gp.toc_list.get_child_count() == s.grimoire.listed().size(), "Clearing search restores every listed page")
 
 	# ---- the Spell Chant: tap, don't type ---------------------------------------------------------
 	gp.show_tab("player_id")

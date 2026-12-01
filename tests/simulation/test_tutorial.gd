@@ -28,16 +28,16 @@ static func run(check: Callable, c: Node3D) -> void:
 		found += 1
 		for s in d.get("steps", []):
 			var st := String(s.get("style", ""))
-			var ok := st in ["talk", "point", "scene", "preview"] and String(s.get("id", "")) != ""
-			if st == "talk": ok = ok and not (s.get("lines", []) as Array).is_empty() and (s.lines as Array).all(func(l): return String(l.get("text", "")).length() in range(1, 121) and String(l.get("mood", "calm")) in ["calm", "excited", "warning"])
+			var ok := st in ["talk", "show", "point", "scene"] and String(s.get("id", "")) != ""
+			if st == "talk" and not String(s.get("id", "")) in ["hello", "points_intro", "loadout_intro", "recap", "summon"]: ok = false # [Sir, 2026-12-01] big talk only with nothing to look at
+			if st in ["talk", "show"]: ok = ok and not (s.get("lines", []) as Array).is_empty() and (s.lines as Array).all(func(l): return String(l.get("text", "")).length() in range(1, 121) and String(l.get("mood", "calm")) in ["calm", "excited", "warning"])
 			if st == "point": ok = ok and String(s.get("wait", "")) != "" and String(s.get("title", "")) != "" and String(s.get("text", "")) != ""
 			if st == "scene": ok = ok and String(s.get("wait", "")) != ""
-			if st == "preview": ok = ok and String(s.get("wait", "")) == "preview_done" and (not CodeAssemblyBank.variants(String(s.get("page", ""))).is_empty() or bool(s.get("chant", false)) or not preload("res://scripts/core/breakthrough.gd").problem_by_id(String(d.get("problem", ""))).is_empty())
 			if not ok: bad.append("%s/%s" % [p, s.get("id", "?")])
-	check.call(found >= 1 and bad.is_empty(), "the tutorial data: %d part file(s), every step a talk (short lines, a mood), a point (wait, title, text), a scene (wait) or a preview (a page's Code Assembly, a chant, or the part's seal problem) %s" % [found, str(bad)])
+	check.call(found >= 1 and bad.is_empty(), "the tutorial data: %d part file(s), every step a talk (short lines, a mood), a point (wait, title, text) or a scene (wait); no magical preview [removed, Sir 2026-12-01] %s" % [found, str(bad)])
 	var unlocks: Array = (Tutorial.load_part("pages").steps as Array).filter(func(st): return String(st.get("wait", "")) == "page_unlocked").map(func(st): return String(st.arg))
 	var cin_v: Array = CodeAssemblyBank.variants("scorch_and_burn")
-	check.call(cin_v.size() >= 8 and cin_v.all(func(v): return (v.lines as Array).any(func(l): return String(l).strip_edges().begins_with("cin >>")) and (v.lines as Array).any(func(l): return String(l).strip_edges().begins_with("int ")) and String(v.get("input", "")) != "" and String(v.output).contains(String(v.input))), "CIN's Code Assembly teaches cin: every variant declares an int box, reads into it with cin >>, and shows it (its typed input recorded)")
+	check.call(cin_v.size() == 1 and cin_v.all(func(v): return (v.lines as Array).any(func(l): return String(l).strip_edges().begins_with("cin >>")) and (v.lines as Array).any(func(l): return String(l).strip_edges().begins_with("int ")) and String(v.get("input", "")) != "" and String(v.output).contains(String(v.input))), "CIN's Code Assembly teaches cin: every variant declares an int box, reads into it with cin >>, and shows it (its typed input recorded)")
 	# [Sir, 2026-12-01] a run that reads input shows what a real terminal does: the typed line echoed where cin reads
 	# it, then Enter's new line. Rebuilt here from each line's own result (a cout's output; at cin, the typed line).
 	var term_bad := []
@@ -53,10 +53,10 @@ static func run(check: Callable, c: Node3D) -> void:
 "
 				elif ln.begins_with("cout") and (v.get("results", {}) as Dictionary).has(str(li)): want += String(v.results[str(li)].get("prints", ""))
 			if CodeAssemblyBank.screen(v) != want: term_bad.append("%s: %s vs %s" % [bank_id, CodeAssemblyBank.screen(v).c_escape(), want.c_escape()])
-	check.call(n_cin >= 9 and term_bad.is_empty(), "every Code Assembly run that reads input (%d) shows a real terminal: the typed line echoed at cin, then a new line %s" % [n_cin, str(term_bad)])
-	var lv: Dictionary = CodeAssemblyBank.variants("scorch_and_burn")[6]
-	check.call(CodeAssemblyBank.screen(lv) == "Level? 2
-Level 2", "CIN's \"Level?\" run shows: Level? 2 / Level 2 (got %s)" % CodeAssemblyBank.screen(lv).c_escape())
+	check.call(n_cin >= 2 and term_bad.is_empty(), "every Code Assembly run that reads input (%d) shows a real terminal: the typed line echoed at cin, then a new line %s" % [n_cin, str(term_bad)])
+	var lv: Dictionary = CodeAssemblyBank.variants("scorch_and_burn")[0]
+	check.call(CodeAssemblyBank.screen(lv) == "7
+7", "CIN's fixed puzzle reads a value: the typed 7 on its own line, then the 7 it shows (got %s)" % CodeAssemblyBank.screen(lv).c_escape())
 	# [Sir, 2026-12-01] a bool shown to the player reads true / false, and its program says so (cout << boolalpha;).
 	var bool_bad := []
 	for bank_id in CodeAssemblyBank.bank():
@@ -81,12 +81,25 @@ int main() {
 ")
 	var lib := preload("res://scripts/core/page_library.gd")
 	check.call(bool_bad.is_empty() and String(ir.get("output", "")) == "1truefalse" and String(lib.KID.bool_barrier.screen) == "true" and String(lib.KID.char_rune_amplification.screen) == "Ktrue", "bools on screen read true / false: every program that shows one starts it with cout << boolalpha; (the interpreter agrees: %s); the BOOL and CHAR lessons show true %s" % [String(ir.get("output", "")), str(bool_bad)])
+	# [Sir, 2026-12-01] one fixed puzzle per page; the chant keeps its whole sets; a failed Submit reshuffles at once.
+	var multi := []
+	for bank_id in CodeAssemblyBank.bank():
+		var n_v: int = CodeAssemblyBank.variants(bank_id).size()
+		if String(bank_id).begins_with("chant:") or bank_id == "first_program":
+			if n_v < 8: multi.append("%s has %d" % [bank_id, n_v])
+		elif n_v != 1: multi.append("%s has %d" % [bank_id, n_v])
+	check.call(multi.is_empty() and CodeAssemblyBank.variants("main_function").size() == 1, "one fixed puzzle per page (the chant's sources keep their 8) %s" % str(multi))
+	var frng := RandomNumberGenerator.new()
+	frng.seed = 3
+	var a1: Dictionary = CodeAssemblyBank.draw("scorch_and_burn", frng)
+	var a2: Dictionary = CodeAssemblyBank.draw("scorch_and_burn", frng, int(a1.index), a1.order)
+	check.call(a1.variant == a2.variant and a2.order != a1.order, "the same puzzle every time; a new deal is never the order shown before")
 	const ChantEngineT = preload("res://scripts/core/chant_engine.gd")
 	var crng := RandomNumberGenerator.new()
 	crng.seed = 5
 	var t1: Dictionary = ChantEngineT.draw(0, ["scorch_and_burn"], crng)
 	check.call(String(t1.get("page", "")) == "scorch_and_burn" and int(t1.get("tier", 0)) == 1 and not ChantEngineT.source_variants("scorch_and_burn").is_empty() and ChantEngineT.source_variants("scorch_and_burn") == CodeAssemblyBank.variants("first_program"), "the stat chant's tier 1 still comes from the C++ Intro (its own bank), drawn for CIN")
-	check.call(unlocks == ["main_function", "cout_revelation", "scorch_and_burn"] and ["main_function", "cout_revelation", "scorch_and_burn"].all(func(id): return CodeAssemblyBank.variants(id).size() >= 8), "Part 1 unlocks MAIN, then COUT, then CIN, each with its Code Assembly bank (%s)" % str(unlocks))
+	check.call(unlocks == ["main_function", "cout_revelation", "scorch_and_burn"] and ["main_function", "cout_revelation", "scorch_and_burn"].all(func(id): return CodeAssemblyBank.variants(id).size() == 1), "Part 1 unlocks MAIN, then COUT, then CIN, each with its Code Assembly bank (%s)" % str(unlocks))
 
 	# ---- the runner on a fresh profile ----
 	var meta := MetaProfile.new()
@@ -199,6 +212,7 @@ int main() {
 	var nt0: String = c.notice
 	s.handle_action("grimoire")
 	check.call(not c.grimoire_panel.visible and c.notice == "First pick up the glowing page on the path.", "a gated action shows the reason: %s (was %s)" % [c.notice, nt0])
+	s.grimoire.found["main_function"] = true # picked up (its goal, checked in the game [Sir, 2026-12-01])
 	c.tutorial_event("page_found", "main_function")
 	check.call(String(c.tutorial.step().id) == "open_book" and not ui.objective.visible and ui.frozen, "doing the step's action moves the tutorial on (the next coach mark)")
 	c.tutorial.stop()
@@ -276,49 +290,6 @@ static func run_story(check: Callable, c: Node3D) -> void:
 		guard += 1
 	s.step(1.0 / 60.0)
 	check.call(ended2 == [false] and guard == 22 and not st.playing(), "watched to the end: every line of the 6 panels, each finished then moved on (%d presses), then the game" % guard)
-
-## Phase 3 [plan-tutorial §3-5]: the magical preview. The three step builders (a page unlock, a stat chant, a
-## Breakthrough) end on the whole solution with a reason for every step; the panel plays by itself, [Space] skips
-## a step, the end offers Replay and Got it.
-static func run_preview(check: Callable, c: Node3D) -> void:
-	const MagicPreview = preload("res://scripts/ui/magic_preview.gd")
-	const CodeAssembly = preload("res://scripts/core/code_assembly.gd")
-	const ChantEngine = preload("res://scripts/core/chant_engine.gd")
-	const Breakthrough = preload("res://scripts/core/breakthrough.gd")
-	var v: Dictionary = CodeAssembly.variants("variable_medical_reserve")[0]
-	var a := MagicPreview.for_assembly(v)
-	check.call(a.size() == (v.lines as Array).size() + 1 and a[-2].lines == v.lines and a.all(func(st): return String(st.reason) != "") and String(a[-1].reason).contains(String(v.output).strip_edges()), "page unlock: one step a line, each with its reason, then the run (%d steps)" % a.size())
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 7
-	var pr: Dictionary = ChantEngine.draw(1, ["scorch_and_burn", "variable_medical_reserve"], rng)
-	var ch := MagicPreview.for_chant(pr)
-	var last: String = "\n".join(PackedStringArray(ch[-1].lines))
-	check.call(ch.size() == (pr.answers as Array).size() + 1 and not last.contains("[?") and String(ch[1].reason).begins_with("Line %d needs " % (int(pr.at[0]) + 1)), "stat chant: the blanks, then each filled with why (%s)" % String(ch[1].reason))
-	var bp: Dictionary = Breakthrough.problem_by_id(String((Breakthrough.bank().problems as Array)[0].id))
-	var bt := MagicPreview.for_breakthrough(bp, c.chant_hud.SKELETON)
-	var typed: String = "\n".join(PackedStringArray(bt[-1].lines))
-	check.call(Breakthrough.check(bp, typed).ok and String(bt[0].reason).contains("inside main") and bt.size() >= 3, "Breakthrough: the frame, then the chant typed line by line; the last step is a program the seal accepts")
-	var pv: CanvasLayer = c.preview
-	pv.auto = false
-	var ended := []
-	pv.finished.connect(func() -> void: ended.append(true), CONNECT_ONE_SHOT)
-	check.call(pv.play("Unlocking MEDICAL RESERVE", a) and pv.playing() and pv.step_i == 0 and not pv.replay_btn.visible, "the preview opens on its first step")
-	pv.advance(0.2)
-	check.call(pv.typed() > 0 and pv.typed() < String(a[0].lines[0]).length() and pv.code_label.text.contains("▌"), "the step's line types in (%d characters)" % pv.typed())
-	pv.advance(MagicPreview.STEP_S)
-	check.call(pv.step_i == 1, "after a step's time, the next step by itself")
-	var sp := InputEventKey.new()
-	sp.physical_keycode = KEY_SPACE
-	sp.pressed = true
-	pv._input(sp)
-	check.call(pv.step_i == 2 and pv.counter.text == "Step 3 of %d" % a.size() and pv.reason_label.text == String(a[2].reason), "[Space] skips to the next step; the reason and the count follow")
-	for i in a.size() + 2: pv.next_step()
-	check.call(pv.done and pv.replay_btn.visible and pv.ok_btn.visible, "at the end: Replay and Got it")
-	pv.replay_btn.pressed.emit()
-	check.call(pv.step_i == 0 and not pv.done, "Replay plays it again from the start")
-	pv.ok_btn.pressed.emit()
-	check.call(not pv.playing() and ended == [true], "Got it closes it")
-	pv.auto = true
 
 ## The dialogue voice [Sir, 2026-11-30]: one blip every Nth revealed letter (spaces and punctuation skipped), from
 ## data; finishing a line early stops it; callouts are silent; the story's narrator ticks the same way.
@@ -433,6 +404,7 @@ static func run_restart(check: Callable, c: Node3D) -> void:
 	check.call(c.tutorial.running() and c.tutorial.part == "pages" and String(c.tutorial.step().id) == "hello" and c.tutorial.talking() and c.tutorial_ui.blur.visible and not c.hud.visible, "after the intro: the Grimoire's hello, the world blurred, still no HUD")
 	while c.tutorial.talking(): c._tutorial_advance()
 	check.call(c.tutorial.scene() and c.tutorial_paused() and not c.hud.visible, "then the walk-in (the world waits, no HUD, no controls)")
+	_fake(check, c, "walk_done", "", "the walk-in (still down the road)")
 	var t0: float = s.run.time
 	c._walk_step(2.25)
 	var mid: Vector3 = c.player.global_position
@@ -444,13 +416,29 @@ static func run_restart(check: Callable, c: Node3D) -> void:
 	s.step(DT)
 	check.call(c.tutorial_ui.objective.visible and c.tutorial_ui.objective_title.text == "Pick up the page" and s.run.time > t0, "[Space]: \"Pick up the page\" is the objective; the world runs")
 	# ---- Part 1: MAIN, then COUT, then CIN ----
+	_fake(check, c, "page_found", "main_function", "Pick up the page (not picked up)")
 	c.player.global_position = c.MAIN_AT + Vector3(0, 0, 1.0)
 	var how: String = c.pick_up_page("main_function")
 	check.call(how == "page" and g.is_found("main_function") and not mp.visible and String(c.tutorial.step().id) == "open_book", "picked up: MAIN in the book; the next coach mark")
 	c.tutorial_ui.space()
+	_fake(check, c, "grimoire_opened", "", "Open your Grimoire (still shut)")
 	s.handle_action("grimoire")
 	s.step(DT)
 	check.call(c.grimoire_panel.visible and String(c.tutorial.step().id) == "sealed", "[Tab]: the Grimoire opens; it explains the seals")
+	# [Sir, 2026-12-01] style C, "show": the small box over the open book: no blur, the book clear of it, input frozen.
+	var vw0: Node = c.grimoire_panel.view
+	for i in int((vw0.TUCK_WAIT_S + vw0.RISE_S + vw0.OPEN_TOTAL_S) * 60.0) + 20:
+		c.pcombat.rig.step(1.0 / 60.0)
+		vw0.step(1.0 / 60.0)
+	var ui: CanvasLayer = c.tutorial_ui
+	ui._layout()
+	var vsz: Vector2 = c.get_viewport().get_visible_rect().size
+	check.call(ui.style == "show" and ui.talk_root.visible and not ui.blur.visible and ui.portrait.size.y < vsz.y * 0.2 and (ui.show_rect.size.x <= vsz.x * 0.32 or (ui.show_rect.size.y <= vsz.y * 0.12 and ui.show_rect.size.x <= vsz.x * 0.63)) and c.tutorial_paused(), "\"sealed\" in the show style: the small box (~30%%, or a low strip when the book fills the middle: %s), a small Grimoire, no blur; input frozen" % ui.show_rect)
+	check.call(ui.show_target.has_area() and not ui.show_rect.intersects(ui.show_target) and Rect2(Vector2.ZERO, vsz).encloses(ui.show_rect), "the show box docks clear of the open book (%s, the book %s)" % [ui.show_rect, ui.show_target])
+	var l0: int = c.tutorial.line_i
+	ui.space()
+	ui.space()
+	check.call(c.tutorial.line_i == l0 + 1 and String(c.tutorial.step().id) == "sealed", "[Space] finishes the line, then the next")
 	var xp_before: int = s.progression.exp
 	var pts_before: int = s.stats.unspent
 	for id in ["main_function", "cout_revelation", "scorch_and_burn"]:
@@ -458,14 +446,17 @@ static func run_restart(check: Callable, c: Node3D) -> void:
 		while String(c.tutorial.step().get("wait", "")) != "page_unlocked" and guard < 40:
 			if c.tutorial.talking(): c._tutorial_advance()
 			elif c.tutorial.frozen(): c.tutorial_ui.space()
-			elif String(c.tutorial.step().get("style", "")) == "preview":
-				check.call(c.preview.playing(), "%s: the magical preview plays first" % id)
-				c.preview.close()
 			guard += 1
 		c.tutorial_ui.space()
+		_fake(check, c, "page_unlocked", id, "Unlock %s (still sealed)" % id)
 		var gp: Node = c.grimoire_panel
 		gp.select_page(id)
 		gp.start_assembly(id)
+		if id == "cout_revelation": # [Sir, 2026-12-01] a wrong Submit: the same puzzle at once, reshuffled
+			var v0: Dictionary = gp.attempt.variant
+			var tried: Array = (gp.attempt.order as Array).duplicate()
+			var rs: Dictionary = gp.submit()
+			check.call(not rs.ok and bool(rs.get("reshuffled", false)) and gp.mode == "assembly" and gp.attempt.variant == v0 and gp.attempt.order != tried and not preload("res://scripts/core/code_order_validator.gd").check(v0, gp.attempt.order).ok and not bool(gp.attempt.get("ran", false)), "a wrong Submit: the same COUT puzzle, reshuffled at once (not the order tried, not already right)")
 		gp.attempt.order = range(gp.attempt.order.size())
 		gp.submit()
 		gp.finish_assembly()
@@ -484,12 +475,15 @@ static func run_restart(check: Callable, c: Node3D) -> void:
 		var w := String(c.tutorial.step().get("wait", ""))
 		if c.tutorial.talking(): c._tutorial_advance()
 		elif c.tutorial.frozen(): c.tutorial_ui.space()
-		elif String(c.tutorial.step().get("style", "")) == "preview": c.preview.close()
-		elif w == "player_id_opened": gp2.show_tab("player_id")
+		elif w == "player_id_opened":
+			_fake(check, c, w, "", "Your Player ID (still on the Grimoire)")
+			gp2.show_tab("player_id")
 		elif w == "points_spent":
+			_fake(check, c, w, "", "Spend your points (%d left)" % s.stats.unspent)
 			for stat in ["max_hp", "magic_pow", "max_mp", "mov_spd", "spell_mastery"]:
 				while s.stats.unspent > 0 and gp2.allocate(stat): pass
 		elif w == "chant_done":
+			_fake(check, c, w, "", "Chant a stat (no chant yet)")
 			var pr: Dictionary = gp2.start_chant("magic_pow")
 			if not pr.is_empty(): gp2.submit_chant(pr.answers)
 		await c.get_tree().process_frame
@@ -503,15 +497,15 @@ static func run_restart(check: Callable, c: Node3D) -> void:
 	check.call(c.tutorial.part == "breakthrough" and c.training.forest_open and c.training.forest_portal.visible and c.chant.locked(Breakthrough.TRAINING), "Part 3: the Training Field portal appears, sealed")
 	while c.tutorial.talking(): c._tutorial_advance()
 	c.tutorial_ui.space()
+	_fake(check, c, "chant_opened", "training", "Open the seal (its window shut)")
 	c.open_chant({"key": Breakthrough.TRAINING, "node": c.training.forest_portal, "depth": "Training Field"})
 	check.call(String(c.chant_problem(Breakthrough.TRAINING).id) == "first_words" and String(c.tutorial.step().id) == "explain", "[F] at the dome: the lesson's fixed seal (first_words)")
 	while c.tutorial.talking(): c._tutorial_advance()
-	check.call(c.preview.playing(), "a preview types out a full solution")
-	c.preview.close()
 	c.tutorial_ui.space()
 	var hp0: float = c.player.health.hp
 	c._chant_submit("#include <iostream>\nusing namespace std;\nint main() {\n  cout << \"wrong\";\n  return 0;\n}\n")
 	check.call(is_equal_approx(c.player.health.hp, hp0) and c.chant.locked(Breakthrough.TRAINING), "a wrong chant in the lesson costs no HP")
+	_fake(check, c, "seal_broken", "training", "Write the chant (still sealed)")
 	c.open_chant({"key": Breakthrough.TRAINING, "node": c.training.forest_portal, "depth": "Training Field"})
 	c._chant_submit(String(Breakthrough.problem_by_id("first_words").solution))
 	check.call(not c.chant.locked(Breakthrough.TRAINING) and String(c.tutorial.step().id) == "broken", "the right one: the dome drops, the Training Field is open")
@@ -522,6 +516,7 @@ static func run_restart(check: Callable, c: Node3D) -> void:
 	var tf: Node3D = c.training
 	check.call(tf.forest_open and tf.forest_portal.visible and not c.chant_sealed("training") and c.tutorial.frozen(), "Part 4: the Training Field's portal, open; a coach mark to go in")
 	c.tutorial_ui.space()
+	_fake(check, c, "training_entered", "", "Into the Training Field (still out)")
 	c.player.global_position = tf.FOREST_PORTAL
 	c.player.velocity = Vector3.ZERO
 	s.step(DT)
@@ -537,6 +532,7 @@ static func run_restart(check: Callable, c: Node3D) -> void:
 	gp4.select_page("cout_revelation")
 	gp4.equip_selected("spell_2")
 	check.call(String(c.tutorial.step().id) == "equip", "one equipped: the step waits for both")
+	_fake(check, c, "loadout_ready", "", "Equip COUT and CIN (only COUT in)")
 	gp4.select_page("scorch_and_burn")
 	gp4.equip_selected("spell_1")
 	await c.get_tree().process_frame
@@ -545,6 +541,7 @@ static func run_restart(check: Callable, c: Node3D) -> void:
 	c.hide_overlays()
 	if s.input.context == s.input.Context.OVERLAY: s.input.close_overlay()
 	c.tutorial_ui.space()
+	_fake(check, c, "sprites_spawned", "", "Walk forward (no Sprites yet)")
 	c.player.global_position = tf.ORIGIN + Vector3(0, 0, tf.TRIGGER_Z - 2.0)
 	s.step(DT)
 	s.step(DT)
@@ -556,6 +553,7 @@ static func run_restart(check: Callable, c: Node3D) -> void:
 	s.step(DT)
 	s.step(DT)
 	check.call(c.director.in_combat and c.espells.was_in_combat, "In-Combat: MAIN's passive is on")
+	_fake(check, c, "revealed", "", "Reveal them (none revealed)")
 	for e in sp: c.effects.apply(e.enemy_id, "Reveal", 6.0, s.run.time, "player", pw) # COUT's Reveal on each
 	s.step(DT)
 	check.call(String(c.tutorial.step().id) == "revealed", "all 3 revealed: the Grimoire ties it to cout")
@@ -569,12 +567,14 @@ static func run_restart(check: Callable, c: Node3D) -> void:
 	var full: float = pw * 1.80 * mult
 	var r_tap: String = e0.health.apply(DamagePacket.new(CombatController.next_id(), "player", "player", tap, "spell"), s.run.time)
 	check.call(mult > 1.0 and r_tap == "applied" and not e0.health.dead, "a tapped fireball and its whole Burn (%.0f, revealed x%.2f) leave a Sprite standing" % [tap, mult])
+	_fake(check, c, "sprites_defeated", "", "Charge a Burn (all 3 standing)")
 	for e in sp: e.health.apply(DamagePacket.new(CombatController.next_id(), "player", "player", full, "spell"), s.run.time)
 	s.step(DT)
 	check.call(sp.all(func(e): return e.health.dead) and String(c.tutorial.step().id) == "burned", "one full Burn (%.0f each) defeats all 3" % full)
 	while c.tutorial.talking(): c._tutorial_advance()
 	check.call(String(c.tutorial.step().id) == "exit" and tf.exit_open and tf.return_portal.visible, "then the exit portal appears")
 	c.tutorial_ui.space()
+	_fake(check, c, "training_left", "", "Back to the stairs (still in the field)")
 	for i in 70: s.step(DT) # (the portals' 1 s cooldown since coming in: the talk lines held the clock)
 	c.player.global_position = tf.ORIGIN + tf.RETURN_PORTAL
 	c.player.velocity = Vector3.ZERO
@@ -680,7 +680,6 @@ static func run_phase6(check: Callable, c: Node3D) -> void:
 		if c.tutorial.talking(): c._tutorial_advance()
 		elif c.tutorial.scene(): c._walk_step(1.0)
 		elif c.tutorial.frozen(): c.tutorial_ui.space()
-		elif String(c.tutorial.step().get("style", "")) == "preview": c.preview.close()
 		elif String(c.tutorial.step().get("wait", "")) == "grimoire_opened": s.handle_action("grimoire")
 		await c.get_tree().process_frame
 		guard += 1
@@ -708,3 +707,112 @@ static func run_phase6(check: Callable, c: Node3D) -> void:
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(path + ".bak"))
 	s.restart()
+
+## [Sir, 2026-12-01] a step's event alone never moves it on: `ev` fired while its goal isn't met leaves the step as it was.
+static func _fake(check: Callable, c: Node3D, ev: String, arg: String, label: String) -> void:
+	var id0 := String(c.tutorial.step().get("id", ""))
+	var wait := String(c.tutorial.step().get("wait", ""))
+	c.tutorial_event(ev, arg)
+	check.call(wait == ev and String(c.tutorial.step().get("id", "")) == id0, "%s: a fake \"%s\" (its goal not met) leaves the step as it was" % [label, ev])
+
+## "Start Sandbox" [Sir, 2026-12-01] (forest suite): from mid-tutorial, the pause menu's confirm, then every tutorial
+## ended (both profiles), a fresh run at the camp, the Wizard with every page, the Wizardess with MAIN, CIN and COUT,
+## the Training Field open, switching free, loadouts from the pages; the Boss Node shortcut behind the spawn (Sandbox
+## only, open, to the boss) leaves the route as it was.
+static func run_sandbox(check: Callable, c: Node3D) -> void:
+	const PortalWait = preload("res://tests/simulation/portal_wait.gd")
+	const PageLibrary = preload("res://scripts/core/page_library.gd")
+	var s: RefCounted = c.session
+	var pm: CanvasLayer = c.pause_menu
+	var me: String = s.settings.character
+	var other: String = "wizardess" if me == "wizard" else "wizard"
+	var mo: RefCounted = c.meta_for(other)
+	var keep := {"tutorial": s.meta.tutorial.duplicate(true), "unlocked": s.meta.unlocked.duplicate(), "roster_free": s.meta.roster_free, "owned": s.meta.owned.duplicate()}
+	var keep_o := {"tutorial": mo.tutorial.duplicate(true), "unlocked": mo.unlocked.duplicate(), "roster_free": mo.roster_free, "owned": mo.owned.duplicate()}
+	check.call(c.map1.sandbox_portal == null or not is_instance_valid(c.map1.sandbox_portal), "no Sandbox: no shortcut portal behind the spawn")
+	c.begin_tutorial() # a tutorial under way, to be cancelled
+	c.story_ui.skip()
+	s.step(DT)
+	s.progression.level = 3
+	s.progression.exp = 12
+	check.call(me == "wizard" and c.tutorial.running(), "the Wizard, mid-tutorial (Part 1 running)")
+	s.handle_action("pause")
+	pm._on("sandbox")
+	check.call(pm.buttons.sandbox.text == "Start Sandbox" and pm.sandbox_confirm.visible and pm.sandbox_label.text == pm.SANDBOX_ASK and pm.sandbox_yes.visible, "the pause menu: \"Start Sandbox\", asked first (\"%s\")" % pm.sandbox_label.text)
+	pm._on("sandbox_yes")
+	await c.get_tree().process_frame
+	# 1. every tutorial ends, done in both saves' profiles
+	check.call(not c.tutorial.running() and not c.tutorial_ui.talk_root.visible and not c.tutorial_ui.point_root.visible and not c.tutorial_ui.objective.visible and not c.story_ui.playing(), "1. the tutorial in progress is cancelled: no part, coach mark, objective or dialogue")
+	check.call(c.tutorial.complete() and (s.meta.tutorial.done as Array).size() == 4 and (mo.tutorial.done as Array).size() == 4 and s.meta.sandbox and mo.sandbox, "1. both characters' tutorials marked done (it never starts again)")
+	# 2. a fresh run at the camp
+	check.call(c.map1.camp_loaded and c.rules.phase == "camp" and Vector2(c.player.global_position.x - c.spawn.at.x, c.player.global_position.z - c.spawn.at.z).length() < 0.5 and c.walk_t < 0.0 and c.hud.visible, "2. a fresh run at the foot of the stairs: no intro, no walk-in")
+	check.call(s.progression.level == 3 and s.progression.exp == 12, "level and XP kept (3, 12 XP)")
+	# 3. the Wizard: every page
+	var g: RefCounted = s.grimoire
+	check.call((PageLibrary.E_IDS as Array).all(func(id): return g.is_found(id) and g.is_unlocked(id)), "3. the Wizard owns and has unlocked every page (%d)" % (PageLibrary.E_IDS as Array).size())
+	var lo: Dictionary = c.pcombat.loadout
+	var spells: Array = ["spell_1", "spell_2", "spell_3", "spell_4"].map(func(sl): return String(lo[sl].id) if lo.get(sl) != null else "")
+	check.call(lo.passive != null and String(lo.passive.id) == "main_function" and spells == ["scorch_and_burn", "cout_revelation", "int_initialized_blast", "bool_barrier"], "the Wizard's loadout from his pages, MAIN the passive (%s)" % str(spells))
+	# 4. the Training Field open
+	check.call(c.training.forest_open and c.training.forest_portal.visible and not c.chant_sealed("training"), "4. the Training Field: its portal up, unsealed")
+	# 5. switching free
+	for i in 240: s.step(DT)
+	check.call(c.switch_block_reason() == "", "5. character switching allowed")
+	# The shortcut: behind the spawn, open, to the Boss node; the route as it was.
+	var sp: Node3D = c.map1.sandbox_portal
+	var behind: Vector3 = sp.global_position - c.spawn.at if is_instance_valid(sp) else Vector3.ZERO
+	check.call(is_instance_valid(sp) and behind.z > 3.0 and absf(behind.x) < 1.0 and not sp.sealed and String(sp.kind) == "boss", "the Sandbox's Boss Node portal stands 5 m behind the spawn, open")
+	var route_before: Dictionary = c.route.state()
+	await PortalWait.ready(c.get_tree(), sp)
+	c.player.global_position = sp.global_position + sp.global_transform.basis.z.normalized() * 2.2
+	c.player.velocity = Vector3.ZERO
+	s.step(DT)
+	c.publish(0.0)
+	check.call(c.target_in_view().kind == "portal" and c.hud.prompt.text == "F  Enter", "near it: [F] Enter")
+	c.try_interact(false)
+	c.try_interact(true)
+	c.try_interact(false)
+	var guard := 0
+	while c.portal_entry.active() and guard < 300:
+		s.step(DT)
+		await c.get_tree().physics_frame # the new chunk's ground is in the physics space as it would be in play
+		guard += 1
+	check.call(int(c.map1.chunk.get("node", -1)) == int(c.route.boss_id) and c.rules.phase == "boss" and c.boss() != null, "through it: straight to the Boss node, Mortis there")
+	var after: Dictionary = c.route.state()
+	var changed := []
+	for k in (route_before.nodes as Array).size():
+		if k == int(c.route.boss_id): continue
+		if str(route_before.nodes[k]) != str(after.nodes[k]): changed.append(k)
+	check.call(changed.is_empty(), "the route as it was: no chunk cleared or explored by the shortcut (%s)" % str(changed))
+	var line: Array = c.route.main_line()
+	var bkey: String = preload("res://scripts/core/breakthrough.gd").key(int(line[line.size() - 2].id), int(c.route.boss_id))
+	check.call(c.chant.locked(bkey), "the route's own Boss Node portal is still sealed, to unlock the normal way")
+	c.park_enemies()
+	s.restart() # out of the fight (a death): back at the camp, the shortcut there again
+	await c.get_tree().physics_frame
+	check.call(c.map1.camp_loaded and is_instance_valid(c.map1.sandbox_portal), "a new run: the shortcut behind the spawn again")
+	# 6. the Wizardess: MAIN, CIN and COUT only
+	c.switch_character_now("wizardess")
+	var g2: RefCounted = s.grimoire
+	var unl: Array = (PageLibrary.E_IDS as Array).filter(func(id): return g2.is_unlocked(id))
+	unl.sort()
+	var lo2: Dictionary = c.pcombat.loadout
+	var spells2: Array = ["spell_1", "spell_2", "spell_3", "spell_4"].filter(func(sl): return lo2.get(sl) != null).map(func(sl): return String(lo2[sl].id))
+	spells2.sort()
+	check.call(unl == ["cout_revelation", "main_function", "scorch_and_burn"] and s.meta.sandbox, "6. switched to the Wizardess: exactly MAIN, CIN and COUT unlocked (%s)" % str(unl))
+	check.call(spells2 == ["cout_revelation", "scorch_and_burn"] and lo2.passive != null and String(lo2.passive.id) == "main_function", "her loadout from her pages: CIN and COUT, MAIN the passive")
+	c.switch_character_now("wizard")
+	# Clean up: both profiles as they were, no Sandbox.
+	s.meta.tutorial = keep.tutorial
+	s.meta.unlocked = keep.unlocked
+	s.meta.roster_free = keep.roster_free
+	s.meta.owned = keep.owned
+	s.meta.sandbox = false
+	mo.tutorial = keep_o.tutorial
+	mo.unlocked = keep_o.unlocked
+	mo.roster_free = keep_o.roster_free
+	mo.owned = keep_o.owned
+	mo.sandbox = false
+	s.grimoire.found.clear()
+	s.restart()
+	await c.get_tree().physics_frame

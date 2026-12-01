@@ -33,7 +33,10 @@ const TIER_PAGES := {1: ["scorch_and_burn"], 2: ["scorch_and_burn", "variable_me
 	7: ["scorch_and_burn", "variable_medical_reserve", "double_initialized_strike", "const_life_drain", "char_rune_amplification", "string_curse_of_ra"]}
 ## A page whose chant code comes from another bank [Sir, 2026-12-01]: CIN's Code Assembly now teaches cin, and the
 ## tier-1 chants keep the C++ Intro (#include, main, return 0) from its own bank. The problem still names the page.
-const SOURCE_BANK := {"scorch_and_burn": "first_program"}
+const SOURCE_BANK := {"scorch_and_burn": "first_program", # [Sir, 2026-12-01] a page's Code Assembly is one fixed puzzle now;
+	"variable_medical_reserve": "chant:variable_medical_reserve", "double_initialized_strike": "chant:double_initialized_strike", # the chant keeps
+	"char_rune_amplification": "chant:char_rune_amplification", "string_curse_of_ra": "chant:string_curse_of_ra", # cutting its blanks
+	"const_life_drain": "chant:const_life_drain"} # from each page's whole set (the bank tool writes them)
 const TIER_SOURCE := {1: ["scorch_and_burn"], 2: ["variable_medical_reserve"], 3: ["double_initialized_strike"], 4: ["const_life_drain"],
 	5: ["variable_medical_reserve", "const_life_drain"], 6: ["string_curse_of_ra"], 7: ["double_initialized_strike", "char_rune_amplification", "string_curse_of_ra"]}
 const TIER_NAMES := {1: "program structure", 2: "syntax: ; { } and namespace", 3: "output: cout << endl", 4: "comments",

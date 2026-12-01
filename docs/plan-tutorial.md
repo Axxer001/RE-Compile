@@ -38,6 +38,26 @@ colours and wording are our own: the parchment and bronze palette, EB Garamond.
 - The arrow re-anchors when the target moves (world targets track on screen); if the
   target is off screen, the bubble points to the screen edge toward it.
 
+**C. Showing (style C, "show") [Sir, 2026-12-01]**: used when the Grimoire talks about something
+on screen (the open book, the Player ID, the Breakthrough window, the Training Field's Sprites).
+- A compact parchment box (~30% of the screen wide, sized to its line) with the same bronze
+  edge, EB Garamond, "Grimoire" name tab, typewriter, voice blips and ▶ marker. A small live
+  Grimoire (the closed book, bobbing) sits at its left edge. No full-screen portrait.
+- No blur and no dim: what it explains stays fully visible. Input is frozen as for talk, and
+  [Space] advances (mid-line, it finishes the line first).
+- It docks to the corner (or the side beside its target) farthest from the step's `target`
+  (view:book, view:card, chant:hud, hud:<control>, world:<object>) and never overlaps it;
+  bottom-left without one.
+- Big "talk" stays only for moments with nothing to look at: hello, points_intro,
+  loadout_intro, the first summon line, and the recap at the stairs.
+
+**Step goals [Sir, 2026-12-01]**: an event alone never moves a step on. Before advancing, the
+game checks that the step's goal holds: the page is in the book (page_found), the book is open,
+the page is unlocked in the profile, the Player ID is showing, no points are left, a stat
+really rose by a chant, the Breakthrough window is open, the seal is gone, the player is in
+(or out of) the Training Field, COUT and CIN are in spell slots with MAIN the passive, the 3
+Sprites are out, all revealed, all dead. If not, the step stays and its objective shows again.
+
 **Both**
 - Lines are short, at a 10-12-year-old level, stored as data (`data/tutorial/*.json`,
   each line marked `talk` or `point` with its target) so they can be edited without
@@ -64,9 +84,13 @@ colours and wording are our own: the parchment and bronze palette, EB Garamond.
   already told why the pages scattered, so it isn't repeated.
 - MAIN lies on the path. The player picks it up, then [Tab] opens view mode (the Grimoire).
 - The Grimoire explains that every page is sealed and its puzzle unlocks it.
-- "Magical preview": a panel fades in above the book and plays the solution being
-  assembled step by step, with a one-line reason for each piece. It's a reusable
-  system that Parts 2 and 3 use too.
+- ~~"Magical preview": a panel that played the solution step by step.~~ **Removed [Sir, 2026-12-01]**
+  from Parts 1-3: the player assembles each page's code themselves.
+- **One fixed puzzle per page [Sir, 2026-12-01]:** each page's Code Assembly is always the same
+  problem (its bank's first variant; the generator writes only that one, still g++-checked).
+  A failed Submit deals it again at once, reshuffled, never already right and never the order
+  just tried. The stat chant still cuts its blanks from each page's full set (chant-only
+  sources, chant_engine.SOURCE_BANK).
 - **CIN's Code Assembly teaches cin [Sir, 2026-12-01]:** each of its 8 variants declares an
   int box, reads into it with `cin >>` and shows it with cout (the run shows what was typed
   in). The C++ Intro it used to share is now the stat chant's tier-1 source only.
@@ -82,7 +106,7 @@ colours and wording are our own: the parchment and bronze palette, EB Garamond.
 - Before the first chant, it explains how a chant works (fill in the blanks), what
   it covers (the pages you own) and its limit: a stat at its cap can't be chanted
   higher.
-- The player completes one chant, with a magical preview first.
+- The player completes one chant. (The magical preview before it: removed [Sir, 2026-12-01].)
 
 ## 5. Part 3: Breakthrough Chanting
 - The Grimoire summons the Training Field portal beside the player, sealed under the
@@ -92,8 +116,8 @@ colours and wording are our own: the parchment and bronze palette, EB Garamond.
   prefilled skeleton, the variables, Ctrl+Enter, and the risk: a wrong answer
   normally costs 20% HP. It warns about that clearly, but in the tutorial a wrong
   answer costs no HP.
-- A magical preview types out a full solution. Then the player types their own on a
-  fixed tutorial problem.
+- The player types their own chant on a fixed tutorial problem. (The magical preview of a full
+  solution before it: removed [Sir, 2026-12-01].)
 - Solved: the dome drops and the Training Field portal is open.
 
 ## 6. Part 4: Loadout and combat (the new Training Field)
@@ -190,7 +214,7 @@ Full art brief: `docs/story-panels-for-astra.md`.
 |---|---|---|
 | 1 | Dialogue box + tutorial step runner + data format + input gating | Simulation |
 | 2 | Story panel player (placeholder art until Astra's arrives) | Render |
-| 3 | Magical preview system | Render |
+| 3 | ~~Magical preview system~~ Removed [Sir, 2026-12-01] | — |
 | 4 | Parts 1-3 (pages, stat chant, Breakthrough), no-damage tutorial chant | Simulation + Playthrough |
 | 5 | Training Field redesign + Part 4 + invulnerable practice mode | Simulation + Render |
 | 6 | Stairs-top portal, skip, save, replay menu | Simulation + Playthrough |

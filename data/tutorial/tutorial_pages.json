@@ -1,7 +1,7 @@
 {
  "part": "pages",
  "title": "Finding and unlocking pages",
- "_format": "Steps run in order [plan-tutorial §1, §3]. talk: the Grimoire speaks its lines ([Space] advances; mood calm/excited/warning). point: a coach mark on `target` (hud:<control name> or world:<object>; none = centred) that freezes the player until [Space], then stays up as the objective until the event `wait` (with `arg`) happens [Sir, 2026-12-01]. scene: the world plays it (walk_in: the player carried up the field) and it ends on `wait`. preview: the magical preview of `page`'s Code Assembly; it ends on preview_done. `allow` lists the gated actions a step lets through, `block` is the reason shown for the rest. `hud`: false hides the HUD during the step. `grant`: a reward paid once per tutorial pass when the step starts (level2).",
+ "_format": "Steps run in order [plan-tutorial §1, §3]. talk: the Grimoire speaks its lines ([Space] advances; mood calm/excited/warning). point: a coach mark on `target` (hud:<control name> or world:<object>; none = centred) that freezes the player until [Space], then stays up as the objective until the event `wait` (with `arg`) happens [Sir, 2026-12-01]. scene: the world plays it (walk_in: the player carried up the field) and it ends on `wait`. `allow` lists the gated actions a step lets through, `block` is the reason shown for the rest. `hud`: false hides the HUD during the step. show [Sir, 2026-12-01]: as talk, in the small box docked away from `target` (view:book, view:card, chant:hud, hud:<control> or world:<object>) with no blur, so what it explains stays in view. `grant`: a reward paid once per tutorial pass when the step starts (level2).",
  "steps": [
   {"id": "hello", "style": "talk", "hud": false, "lines": [
    {"text": "Psst. Hey! Down here. Yes, you, holding the scruffy old book.", "mood": "excited"},
@@ -14,32 +14,29 @@
    "target": "world:page:main_function", "wait": "page_found", "arg": "main_function", "allow": ["interact"], "block": "First pick up the glowing page on the path."},
   {"id": "open_book", "style": "point", "title": "Open your Grimoire", "text": "Press [Tab] to hold me up and open my pages.", "key": "Tab",
    "wait": "grimoire_opened", "allow": ["grimoire"], "block": "Press [Tab] to open the Grimoire first."},
-  {"id": "sealed", "style": "talk", "lines": [
+  {"id": "sealed", "style": "show", "target": "view:book", "lines": [
    {"text": "See the lock on these pages? Every page I own is sealed.", "mood": "calm"},
    {"text": "To break a seal, put the page's code back in the right order. Then its spell is yours.", "mood": "excited"}
   ]},
-  {"id": "about_main", "style": "talk", "lines": [
+  {"id": "about_main", "style": "show", "target": "view:book", "lines": [
    {"text": "Let's start with MAIN, the page you just found. Every C++ program starts running inside main().", "mood": "calm"},
-   {"text": "return 0 at the end means: all done, no problems. Watch me put it together first.", "mood": "excited"}
+   {"text": "return 0 at the end means: all done, no problems. Now you put it together.", "mood": "excited"}
   ]},
-  {"id": "preview_main", "style": "preview", "page": "main_function", "title": "Unlocking MAIN", "wait": "preview_done", "allow": ["grimoire"]},
-  {"id": "unlock_main", "style": "point", "title": "Unlock MAIN", "text": "Open MAIN's page, put its lines in order, run it, then unlock it.",
+  {"id": "unlock_main", "style": "point", "title": "Unlock MAIN", "text": "Open MAIN's page and put its lines in order, then Submit: it runs and the page unlocks. Then Continue.",
    "wait": "page_unlocked", "arg": "main_function", "allow": ["grimoire"], "block": "Unlock MAIN in the Grimoire first ([Tab])."},
-  {"id": "about_cout", "style": "talk", "lines": [
+  {"id": "about_cout", "style": "show", "target": "view:book", "lines": [
    {"text": "MAIN is free! Next, COUT. cout << shows words on the screen.", "mood": "excited"},
    {"text": "Its spell reveals hidden things about your enemies, just like cout reveals text.", "mood": "calm"}
   ]},
-  {"id": "preview_cout", "style": "preview", "page": "cout_revelation", "title": "Unlocking COUT", "wait": "preview_done", "allow": ["grimoire"]},
-  {"id": "unlock_cout", "style": "point", "title": "Unlock COUT", "text": "Open COUT's page, put its lines in order, run it, then unlock it.",
+  {"id": "unlock_cout", "style": "point", "title": "Unlock COUT", "text": "Open COUT's page and put its lines in order, then Submit: it runs and the page unlocks. Then Continue.",
    "wait": "page_unlocked", "arg": "cout_revelation", "allow": ["grimoire"], "block": "Unlock COUT in the Grimoire first ([Tab])."},
-  {"id": "about_cin", "style": "talk", "lines": [
+  {"id": "about_cin", "style": "show", "target": "view:book", "lines": [
    {"text": "Last one: CIN, my fire page. cin takes input in: cin >> reads what you type and puts it in a box.", "mood": "excited"},
    {"text": "int power; makes the box. cin >> power; fills it. cout << power; shows it back. Just like charging a fireball!", "mood": "calm"}
   ]},
-  {"id": "preview_cin", "style": "preview", "page": "scorch_and_burn", "title": "Unlocking CIN", "wait": "preview_done", "allow": ["grimoire"]},
-  {"id": "unlock_cin", "style": "point", "title": "Unlock CIN", "text": "Open CIN's page, put its lines in order, run it, then unlock it.",
+  {"id": "unlock_cin", "style": "point", "title": "Unlock CIN", "text": "Open CIN's page and put its lines in order, then Submit: it runs and the page unlocks. Then Continue.",
    "wait": "page_unlocked", "arg": "scorch_and_burn", "allow": ["grimoire"], "block": "Unlock CIN in the Grimoire first ([Tab])."},
-  {"id": "level_up", "style": "talk", "grant": "level2", "lines": [
+  {"id": "level_up", "style": "show", "target": "view:book", "grant": "level2", "lines": [
    {"text": "All three seals broken! You're level 2 now.", "mood": "excited"},
    {"text": "Unlocking pages also gave you stat points. Let's spend them next.", "mood": "calm"}
   ]}

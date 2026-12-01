@@ -197,7 +197,7 @@ func _page_vp(n: String) -> SubViewport:
 	v.name = n
 	v.size = PAGE_PX
 	v.disable_3d = true
-	v.transparent_bg = false
+	v.transparent_bg = true
 	v.gui_embed_subwindows = true
 	v.handle_input_locally = true
 	v.render_target_update_mode = SubViewport.UPDATE_DISABLED
@@ -207,6 +207,8 @@ func _page_vp(n: String) -> SubViewport:
 func _ink(v: SubViewport, cull: int) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
 	m.albedo_texture = v.get_texture()
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+	m.alpha_scissor_threshold = 0.5
 	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	m.cull_mode = cull
 	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR
@@ -269,8 +271,6 @@ var notice: String:
 	get: return gp.status_text
 var toc_query: String:
 	get: return gp.toc_query
-var toc_kind: int:
-	get: return gp.toc_kind
 var assembly: Dictionary:
 	get:
 		if gp.mode != "assembly" or gp.attempt.is_empty(): return {}
@@ -338,10 +338,6 @@ func toc_ids() -> Array:
 # ---- page actions: forwarded to the panel's rules
 func on_search(text: String) -> void:
 	gp.toc_query = text
-	if is_instance_valid(toc_list): Pages.fill_toc(self, toc_list)
-
-func on_kind(kind: int) -> void:
-	gp.toc_kind = kind
 	if is_instance_valid(toc_list): Pages.fill_toc(self, toc_list)
 
 func on_slot(slot: String) -> void:

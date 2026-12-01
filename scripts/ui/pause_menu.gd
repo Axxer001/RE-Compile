@@ -14,6 +14,7 @@ signal switch_requested(id: String) # CH-01: the other character
 signal tutorial_restart_requested     # "Restart Tutorial" [Sir, 2026-12-01], after the in-menu confirm
 signal tutorial_skip_requested        # "Skip this part" [plan-tutorial §8], after its confirm
 signal tutorial_replay_requested(id: String) # "Tutorials": one part replayed on its own [§8]
+signal sandbox_requested                # "Start Sandbox" [Sir, 2026-12-01], after its confirm
 
 const SettingsPanel = preload("res://scripts/ui/settings_panel.gd")
 
@@ -37,6 +38,11 @@ var skip_confirm: VBoxContainer   # "Skip Part N: <title>? You'll get ..." Skip 
 var skip_label: Label
 var skip_yes: Button
 var tutorials: PanelContainer     # the replay list
+var sandbox_reason: Callable      # () -> String, "" when the Sandbox can start now (main.sandbox_block_reason)
+var sandbox_confirm: VBoxContainer
+var sandbox_label: Label
+var sandbox_yes: Button
+const SANDBOX_ASK := "Start Sandbox? Ends any tutorial and starts a fresh run at camp."
 var tutorial_rows: VBoxContainer
 const WIPE_TEXT := "New game (wipe progress)"
 const WIPE_CONFIRM := "Confirm: wipe pages, rank and chant tiers"
@@ -59,10 +65,10 @@ func setup(settings: RefCounted) -> void:
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	title.add_theme_font_size_override("font_size", 26)
 	box.add_child(title)
-	for id in ["resume", "skip", "switch", "settings", "tutorials", "tutorial", "restart", "new_game", "quit"]:
+	for id in ["resume", "skip", "switch", "settings", "tutorials", "tutorial", "sandbox", "restart", "new_game", "quit"]:
 		var b := Button.new()
 		b.name = "Btn_" + id
-		b.text = {"restart": "Restart run", "new_game": WIPE_TEXT, "tutorial": "Restart Tutorial", "skip": "Skip this part", "tutorials": "Tutorials"}.get(id, id.capitalize())
+		b.text = {"restart": "Restart run", "new_game": WIPE_TEXT, "tutorial": "Restart Tutorial", "skip": "Skip this part", "tutorials": "Tutorials", "sandbox": "Start Sandbox"}.get(id, id.capitalize())
 		b.custom_minimum_size = Vector2(260, 40)
 		b.pressed.connect(_on.bind(id))
 		box.add_child(b)
@@ -78,6 +84,7 @@ func setup(settings: RefCounted) -> void:
 			box.add_child(switch_reason)
 		if id == "tutorial": _build_confirm(box)
 		if id == "skip": _build_skip(box)
+		if id == "sandbox": _build_sandbox(box)
 	_build_tutorials()
 	panel = SettingsPanel.new()
 	add_child(panel)
@@ -160,6 +167,7 @@ func _disarm() -> void:
 	if buttons.has("new_game"): buttons.new_game.text = WIPE_TEXT
 	if confirm != null: confirm.visible = false
 	if skip_confirm != null: skip_confirm.visible = false
+	if sandbox_confirm != null: sandbox_confirm.visible = false
 
 func _info() -> Dictionary:
 	return tutorial_info.call() if tutorial_info.is_valid() else {"running": "", "replaying": false, "skip_text": "", "parts": []}
@@ -194,6 +202,32 @@ func _build_skip(parent: VBoxContainer) -> void:
 		b.pressed.connect(_on.bind(pair[2]))
 		row.add_child(b)
 		if pair[0] == "Yes": skip_yes = b
+
+## The confirm under "Start Sandbox": the question (or why it can't now), Start / Cancel.
+func _build_sandbox(parent: VBoxContainer) -> void:
+	sandbox_confirm = VBoxContainer.new()
+	sandbox_confirm.name = "SandboxConfirm"
+	sandbox_confirm.visible = false
+	sandbox_confirm.add_theme_constant_override("separation", 6)
+	parent.add_child(sandbox_confirm)
+	sandbox_label = Label.new()
+	sandbox_label.name = "Ask"
+	sandbox_label.add_theme_font_size_override("font_size", 15)
+	sandbox_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	sandbox_label.autowrap_mode = TextServer.AUTOWRAP_WORD
+	sandbox_label.custom_minimum_size = Vector2(260, 0)
+	sandbox_confirm.add_child(sandbox_label)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	sandbox_confirm.add_child(row)
+	for pair in [["Yes", "Start", "sandbox_yes"], ["No", "Cancel", "sandbox_no"]]:
+		var b := Button.new()
+		b.name = pair[0]
+		b.text = pair[1]
+		b.custom_minimum_size = Vector2(126, 36)
+		b.pressed.connect(_on.bind(pair[2]))
+		row.add_child(b)
+		if pair[0] == "Yes": sandbox_yes = b
 
 ## "Tutorials": each part, replayable on its own once done (no rewards twice) [§8].
 func _build_tutorials() -> void:
@@ -273,7 +307,7 @@ func _fill_tutorials() -> void:
 		row.add_child(b)
 
 func _on(id: String) -> void:
-	if id != "new_game" and id != "tutorial_yes" and id != "skip_yes": _disarm()
+	if id != "new_game" and id != "tutorial_yes" and id != "skip_yes" and id != "sandbox_yes": _disarm()
 	if id.begins_with("replay:"):
 		close()
 		tutorial_replay_requested.emit(id.substr(7))
@@ -289,6 +323,17 @@ func _on(id: String) -> void:
 			close()
 			tutorial_skip_requested.emit()
 		"skip_no": buttons.skip.grab_focus()
+		"sandbox": # ask first; say why instead when it can't start now
+			var why: String = String(sandbox_reason.call()) if sandbox_reason.is_valid() else ""
+			sandbox_label.text = SANDBOX_ASK if why == "" else why
+			sandbox_yes.visible = why == ""
+			sandbox_confirm.visible = true
+			if why == "": sandbox_yes.grab_focus()
+		"sandbox_yes":
+			_disarm()
+			close()
+			sandbox_requested.emit()
+		"sandbox_no": buttons.sandbox.grab_focus()
 		"tutorials":
 			_fill_tutorials()
 			box.visible = false

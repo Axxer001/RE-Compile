@@ -69,7 +69,6 @@ func run(c: Node3D) -> void:
 	await preload("res://tests/simulation/test_grimoire_updates.gd").run(check, c)
 	await preload("res://tests/simulation/test_tutorial.gd").run(check, c) # the tutorial, phase 1 [plan-tutorial §10]
 	preload("res://tests/simulation/test_tutorial.gd").run_story(check, c) # phase 2: the story panels
-	preload("res://tests/simulation/test_tutorial.gd").run_preview(check, c) # phase 3: the magical preview
 	preload("res://tests/simulation/test_tutorial.gd").run_voice(check, c) # the dialogue voice blips
 	await preload("res://tests/simulation/test_roster.gd").run(check, c)
 	await preload("res://tests/simulation/test_terrain_ready.gd").run(check, c)
@@ -100,6 +99,7 @@ func run_forest() -> void:
 	await preload("res://tests/simulation/test_training.gd").run(check, forest)
 	await preload("res://tests/simulation/test_tutorial.gd").run_restart(check, forest) # "Restart Tutorial" [Sir, 2026-12-01]
 	await preload("res://tests/simulation/test_tutorial.gd").run_phase6(check, forest) # skip, saved parts, Tutorials replay [Sir, 2026-12-01]
+	await preload("res://tests/simulation/test_tutorial.gd").run_sandbox(check, forest) # "Start Sandbox" [Sir, 2026-12-01]
 	await preload("res://tests/simulation/test_terrain_trap.gd").run(check, forest) # the side-chunk-8 trap: the player's safe margin [2026-11-30]
 	await preload("res://tests/simulation/test_grimoire_updates.gd").run_pages(check, forest)
 	await preload("res://tests/simulation/test_roster.gd").run_forest(check, forest)

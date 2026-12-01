@@ -126,6 +126,7 @@ func set_book_right(on: bool) -> void:
 func _paper(index_page: bool) -> StandardMaterial3D:
 	var viewport := SubViewport.new()
 	viewport.size = Vector2i(440, 608)
+	viewport.transparent_bg = true
 	viewport.disable_3d = true
 	add_child(viewport)
 	var ink: Control = Ink.new()
@@ -138,6 +139,8 @@ func _paper(index_page: bool) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
 	m.resource_name = "Held ink"
 	m.albedo_texture = viewport.get_texture()
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+	m.alpha_scissor_threshold = 0.5
 	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	m.cull_mode = BaseMaterial3D.CULL_DISABLED if index_page else BaseMaterial3D.CULL_BACK
 	return m

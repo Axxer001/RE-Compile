@@ -84,6 +84,8 @@ var field: Node3D                # the field (and the sign), while loaded
 var stairs: Node3D               # the stairs, while loaded
 var stairs_portal: Node3D        # the open portal on the landing at their top: [F] to main chunk 1 [plan-tutorial §7]
 const STAIRS_PORTAL_TO := -3     # (portal_in_reach's `to` for it: main's arrive maps it to main chunk 1)
+var sandbox_portal: Node3D       # "Start Sandbox" [Sir, 2026-12-01]: an open Boss Node portal right behind the spawn
+const SANDBOX_PORTAL_TO := -4    # (main's arrive maps it to the Boss node)
 var camp_loaded := false         # the field is loaded (callers' name)
 var stairs_closed := false       # the fog wall has shut the way down
 var pathways: Array = []         # none since Stillmoon Heights (callers read it)
@@ -338,7 +340,7 @@ func _build_stairs() -> void:
 	# chunk 1 (no longer a walk straight into its fight).
 	stairs_portal = NodePortal.make(stairs, STAIRS_FOOT + Vector3(0, STAIRS_RISE, -STAIRS_LEN - 3.0), 0.0, "node")
 	stairs_portal.name = "StairsPortal"
-	_stairs_lanterns(stairs_portal.position)
+	_portal_lanterns(stairs, stairs_portal.position)
 	var solids := []
 	_build_hill(solids)
 	for s in [-1.0, 1.0]: # walls only at the hillside's cliff edges, inside the climb's fog
@@ -347,9 +349,19 @@ func _build_stairs() -> void:
 	_wall(stairs, STAIRS_FOOT + Vector3(-HILL_HALF, STAIRS_RISE, -STAIRS_LEN - 6.0), STAIRS_FOOT + Vector3(HILL_HALF, STAIRS_RISE, -STAIRS_LEN - 6.0), solids, "stairs_top")
 	stairs.set_meta("solids", solids)
 
-## Two lanterns flanking the stairs' top portal [Sir, 2026-12-01]: it reads from the landing in the top's 5 m fog, at
-## night. Its own build and look are untouched (node_portal.gd); these stand beside it on the landing.
-func _stairs_lanterns(at: Vector3) -> void:
+## "Start Sandbox" [Sir, 2026-12-01]: the Boss Node shortcut, 5 m behind the spawn, facing it (it goes with the field).
+func set_sandbox_portal(on: bool) -> void:
+	if on and camp_loaded and field != null and not is_instance_valid(sandbox_portal):
+		sandbox_portal = NodePortal.make(field, SPAWN.at + Vector3(0, 0, 5.0), PI, "boss")
+		sandbox_portal.name = "SandboxBossPortal"
+		_portal_lanterns(sandbox_portal, Vector3.ZERO) # its own children: they face the spawn and go with it
+	elif not on and is_instance_valid(sandbox_portal):
+		sandbox_portal.queue_free()
+		sandbox_portal = null
+
+## Two lanterns flanking a portal, on its front side (+z of `parent`'s frame at `at`) [Sir, 2026-12-01]: it reads in the
+## fog at night (the stairs' top, the Sandbox's shortcut). The portal's own build and look are untouched (node_portal.gd).
+func _portal_lanterns(parent: Node3D, at: Vector3) -> void:
 	var wood := StandardMaterial3D.new()
 	wood.albedo_color = Color(0.18, 0.13, 0.09)
 	var glow := StandardMaterial3D.new()
@@ -357,10 +369,11 @@ func _stairs_lanterns(at: Vector3) -> void:
 	glow.emission_enabled = true
 	glow.emission = Color(1.0, 0.74, 0.38)
 	glow.emission_energy_multiplier = 4.0
+	glow.disable_fog = true # the flame shows through the top's 5 m fog (the light itself still fogs)
 	for side in [-1.0, 1.0]:
 		var base := at + Vector3(side * 2.6, 0, 1.4)
 		var post := MeshInstance3D.new()
-		post.name = "PortalLanternPost"
+		post.name = "PortalLanternPost_%s" % ("w" if side < 0.0 else "e")
 		var pm := CylinderMesh.new()
 		pm.top_radius = 0.06
 		pm.bottom_radius = 0.08
@@ -368,23 +381,33 @@ func _stairs_lanterns(at: Vector3) -> void:
 		pm.material = wood
 		post.mesh = pm
 		post.position = base + Vector3(0, 1.2, 0)
-		stairs.add_child(post)
+		parent.add_child(post)
 		var lamp := MeshInstance3D.new()
-		lamp.name = "PortalLanternGlass"
+		lamp.name = "PortalLanternGlass_%s" % ("w" if side < 0.0 else "e")
 		var lm := BoxMesh.new()
 		lm.size = Vector3(0.28, 0.38, 0.28)
 		lm.material = glow
 		lamp.mesh = lm
 		lamp.position = base + Vector3(0, 2.55, 0)
-		stairs.add_child(lamp)
+		parent.add_child(lamp)
 		var l := OmniLight3D.new()
-		l.name = "PortalLantern"
+		l.name = "PortalLantern_%s" % ("w" if side < 0.0 else "e") # (siblings need their own names)
 		l.position = base + Vector3(0, 2.5, 0.3)
 		l.light_color = Color(1.0, 0.8, 0.5)
-		l.light_energy = 3.2
-		l.omni_range = 7.0
+		l.light_energy = 4.5
+		l.omni_range = 8.0
+		l.light_volumetric_fog_energy = 4.0 # a halo in the top's fog: it reads from the landing
 		l.shadow_enabled = false
-		stairs.add_child(l)
+		parent.add_child(l)
+	var arch := OmniLight3D.new() # a soft light inside the arch, in the portal's own cool tint
+	arch.name = "PortalArchLight"
+	arch.position = at + Vector3(0, 2.4, 1.0)
+	arch.light_color = Color(0.6, 0.8, 1.0)
+	arch.light_energy = 3.0
+	arch.omni_range = 7.0
+	arch.light_volumetric_fog_energy = 3.0
+	arch.shadow_enabled = false
+	parent.add_child(arch)
 
 ## The hillside the stairs climb [Sir, 2026-11-30: "not even a hill"]: a grassy slope rising with the
 ## steps, its shoulders banked up either side of them, dropping in cliffs at its edges; dead trees and
@@ -1063,6 +1086,10 @@ var PORTAL_USE_R: float = NodePortal.reach() # [F] enters a portal this close: p
 ## Boss node answers with to = -2.
 func portal_in_reach(p: Vector3) -> Dictionary:
 	if chunk.is_empty():
+		if camp_loaded and is_instance_valid(sandbox_portal): # the Sandbox's shortcut to the Boss node
+			var q1: Vector3 = sandbox_portal.global_position
+			if Vector2(p.x - q1.x, p.z - q1.z).length() <= PORTAL_USE_R and absf(p.y - q1.y) < 3.0:
+				return {"node": sandbox_portal, "to": SANDBOX_PORTAL_TO, "kind": "boss"}
 		if stairs != null and is_instance_valid(stairs_portal): # the stairs' top portal [plan-tutorial §7]
 			var q0: Vector3 = stairs_portal.global_position
 			if Vector2(p.x - q0.x, p.z - q0.z).length() <= PORTAL_USE_R and absf(p.y - q0.y) < 3.0:

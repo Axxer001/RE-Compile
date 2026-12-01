@@ -61,9 +61,8 @@ func timer_ring(center: Vector2, radius: float, slot: int, fraction: float) -> v
 				if angle < end: draw_circle(center + Vector2.from_angle(angle) * (radius - 6), 2.4, color)
 
 func _paper() -> void:
-	draw_rect(Rect2(0, 0, 440, 608), Color("#eadaaf"))
-	for j in 12: draw_rect(Rect2(j, j, 440 - j * 2, 608 - j * 2), Color(0.43, 0.31, 0.14, 0.22 - j * 0.015), false, 1)
-	draw_rect(Rect2(18, 18, 404, 572), GOLD, false, 1.25)
+	var parchment := preload("res://assets/held_grimoire/worn_folio_right.png") if index_page else preload("res://assets/held_grimoire/worn_folio_left.png")
+	draw_texture_rect(parchment, Rect2(Vector2.ZERO, size), false)
 	text("FIELD GRIMOIRE", 61, SERIF, 20, FAINT)
 	rule(84)
 

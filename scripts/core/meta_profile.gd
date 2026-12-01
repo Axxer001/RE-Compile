@@ -25,6 +25,7 @@ var card_no := ""       # the guild card number, drawn once per profile
 const TUTORIAL_OWNED := ["cout_revelation", "scorch_and_burn"]
 var roster_free := true
 var owned: Array = []   # pages owned but still sealed (found in every run until unlocked)
+var sandbox := false    # "Start Sandbox" [Sir, 2026-12-01]: this save plays free (a Boss Node shortcut behind the spawn)
 var tutorial := {"done": [], "at": ""} # the tutorial [plan-tutorial §8]: parts done, the part under way (resumes at its start)
 
 func unlock(page_id: String) -> bool:
@@ -49,6 +50,7 @@ func save(to := "") -> int:
 	cf.set_value("meta", "tutorial", tutorial)
 	cf.set_value("meta", "roster_free", roster_free)
 	cf.set_value("meta", "owned", owned)
+	cf.set_value("meta", "sandbox", sandbox)
 	var err := cf.save(p + ".tmp")
 	if err == OK and FileAccess.file_exists(p):
 		var previous := ConfigFile.new()
@@ -71,6 +73,7 @@ func load_from(from := "") -> bool:
 		if cf.load(p + ".bak") != OK or not cf.has_section_key("meta", "unlocked"): return false
 		push_warning("Recovered profile from backup")
 	roster_free = bool(cf.get_value("meta", "roster_free", true)) # missing: a profile from before the tutorial's start
+	sandbox = bool(cf.get_value("meta", "sandbox", false))
 	var o = cf.get_value("meta", "owned", [])
 	owned = (o as Array).duplicate() if o is Array else []
 	var u = cf.get_value("meta", "unlocked", START_PAGES)
@@ -101,6 +104,7 @@ func reset() -> void:
 	tutorial = {"done": [], "at": ""}
 	roster_free = true
 	owned = []
+	sandbox = false
 
 ## The tutorial's start for this profile [plan-tutorial §3, §8]: only COUT and CIN owned, both sealed; nothing
 ## unlocked (MAIN back on the path, INT, BOOL and the rest to find on the map). Rank, records and chant tiers stay.
