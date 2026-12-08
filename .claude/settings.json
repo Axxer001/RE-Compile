@@ -189,6 +189,11 @@
             "type": "command",
             "command": "echo `# <#` >/dev/null; bash \"$CLAUDE_PROJECT_DIR/.claude/hooks/detect-gaps.sh\"; exit $? #> ; exit 0",
             "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "echo `# <#` >/dev/null; bash \"$CLAUDE_PROJECT_DIR/.claude/hooks/rtk-setup.sh\"; exit $? #> ; exit 0",
+            "timeout": 90
           }
         ]
       }
@@ -230,6 +235,16 @@
           {
             "type": "command",
             "command": "echo `# <#` >/dev/null; bash \"$CLAUDE_PROJECT_DIR/.claude/hooks/validate-read.sh\"; exit $? #> ; exit 0",
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "echo `# <#` >/dev/null; bash \"$CLAUDE_PROJECT_DIR/.claude/hooks/rtk-rewrite.sh\"; exit $? #> ; exit 0",
             "timeout": 10
           }
         ]
