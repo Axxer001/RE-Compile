@@ -18,13 +18,14 @@ extends Node3D
 const ArtDirection = preload("res://scripts/render/art_direction.gd")
 const BANKS_SHADER := "res://assets/shaders/map1/fog_banks.gdshader"
 const SHEET_SHADER := "res://assets/shaders/map1/fog_sheet.gdshader"
-const BREATH_LOW := 0.82        # the fog breathes between this share of the visibility and all of it (24.6-30 m at 30)
+const TWILIGHT_TINT := Color(0.58, 0.36, 0.84, 1.0)
+const BREATH_LOW := 0.88        # gentle visibility breathing without sudden drop-offs
 const HAZE_BEGIN := 0.0          # the depth fog starts at the eye: a faint haze within a few metres
 const HAZE_CURVE := 0.9
 const PEACE_BEGIN := 8.0         # a closed field (60 m visibility): the depth fog starts further out ...
 const PEACE_CURVE := 2.2         # ... and gathers toward the far end, so the field reads open to its border
 const BANK_SIZE := Vector3(64, 14, 64)
-const BANK_DENSITY := {"camp": 0.012, "pathway": 0.1, "peace": 0.03, "chunk": 0.16} # "peace": a closed field's 60 m view
+const BANK_DENSITY := {"camp": 0.024, "pathway": 0.11, "peace": 0.045, "chunk": 0.16}
 const SHEETS := 12 # [perf trim: sheet coverage]
 const SHEET_RING := Vector2(5.0, 24.0)
 const WIND_SPEED := Vector2(1.0, 2.2) # m/s
@@ -40,7 +41,7 @@ var sheets: Array = []           # {node, mat, life, age, span}
 var rng := RandomNumberGenerator.new()
 var zone := "camp"
 var forest_mix := 0.0
-var bank_density := 0.012
+var bank_density := 0.024
 var visibility := ArtDirection.FOG_END
 var _sheet_noise: Texture2D
 
@@ -53,6 +54,7 @@ func setup(seed_value: int) -> void:
 	banks.size = BANK_SIZE
 	banks_mat = ShaderMaterial.new()
 	banks_mat.shader = load(BANKS_SHADER)
+	_apply_shader_tint(banks_mat, TWILIGHT_TINT)
 	var n3 := NoiseTexture3D.new()
 	var fnl := FastNoiseLite.new()
 	fnl.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
@@ -77,19 +79,30 @@ func setup(seed_value: int) -> void:
 	n2.width = 256
 	n2.height = 256
 	_sheet_noise = n2
-	for i in SHEETS: sheets.append(_new_sheet(i))
+	for i in SHEETS:
+		sheets.append(_new_sheet(i))
+
+static func _apply_shader_tint(mat: ShaderMaterial, tint: Color) -> void:
+	if mat == null or mat.shader == null:
+		return
+	var code: String = mat.shader.code
+	for param_name in ["tint", "fog_tint", "mist_color", "albedo"]:
+		if code.contains("uniform vec4 " + param_name) or code.contains("uniform vec3 " + param_name):
+			mat.set_shader_parameter(param_name, tint)
 
 func _new_sheet(i: int) -> Dictionary:
 	var m := MeshInstance3D.new()
 	m.name = "fog_sheet_%d" % i
 	var q := QuadMesh.new()
-	q.size = Vector2(rng.randf_range(7.0, 13.0), rng.randf_range(2.6, 4.2))
-	q.center_offset = Vector3(0, q.size.y * 0.5 - 0.3, 0)
+	q.size = Vector2(rng.randf_range(7.5, 13.5), rng.randf_range(2.2, 3.6))
+	q.center_offset = Vector3(0, q.size.y * 0.5 - 0.35, 0)
 	m.mesh = q
 	var mat := ShaderMaterial.new()
 	mat.shader = load(SHEET_SHADER)
 	mat.set_shader_parameter("noise", _sheet_noise)
-	if RenderingServer.get_current_rendering_method() != "forward_plus": mat.set_shader_parameter("alpha", 0.5) # no volumetric banks there: the sheets carry the drift
+	_apply_shader_tint(mat, TWILIGHT_TINT)
+	if RenderingServer.get_current_rendering_method() != "forward_plus":
+		mat.set_shader_parameter("alpha", 0.5) # no volumetric banks there: the sheets carry the drift
 	mat.set_shader_parameter("life", 0.0)
 	m.material_override = mat
 	m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -117,11 +130,12 @@ func update(delta: float, player_pos: Vector3, camera: Camera3D, zone_now: Strin
 	banks.global_position = Vector3(player_pos.x, ground_y + BANK_SIZE.y * 0.5 - 2.0, player_pos.z)
 	banks_mat.set_shader_parameter("drift", drift)
 	banks_mat.set_shader_parameter("ground_y", ground_y)
-	bank_density = lerpf(bank_density, float(BANK_DENSITY.get(zone, 0.045)) * (1.0 + 0.6 * sealing), 1.0-exp(-delta*2.0))
+	bank_density = lerpf(bank_density, float(BANK_DENSITY.get(zone, 0.045)) * (1.0 + 0.6 * sealing), 1.0 - exp(-delta * 2.0))
 	banks_mat.set_shader_parameter("density", bank_density)
 	visibility = visibility_at(base_end, sealing)
-	# Sheets: in the forest only; born upwind, carried downwind, recycled.
-	forest_mix = move_toward(forest_mix, 0.0 if zone == "camp" else 1.0, delta * 0.7)
+	# Soft low mist in camp, full sheet drift on the stairs/pathway and in combat chunks.
+	var target_mix := 0.25 if zone == "camp" else 1.0
+	forest_mix = move_toward(forest_mix, target_mix, delta * 0.7)
 	var show := forest_mix > 0.0
 	var w3 := Vector3(wind_dir.x, 0, wind_dir.y)
 	for sh in sheets:
@@ -138,7 +152,7 @@ func update(delta: float, player_pos: Vector3, camera: Camera3D, zone_now: Strin
 		node.global_position += w3 * wind_speed * delta
 		var life: float = smoothstep(0.0, 4.0, float(sh.age)) * (1.0 - smoothstep(float(sh.span) - 4.0, float(sh.span), float(sh.age)))
 		sh.scroll = (sh.scroll as Vector2) + Vector2(wind_speed, 0.0) * delta * 0.01
-		(sh.mat as ShaderMaterial).set_shader_parameter("life", life * forest_mix * (1.0-smoothstep(15.0, SHEET_RING.y, rel.length())))
+		(sh.mat as ShaderMaterial).set_shader_parameter("life", life * forest_mix * (1.0 - smoothstep(15.0, SHEET_RING.y, rel.length())))
 		(sh.mat as ShaderMaterial).set_shader_parameter("scroll", sh.scroll)
 		node.visible = true
 	return visibility

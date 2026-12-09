@@ -1,10 +1,10 @@
-// Map 1's drifting fog sheets [layout pass §4]: soft at every edge, broken up by
-// moving noise, fading when seen edge-on or from close, so they read as wisps.
+// Map 1's drifting fog sheets: soft at every edge, broken up by moving noise,
+// fading when seen edge-on or from close, tinted to Stillmoon purple mist.
 shader_type spatial;
 render_mode unshaded, cull_disabled, depth_draw_never, blend_mix, shadows_disabled;
 uniform sampler2D noise : repeat_enable, filter_linear;
-uniform vec3 colour : source_color = vec3(0.19, 0.22, 0.205);
-uniform float alpha = 0.3;
+uniform vec3 colour : source_color = vec3(0.42, 0.24, 0.62);
+uniform float alpha = 0.28;
 uniform float life = 1.0;            // 0..1, set per sheet: born and recycled faded
 uniform vec2 scroll = vec2(0.0);
 varying vec3 wpos;

@@ -20,6 +20,8 @@ const Map1Fog = preload("res://scripts/world/map1_fog.gd")
 const Map1Rules = preload("res://scripts/core/map1_rules.gd")
 const RouteTree = preload("res://scripts/core/route_tree.gd")
 const NodePortal = preload("res://scripts/world/node_portal.gd")
+const StillmoonCrystals = preload("res://scripts/world/stillmoon_crystals.gd")
+const StillmoonRunePole = preload("res://scripts/world/stillmoon_rune_pole.gd")
 const MIST_SHADER := "res://assets/shaders/map1/mist.gdshader"
 const HOLLOWS := 8               # mist patches gather in this many of a field's lowest spots
 
@@ -38,7 +40,7 @@ const FIELD_GRASS := 3.0         # cards per m² [perf: was 5 over a 60 m chunk]
 const CENTRE_CLEAR := 9.0        # an open middle: where the player arrives
 const ROCKS := Vector2i(8, 12)
 const TREES := Vector2i(10, 16)  # dead trees per chunk
-const GRAVES := Vector2i(5, 8)   # grave clusters (2-4 stones each)
+const GRAVES := Vector2i(5, 8)   # grave clusters (3-4 rune-carved arched stones each)
 const WALL_H := 8.0
 
 # ---- the field and the stairs -----------------------------------------------------------------
@@ -50,13 +52,13 @@ const STAIRS_FOOT := Vector3(75, 0, 100)
 const STAIRS_LEN := 60.0               # [plan §3] ~60 m of steps
 const STAIRS_RISE := 18.0
 const STAIRS_HALF_W := 2.6
-const STAIRS_VIS := 14.0               # the fog closes to this as the climber goes up
+const STAIRS_VIS := 18.0               # the fog closes to this as the climber goes up
 const STAIRS_FOG_M := 20.0             # ... over the first metres of the climb
 const STAIRS_UNLOAD_M := 26.0          # this far up the field unloads (out of sight) ...
 const STAIRS_CLOSE_M := 18.0           # ... and a fog wall closes the way down here
 const STAIRS_TOP_M := 55.0             # the last steps: In-Combat (no walk on into nothing) [Sir, 2026-11-30]
 const STAIRS_DUSK_M := 10.0            # over the climb's last metres the fog closes from STAIRS_VIS ...
-const STAIRS_DUSK_VIS := 5.0           # ... to this, so it runs straight into the 3 m dip
+const STAIRS_DUSK_VIS := 16.5          # ... to this, keeping the portal arch, vortex & starry sky clear
 const HILL_HALF := 22.0                # the hillside the stairs climb [Sir, 2026-11-30]: walkable this far either side
 const HILL_BANK := 2.6                 # its shoulders rise this much above the steps ...
 const HILL_BANK_RATE := 0.45           # ... at this many metres per metre out from them
@@ -71,10 +73,14 @@ const SIGN_TEXT := "Beyond these steps the hills turn on themselves.\nMany climb
 const CURTAIN_TWEEN_S := 1.2
 const UNLOAD_M := STAIRS_UNLOAD_M
 
-# ---- portals [plan §5] -------------------------------------------------------------------------
+# ---- portals & crystals [plan §5] --------------------------------------------------------------
 const PORTAL_R := 1.4            # stepping this close to a portal's middle goes through
 const PORTAL_DIST := Vector2(15.0, 40.0)
 const RETURN_PORTAL_OFF := 8.0   # Mortis falls: the way back opens this far ahead of the player
+const CRYSTAL_BLUE_ALBEDO := Color("#66d4ff")
+const CRYSTAL_BLUE_EMISSION := Color("#3ab0ff")
+const CRYSTAL_VIOLET_ALBEDO := Color("#b884ff")
+const CRYSTAL_VIOLET_EMISSION := Color("#9154ff")
 
 var rng := RandomNumberGenerator.new()
 var seed_value := 0
@@ -99,6 +105,13 @@ var chunks_built := 0
 var log_lines: Array = []
 var fog: Node3D
 var _lamps: Array[OmniLight3D] = []
+static var _crystal_mesh_cache: ArrayMesh
+static var _crystal_mat_blue: StandardMaterial3D
+static var _crystal_mat_violet: StandardMaterial3D
+static var _headstone_mesh_cache: ArrayMesh
+static var _glyph_bar_mesh_cache: BoxMesh
+static var _glyph_mat_blue: StandardMaterial3D
+static var _glyph_mat_violet: StandardMaterial3D
 ## The route journal: every change to what is built or loaded, in order, as [op, args...]; replay()
 ## rebuilds the same world from the seed by running them again.
 var journal: Array = []
@@ -152,7 +165,7 @@ static func prof_reset() -> void:
 
 # ---- build ---------------------------------------------------------------------------------
 
-## The fixed part, once: the moon and the field's lamps. Returns {node, spawn, solids, bounds, lamps}.
+## The fixed part, once: the moon and the field's ambient fill. Returns {node, spawn, solids, bounds, lamps}.
 func build(parent: Node3D) -> Dictionary:
 	name = "StillmoonHeights"
 	parent.add_child(self)
@@ -164,16 +177,15 @@ func build(parent: Node3D) -> Dictionary:
 	moon.shadow_enabled = true
 	moon.directional_shadow_max_distance = ArtDirection.FOG_END
 	add_child(moon)
-	for i in 3: # the field's lanterns (well lit: the field is the safe place) [plan §2]; the third by the sign and the stairs
+	for i in 3: # cool twilight fill across the safe entrance field
 		var l := OmniLight3D.new()
 		l.name = "FieldLamp%d" % i
 		l.position = FIELD_C + Vector3(-9.0 + 18.0 * i, 3.4, -6.0) if i < 2 else SIGN_AT + Vector3(2.2, 3.0, 2.5)
-		l.light_color = Color(1.0, 0.72, 0.42)
-		l.light_energy = 4.0
+		l.light_color = Color(0.58, 0.68, 1.0)
+		l.light_energy = 2.4
 		l.omni_range = 28.0
 		l.shadow_enabled = false
-		l.set_meta("base_energy", 4.0)
-		l.set_meta("flicker", "fire")
+		l.set_meta("base_energy", 2.4)
 		add_child(l)
 		_lamps.append(l)
 	fog = Map1Fog.new()
@@ -272,36 +284,10 @@ func _build_field() -> void:
 	_build_stairs()
 	log_lines.append("the field")
 
-## The weathered sign [plan §2]: two posts, a board, the name and the warning.
+## The tall rune pole with chain-suspended sign [plan §2].
 func _build_sign() -> void:
-	var sign_node := Node3D.new()
+	var sign_node: Node3D = StillmoonRunePole.spawn(field, SIGN_AT, 12.0, SIGN_TITLE, SIGN_TEXT)
 	sign_node.name = "Sign"
-	sign_node.position = SIGN_AT
-	sign_node.rotation.y = deg_to_rad(12.0)
-	field.add_child(sign_node)
-	var board := preload("res://assets/stillmoon_retro/pilgrim_warning.glb").instantiate() as Node3D
-	sign_node.add_child(board)
-	var title := Label3D.new()
-	title.name = "Title"
-	title.text = SIGN_TITLE
-	title.font_size = 64
-	title.pixel_size = 0.0028
-	title.modulate = Color(0.93, 0.86, 0.7)
-	title.outline_size = 0
-	title.position = Vector3(0, 1.82, 0.1)
-	title.rotation.z = board.rotation.z
-	sign_node.add_child(title)
-	var warn := Label3D.new()
-	warn.name = "Warning"
-	warn.text = SIGN_TEXT
-	warn.font_size = 30
-	warn.pixel_size = 0.0030
-	warn.modulate = Color(0.85, 0.78, 0.64)
-	warn.outline_size = 0
-	warn.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	warn.position = Vector3(0, 1.43, 0.1)
-	warn.rotation.z = board.rotation.z
-	sign_node.add_child(warn)
 
 ## The stairs [plan §3]: a stone flight up from the field's north edge; a ramp collider under the steps.
 func _build_stairs() -> void:
@@ -314,6 +300,7 @@ func _build_stairs() -> void:
 	flight.name = "Steps"
 	flight.position = STAIRS_FOOT
 	stairs.add_child(flight)
+	StillmoonCrystals.spawn(stairs, STAIRS_FOOT, STAIRS_LEN, STAIRS_RISE, STAIRS_HALF_W)
 	var ramp := StaticBody3D.new()
 	ramp.name = "stairs_floor"
 	ramp.collision_layer = 1
@@ -341,12 +328,15 @@ func _build_stairs() -> void:
 	stairs_portal = NodePortal.make(stairs, STAIRS_FOOT + Vector3(0, STAIRS_RISE, -STAIRS_LEN - 3.0), 0.0, "node")
 	stairs_portal.name = "StairsPortal"
 	_portal_lanterns(stairs, stairs_portal.position)
-	var solids := []
+	var solids: Array = []
 	_build_hill(solids)
-	for s in [-1.0, 1.0]: # walls only at the hillside's cliff edges, inside the climb's fog
-		var a := STAIRS_FOOT + Vector3(s * HILL_HALF, 0, 12.0) # from inside the field's ring: no gap at the corners
-		_wall(stairs, a, STAIRS_FOOT + Vector3(s * HILL_HALF, STAIRS_RISE, -STAIRS_LEN - 6.0), solids, "hill_edge_%d" % int(s))
-	_wall(stairs, STAIRS_FOOT + Vector3(-HILL_HALF, STAIRS_RISE, -STAIRS_LEN - 6.0), STAIRS_FOOT + Vector3(HILL_HALF, STAIRS_RISE, -STAIRS_LEN - 6.0), solids, "stairs_top")
+	for side in [-1.0, 1.0]:
+		var edge_start := STAIRS_FOOT + Vector3(side * HILL_HALF, 0.0, 12.0)
+		var edge_end := STAIRS_FOOT + Vector3(side * HILL_HALF, STAIRS_RISE, -STAIRS_LEN - 6.0)
+		_wall(stairs, edge_start, edge_end, solids, "hill_edge_%d" % int(side))
+	var top_start := STAIRS_FOOT + Vector3(-HILL_HALF, STAIRS_RISE, -STAIRS_LEN - 6.0)
+	var top_end := STAIRS_FOOT + Vector3(HILL_HALF, STAIRS_RISE, -STAIRS_LEN - 6.0)
+	_wall(stairs, top_start, top_end, solids, "stairs_top")
 	stairs.set_meta("solids", solids)
 
 ## "Start Sandbox" [Sir, 2026-12-01]: the Boss Node shortcut, 5 m behind the spawn, facing it (it goes with the field).
@@ -359,55 +349,186 @@ func set_sandbox_portal(on: bool) -> void:
 		sandbox_portal.queue_free()
 		sandbox_portal = null
 
-## Two lanterns flanking a portal, on its front side (+z of `parent`'s frame at `at`) [Sir, 2026-12-01]: it reads in the
-## fog at night (the stairs' top, the Sandbox's shortcut). The portal's own build and look are untouched (node_portal.gd).
+## Two dark-iron framed lanterns flanking a portal (cyan on the left, violet on the right),
+## with faceted glowing cores, pyramidal caps, and finials (Scene 2).
 func _portal_lanterns(parent: Node3D, at: Vector3) -> void:
-	var wood := StandardMaterial3D.new()
-	wood.albedo_color = Color(0.18, 0.13, 0.09)
-	var glow := StandardMaterial3D.new()
-	glow.albedo_color = Color(1.0, 0.84, 0.55)
-	glow.emission_enabled = true
-	glow.emission = Color(1.0, 0.74, 0.38)
-	glow.emission_energy_multiplier = 4.0
-	glow.disable_fog = true # the flame shows through the top's 5 m fog (the light itself still fogs)
+	var iron := StandardMaterial3D.new()
+	iron.albedo_color = Color(0.17, 0.18, 0.22)
+	iron.roughness = 0.68
+	iron.metallic = 0.35
+
+	var iron_trim := StandardMaterial3D.new()
+	iron_trim.albedo_color = Color(0.24, 0.25, 0.31)
+	iron_trim.roughness = 0.58
+	iron_trim.metallic = 0.45
+
+	var core_mesh: ArrayMesh = _lantern_core_mesh(0.115)
+
 	for side in [-1.0, 1.0]:
-		var base := at + Vector3(side * 2.6, 0, 1.4)
+		var is_right: bool = side > 0.0
+		var tag: String = "e" if is_right else "w"
+		var base: Vector3 = at + Vector3(side * 2.55, 0.0, 1.45)
+
+		var root := Node3D.new()
+		root.name = "PortalLanternRoot_%s" % tag
+		root.position = base
+		parent.add_child(root)
+
+		var plinth := MeshInstance3D.new()
+		var pl_m := CylinderMesh.new()
+		pl_m.top_radius = 0.09
+		pl_m.bottom_radius = 0.13
+		pl_m.height = 0.16
+		pl_m.radial_segments = 6
+		pl_m.material = iron_trim
+		plinth.mesh = pl_m
+		plinth.position = Vector3(0.0, 0.08, 0.0)
+		root.add_child(plinth)
+
+		var post_h: float = 2.15
 		var post := MeshInstance3D.new()
-		post.name = "PortalLanternPost_%s" % ("w" if side < 0.0 else "e")
+		post.name = "PortalLanternPost_%s" % tag
 		var pm := CylinderMesh.new()
-		pm.top_radius = 0.06
-		pm.bottom_radius = 0.08
-		pm.height = 2.4
-		pm.material = wood
+		pm.top_radius = 0.055
+		pm.bottom_radius = 0.075
+		pm.height = post_h
+		pm.radial_segments = 6
+		pm.material = iron
 		post.mesh = pm
-		post.position = base + Vector3(0, 1.2, 0)
-		parent.add_child(post)
-		var lamp := MeshInstance3D.new()
-		lamp.name = "PortalLanternGlass_%s" % ("w" if side < 0.0 else "e")
-		var lm := BoxMesh.new()
-		lm.size = Vector3(0.28, 0.38, 0.28)
-		lm.material = glow
-		lamp.mesh = lm
-		lamp.position = base + Vector3(0, 2.55, 0)
-		parent.add_child(lamp)
+		post.position = Vector3(0.0, post_h * 0.5, 0.0)
+		root.add_child(post)
+
+		var sill_y: float = post_h + 0.03
+		var sill := MeshInstance3D.new()
+		var sm := BoxMesh.new()
+		sm.size = Vector3(0.34, 0.06, 0.34)
+		sm.material = iron_trim
+		sill.mesh = sm
+		sill.position = Vector3(0.0, sill_y, 0.0)
+		root.add_child(sill)
+
+		var cage_h: float = 0.40
+		var cage_mid_y: float = sill_y + 0.03 + cage_h * 0.5
+		var bar_off: float = 0.14
+		for sx in [-1.0, 1.0]:
+			for sz in [-1.0, 1.0]:
+				var bar := MeshInstance3D.new()
+				var bm := BoxMesh.new()
+				bm.size = Vector3(0.03, cage_h, 0.03)
+				bm.material = iron
+				bar.mesh = bm
+				bar.position = Vector3(sx * bar_off, cage_mid_y, sz * bar_off)
+				root.add_child(bar)
+
+		var top_y: float = sill_y + 0.03 + cage_h
+		var cornice := MeshInstance3D.new()
+		var cm := BoxMesh.new()
+		cm.size = Vector3(0.40, 0.055, 0.40)
+		cm.material = iron_trim
+		cornice.mesh = cm
+		cornice.position = Vector3(0.0, top_y + 0.025, 0.0)
+		root.add_child(cornice)
+
+		var cap := MeshInstance3D.new()
+		var cap_m := CylinderMesh.new()
+		cap_m.top_radius = 0.015
+		cap_m.bottom_radius = 0.285
+		cap_m.height = 0.17
+		cap_m.radial_segments = 4
+		cap_m.material = iron
+		cap.mesh = cap_m
+		cap.position = Vector3(0.0, top_y + 0.135, 0.0)
+		cap.rotation.y = deg_to_rad(45.0)
+		root.add_child(cap)
+
+		var finial := MeshInstance3D.new()
+		var fm := CylinderMesh.new()
+		fm.top_radius = 0.015
+		fm.bottom_radius = 0.035
+		fm.height = 0.08
+		fm.radial_segments = 6
+		fm.material = iron_trim
+		finial.mesh = fm
+		finial.position = Vector3(0.0, top_y + 0.25, 0.0)
+		root.add_child(finial)
+
+		var glow := StandardMaterial3D.new()
+		glow.albedo_color = Color(0.86, 0.56, 1.0) if is_right else Color(0.55, 0.92, 1.0)
+		glow.roughness = 0.2
+		glow.emission_enabled = true
+		glow.emission = Color(0.70, 0.30, 1.0) if is_right else Color(0.28, 0.80, 1.0)
+		glow.emission_energy_multiplier = 3.8
+		glow.disable_fog = true
+
+		var core := MeshInstance3D.new()
+		core.name = "PortalLanternGlass_%s" % tag
+		core.mesh = core_mesh
+		core.material_override = glow
+		core.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		core.position = Vector3(0.0, cage_mid_y, 0.0)
+		root.add_child(core)
+
 		var l := OmniLight3D.new()
-		l.name = "PortalLantern_%s" % ("w" if side < 0.0 else "e") # (siblings need their own names)
-		l.position = base + Vector3(0, 2.5, 0.3)
-		l.light_color = Color(1.0, 0.8, 0.5)
-		l.light_energy = 4.5
-		l.omni_range = 8.0
-		l.light_volumetric_fog_energy = 4.0 # a halo in the top's fog: it reads from the landing
+		l.name = "PortalLantern_%s" % tag
+		l.position = Vector3(0.0, cage_mid_y, 0.22)
+		l.light_color = Color(0.74, 0.36, 1.0) if is_right else Color(0.35, 0.84, 1.0)
+		l.light_energy = 3.6
+		l.omni_range = 8.5
+		l.light_volumetric_fog_energy = 1.4
 		l.shadow_enabled = false
-		parent.add_child(l)
-	var arch := OmniLight3D.new() # a soft light inside the arch, in the portal's own cool tint
+		root.add_child(l)
+
+	var arch := OmniLight3D.new()
 	arch.name = "PortalArchLight"
-	arch.position = at + Vector3(0, 2.4, 1.0)
-	arch.light_color = Color(0.6, 0.8, 1.0)
-	arch.light_energy = 3.0
-	arch.omni_range = 7.0
-	arch.light_volumetric_fog_energy = 3.0
+	arch.position = at + Vector3(0.0, 2.4, 1.0)
+	arch.light_color = Color(0.42, 0.84, 1.0)
+	arch.light_energy = 2.4
+	arch.omni_range = 7.5
+	arch.light_volumetric_fog_energy = 0.9
 	arch.shadow_enabled = false
 	parent.add_child(arch)
+
+
+static func _lantern_core_mesh(radius: float) -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var sides: int = 6
+	var band_y: float = radius * 0.48
+	var band_r: float = radius * 0.95
+	var top := Vector3(0.0, radius * 1.15, 0.0)
+	var bot := Vector3(0.0, -radius * 1.15, 0.0)
+
+	for i in sides:
+		var a0: float = TAU * float(i) / float(sides)
+		var a1: float = TAU * float((i + 1) % sides) / float(sides)
+		var u0 := Vector3(cos(a0) * band_r, band_y, sin(a0) * band_r)
+		var u1 := Vector3(cos(a1) * band_r, band_y, sin(a1) * band_r)
+		var d0 := Vector3(cos(a0) * band_r, -band_y, sin(a0) * band_r)
+		var d1 := Vector3(cos(a1) * band_r, -band_y, sin(a1) * band_r)
+
+		var n_top: Vector3 = (top - u0).cross(u1 - u0).normalized()
+		st.set_normal(n_top)
+		st.add_vertex(u0)
+		st.add_vertex(u1)
+		st.add_vertex(top)
+
+		var n_mid: Vector3 = (u0 - d0).cross(d1 - d0).normalized()
+		st.set_normal(n_mid)
+		st.add_vertex(d0)
+		st.add_vertex(d1)
+		st.add_vertex(u0)
+		st.set_normal(n_mid)
+		st.add_vertex(d1)
+		st.add_vertex(u1)
+		st.add_vertex(u0)
+
+		var n_bot: Vector3 = (d0 - bot).cross(d1 - bot).normalized()
+		st.set_normal(n_bot)
+		st.add_vertex(d1)
+		st.add_vertex(d0)
+		st.add_vertex(bot)
+
+	return st.commit()
 
 ## The hillside the stairs climb [Sir, 2026-11-30: "not even a hill"]: a grassy slope rising with the
 ## steps, its shoulders banked up either side of them, dropping in cliffs at its edges; dead trees and
@@ -576,18 +697,27 @@ static func chunk_layout(seed_in: int) -> Dictionary:
 		trees.append([pnt.x, pnt.y, r.randf_range(4.5, 8.5), r.randf_range(0, TAU), r.randi() % 3])
 		taken.append([pnt.x, pnt.y, 1.0])
 	var graves := []
-	want = r.randi_range(GRAVES.x, GRAVES.y)
+	var cluster_want := r.randi_range(GRAVES.x, GRAVES.y)
+	var clusters_built := 0
 	tries = 0
-	while graves.size() < want * 3 and tries < 400:
+	while clusters_built < cluster_want and tries < 400:
 		tries += 1
-		var pnt := Vector2(r.randf_range(-HALF + 3.0, HALF - 3.0), r.randf_range(-HALF + 3.0, HALF - 3.0))
-		if not free_at.call(pnt, 2.5, 4.0): continue
-		var yaw := r.randf_range(-0.5, 0.5)
-		var n := r.randi_range(2, 4)
-		for k in n: # a short row, a little crooked
-			var off := Vector2(cos(yaw), sin(yaw)) * (k - (n - 1) * 0.5) * 1.3
-			graves.append([pnt.x + off.x, pnt.y + off.y, yaw + r.randf_range(-0.2, 0.2), r.randi() % 2, r.randf_range(-0.12, 0.12)])
-		taken.append([pnt.x, pnt.y, 2.5])
+		var pnt := Vector2(r.randf_range(-HALF + 4.0, HALF - 4.0), r.randf_range(-HALF + 4.0, HALF - 4.0))
+		if not free_at.call(pnt, 3.0, 4.5): continue
+		clusters_built += 1
+		var yaw := r.randf_range(-0.45, 0.45)
+		var n := r.randi_range(3, 4)
+		var row_dir := Vector2(cos(yaw), -sin(yaw))
+		var perp := Vector2(sin(yaw), cos(yaw))
+		for k in n:
+			var t_norm: float = float(k) / float(maxi(n - 1, 1))
+			var along_off: float = (float(k) - float(n - 1) * 0.5) * 1.25
+			var arc_off: float = -sin(t_norm * PI) * 0.25
+			var gp := pnt + row_dir * along_off + perp * arc_off
+			var glyph_kind: int = (k + clusters_built) % 4
+			var is_right_half: int = 1 if k >= (n / 2) else 0
+			graves.append([gp.x, gp.y, yaw + r.randf_range(-0.14, 0.14), glyph_kind, r.randf_range(-0.09, 0.09), is_right_half])
+		taken.append([pnt.x, pnt.y, 3.0])
 	return {"seed": seed_in, "phase": phase, "trees": trees, "rocks": rocks, "graves": graves}
 
 ## The hills: two CHUNK-periodic waves at HILL_K, a phase per chunk; the same at opposite edges (no seam).
@@ -772,16 +902,12 @@ const TREE_VARIANTS := [
 	preload("res://assets/stillmoon_retro/crooked_yew.obj"),
 	preload("res://assets/stillmoon_retro/forked_thorn.obj")
 ]
-const GRAVE_VARIANTS := [
-	preload("res://assets/stillmoon_retro/votive_headstone.obj"),
-	preload("res://assets/stillmoon_retro/iron_cross.obj")
-]
 
 static func _dead_tree_mesh(kind: int) -> Mesh:
 	return TREE_VARIANTS[kind]
 
-static func _grave_mesh(kind: int) -> Mesh:
-	return GRAVE_VARIANTS[kind]
+static func _grave_mesh(_kind: int = 0) -> Mesh:
+	return _arched_headstone_mesh()
 
 func _build_tile(c: Dictionary, nm: String) -> Node3D:
 	var tile := Node3D.new()
@@ -822,7 +948,7 @@ func _build_tile(c: Dictionary, nm: String) -> Node3D:
 		mi.transform = Transform3D(basis, Vector3(rk[0], gy, rk[1]) - basis * bounds.get_center())
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		tile.add_child(mi)
-	# Dead trees and graves: one MultiMesh per kind; a thin collider each (arrows, Mortus's stun).
+	# Dead trees: one MultiMesh per kind; a thin collider each (arrows, Mortus's stun).
 	for kind in 3:
 		var xf := []
 		for t in lay.trees:
@@ -833,15 +959,31 @@ func _build_tile(c: Dictionary, nm: String) -> Node3D:
 			solids.append(AABB(cb - Vector3(0.35, float(t[2]) * 0.35, 0.35), Vector3(0.7, float(t[2]) * 0.7, 0.7)))
 			_collider_box(tile, cb, Vector3(0.5, float(t[2]) * 0.7, 0.5), "tree")
 		if not xf.is_empty(): DarkForest._multimesh(tile, _dead_tree_mesh(kind), xf, "DeadTrees%d" % kind, false)
-	for kind in 2:
-		var xg := []
-		for g in lay.graves:
-			if int(g[3]) != kind: continue
-			var y := field_h(lay, float(g[0]), float(g[1])) - 0.08
-			xg.append(Transform3D(Basis(Vector3.UP, float(g[2])) * Basis(Vector3.FORWARD, float(g[4])), Vector3(g[0], y, g[1])))
-			_collider_box(tile, Vector3(g[0], y + 0.45, g[1]), Vector3(0.6, 0.9, 0.2), "grave")
-			solids.append(AABB(Vector3(float(g[0]) - 0.45, y, float(g[1]) - 0.45), Vector3(0.9, 0.95, 0.9))) # navigation walks round it
-		if not xg.is_empty(): DarkForest._multimesh(tile, _grave_mesh(kind), xg, "Graves%d" % kind, false)
+	# Arched stone headstones with glowing diamond emblems & code operator symbols (Scene 3).
+	var stone_xf: Array = []
+	var glyph_blue_xf: Array = []
+	var glyph_violet_xf: Array = []
+	for g in lay.graves:
+		var gx: float = float(g[0])
+		var gz: float = float(g[1])
+		var gy: float = field_h(lay, gx, gz) - 0.05
+		var g_basis := Basis(Vector3.UP, float(g[2])) * Basis(Vector3.FORWARD, float(g[4]))
+		var g_xf := Transform3D(g_basis, Vector3(gx, gy, gz))
+		stone_xf.append(g_xf)
+		var glyph_kind: int = int(g[3])
+		var is_right: bool = (g.size() > 5 and int(g[5]) == 1)
+		if is_right:
+			_append_grave_glyphs(glyph_violet_xf, g_xf, glyph_kind)
+		else:
+			_append_grave_glyphs(glyph_blue_xf, g_xf, glyph_kind)
+		_collider_box(tile, Vector3(gx, gy + 0.5, gz), Vector3(0.68, 1.0, 0.28), "grave")
+		solids.append(AABB(Vector3(gx - 0.50, gy, gz - 0.50), Vector3(1.0, 1.05, 1.0))) # navigation walks round it
+	if not stone_xf.is_empty():
+		DarkForest._multimesh(tile, _arched_headstone_mesh(), stone_xf, "ArchedHeadstones", false)
+	if not glyph_blue_xf.is_empty():
+		DarkForest._multimesh(tile, _grave_glyph_bar_mesh(false), glyph_blue_xf, "GraveGlyphsBlue", false)
+	if not glyph_violet_xf.is_empty():
+		DarkForest._multimesh(tile, _grave_glyph_bar_mesh(true), glyph_violet_xf, "GraveGlyphsViolet", false)
 	# Low mist in the hollows.
 	var mist_mat := ShaderMaterial.new()
 	mist_mat.shader = load(MIST_SHADER)
@@ -858,6 +1000,8 @@ func _build_tile(c: Dictionary, nm: String) -> Node3D:
 		mm_i.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		mm_i.visibility_range_end = 64.0
 		tile.add_child(mm_i)
+	# Scene 3: cyan & violet crystal pairs flanking grave rows + scattered hill crystals.
+	_populate_battlefield_crystals(tile, lay, solids)
 	tile.set_meta("solids", solids)
 	return tile
 
@@ -873,6 +1017,368 @@ func _collider_box(parent: Node3D, at: Vector3, size: Vector3, nm: String) -> vo
 	b.add_child(cs)
 	b.position = at
 	parent.add_child(b)
+
+# ---- arched rune-carved headstones (Scene 3) ---------------------------------------------------
+
+static func _arched_headstone_mesh() -> ArrayMesh:
+	if _headstone_mesh_cache != null:
+		return _headstone_mesh_cache
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+
+	# 1. Stepped stone base plinth
+	var base_mat := StandardMaterial3D.new()
+	base_mat.albedo_color = Color("#2e3340")
+	base_mat.roughness = 0.92
+	_add_box_to_st(st, Vector3(0.0, 0.07, 0.0), Vector3(0.76, 0.14, 0.30))
+
+	# 2. Faceted arched tombstone silhouette (front & back extruded polygon + perimeter rim)
+	var prof: Array[Vector2] = [
+		Vector2(-0.33, 0.13),
+		Vector2(-0.33, 0.68),
+		Vector2(-0.27, 0.85),
+		Vector2(-0.14, 0.96),
+		Vector2(0.0,   1.00),
+		Vector2(0.14,  0.96),
+		Vector2(0.27,  0.85),
+		Vector2(0.33,  0.68),
+		Vector2(0.33,  0.13),
+	]
+	var half_d: float = 0.115
+	var center_f := Vector3(0.0, 0.56, half_d)
+	var center_b := Vector3(0.0, 0.56, -half_d)
+
+	for i in prof.size() - 1:
+		var p0: Vector2 = prof[i]
+		var p1: Vector2 = prof[i + 1]
+		var f0 := Vector3(p0.x, p0.y, half_d)
+		var f1 := Vector3(p1.x, p1.y, half_d)
+		var b0 := Vector3(p0.x, p0.y, -half_d)
+		var b1 := Vector3(p1.x, p1.y, -half_d)
+
+		# Front face triangle
+		st.add_vertex(center_f)
+		st.add_vertex(f0)
+		st.add_vertex(f1)
+
+		# Back face triangle
+		st.add_vertex(center_b)
+		st.add_vertex(b1)
+		st.add_vertex(b0)
+
+		# Side rim quad
+		st.add_vertex(f0)
+		st.add_vertex(b0)
+		st.add_vertex(b1)
+		st.add_vertex(f0)
+		st.add_vertex(b1)
+		st.add_vertex(f1)
+
+	# Bottom cap connecting prof[last] -> prof[0]
+	var bl := Vector3(prof[prof.size() - 1].x, prof[prof.size() - 1].y, -half_d)
+	var fl := Vector3(prof[prof.size() - 1].x, prof[prof.size() - 1].y, half_d)
+	var b_start := Vector3(prof[0].x, prof[0].y, -half_d)
+	var f_start := Vector3(prof[0].x, prof[0].y, half_d)
+	st.add_vertex(center_f)
+	st.add_vertex(fl)
+	st.add_vertex(f_start)
+	st.add_vertex(center_b)
+	st.add_vertex(b_start)
+	st.add_vertex(bl)
+
+	st.generate_normals()
+	var mesh: ArrayMesh = st.commit()
+	mesh.surface_set_material(0, base_mat)
+	_headstone_mesh_cache = mesh
+	return _headstone_mesh_cache
+
+static func _add_box_to_st(st: SurfaceTool, c: Vector3, sz: Vector3) -> void:
+	var h := sz * 0.5
+	var v000 := c + Vector3(-h.x, -h.y, -h.z)
+	var v100 := c + Vector3( h.x, -h.y, -h.z)
+	var v110 := c + Vector3( h.x,  h.y, -h.z)
+	var v010 := c + Vector3(-h.x,  h.y, -h.z)
+	var v001 := c + Vector3(-h.x, -h.y,  h.z)
+	var v101 := c + Vector3( h.x, -h.y,  h.z)
+	var v111 := c + Vector3( h.x,  h.y,  h.z)
+	var v011 := c + Vector3(-h.x,  h.y,  h.z)
+	for tri in [
+		[v001, v101, v111], [v001, v111, v011], # +Z
+		[v100, v000, v010], [v100, v010, v110], # -Z
+		[v101, v100, v110], [v101, v110, v111], # +X
+		[v000, v001, v011], [v000, v011, v010], # -X
+		[v011, v111, v110], [v011, v110, v010], # +Y
+		[v000, v100, v101], [v000, v101, v001], # -Y
+	]:
+		st.add_vertex(tri[0])
+		st.add_vertex(tri[1])
+		st.add_vertex(tri[2])
+
+static func _grave_glyph_bar_mesh(is_violet: bool) -> BoxMesh:
+	if _glyph_bar_mesh_cache == null:
+		_glyph_bar_mesh_cache = BoxMesh.new()
+		_glyph_bar_mesh_cache.size = Vector3(1.0, 1.0, 0.016)
+	var m := _glyph_bar_mesh_cache.duplicate() as BoxMesh
+	if is_violet:
+		if _glyph_mat_violet == null:
+			_glyph_mat_violet = StandardMaterial3D.new()
+			_glyph_mat_violet.albedo_color = Color("#d2a8ff")
+			_glyph_mat_violet.emission_enabled = true
+			_glyph_mat_violet.emission = Color("#a864ff")
+			_glyph_mat_violet.emission_energy_multiplier = 2.4
+		m.material = _glyph_mat_violet
+	else:
+		if _glyph_mat_blue == null:
+			_glyph_mat_blue = StandardMaterial3D.new()
+			_glyph_mat_blue.albedo_color = Color("#9be6ff")
+			_glyph_mat_blue.emission_enabled = true
+			_glyph_mat_blue.emission = Color("#58c4ff")
+			_glyph_mat_blue.emission_energy_multiplier = 2.4
+		m.material = _glyph_mat_blue
+	return m
+
+static func _append_grave_glyphs(out: Array, stone_xf: Transform3D, variant: int) -> void:
+	var z_face: float = 0.122
+	# 1. Top diamond sigil (◇)
+	var dia_b := Basis(Vector3.FORWARD, deg_to_rad(45.0)) * Basis.from_scale(Vector3(0.085, 0.085, 1.0))
+	out.append(stone_xf * Transform3D(dia_b, Vector3(0.0, 0.72, z_face)))
+
+	# 2. Engraved code operator symbol below the diamond: [ ] , <= , != , <>
+	match variant % 4:
+		0: # [ ] square brackets
+			out.append(stone_xf * Transform3D(Basis.from_scale(Vector3(0.022, 0.15, 1.0)), Vector3(-0.085, 0.46, z_face)))
+			out.append(stone_xf * Transform3D(Basis.from_scale(Vector3(0.055, 0.022, 1.0)), Vector3(-0.068, 0.525, z_face)))
+			out.append(stone_xf * Transform3D(Basis.from_scale(Vector3(0.055, 0.022, 1.0)), Vector3(-0.068, 0.395, z_face)))
+			out.append(stone_xf * Transform3D(Basis.from_scale(Vector3(0.022, 0.15, 1.0)), Vector3(0.085, 0.46, z_face)))
+			out.append(stone_xf * Transform3D(Basis.from_scale(Vector3(0.055, 0.022, 1.0)), Vector3(0.068, 0.525, z_face)))
+			out.append(stone_xf * Transform3D(Basis.from_scale(Vector3(0.055, 0.022, 1.0)), Vector3(0.068, 0.395, z_face)))
+		1: # <= less-than-or-equal
+			var b_up := Basis(Vector3.FORWARD, deg_to_rad(28.0)) * Basis.from_scale(Vector3(0.095, 0.022, 1.0))
+			var b_dn := Basis(Vector3.FORWARD, deg_to_rad(-28.0)) * Basis.from_scale(Vector3(0.095, 0.022, 1.0))
+			out.append(stone_xf * Transform3D(b_up, Vector3(-0.065, 0.485, z_face)))
+			out.append(stone_xf * Transform3D(b_dn, Vector3(-0.065, 0.435, z_face)))
+			out.append(stone_xf * Transform3D(Basis.from_scale(Vector3(0.09, 0.022, 1.0)), Vector3(0.065, 0.485, z_face)))
+			out.append(stone_xf * Transform3D(Basis.from_scale(Vector3(0.09, 0.022, 1.0)), Vector3(0.065, 0.430, z_face)))
+		2: # != not-equal
+			out.append(stone_xf * Transform3D(Basis.from_scale(Vector3(0.024, 0.105, 1.0)), Vector3(-0.068, 0.485, z_face)))
+			out.append(stone_xf * Transform3D(Basis.from_scale(Vector3(0.026, 0.026, 1.0)), Vector3(-0.068, 0.405, z_face)))
+			out.append(stone_xf * Transform3D(Basis.from_scale(Vector3(0.095, 0.022, 1.0)), Vector3(0.055, 0.485, z_face)))
+			out.append(stone_xf * Transform3D(Basis.from_scale(Vector3(0.095, 0.022, 1.0)), Vector3(0.055, 0.430, z_face)))
+		_: # <> angle brackets
+			var l_up := Basis(Vector3.FORWARD, deg_to_rad(28.0)) * Basis.from_scale(Vector3(0.095, 0.022, 1.0))
+			var l_dn := Basis(Vector3.FORWARD, deg_to_rad(-28.0)) * Basis.from_scale(Vector3(0.095, 0.022, 1.0))
+			var r_up := Basis(Vector3.FORWARD, deg_to_rad(-28.0)) * Basis.from_scale(Vector3(0.095, 0.022, 1.0))
+			var r_dn := Basis(Vector3.FORWARD, deg_to_rad(28.0)) * Basis.from_scale(Vector3(0.095, 0.022, 1.0))
+			out.append(stone_xf * Transform3D(l_up, Vector3(-0.065, 0.485, z_face)))
+			out.append(stone_xf * Transform3D(l_dn, Vector3(-0.065, 0.435, z_face)))
+			out.append(stone_xf * Transform3D(r_up, Vector3(0.065, 0.485, z_face)))
+			out.append(stone_xf * Transform3D(r_dn, Vector3(0.065, 0.435, z_face)))
+
+# ---- battlefield & portal crystals (Scenes 3 & 4) ----------------------------------------------
+
+static func _shared_crystal_mesh() -> ArrayMesh:
+	if _crystal_mesh_cache != null:
+		return _crystal_mesh_cache
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var sides: int = 6
+	var shoulder_y: float = 0.72
+	var tip := Vector3(0.0, 1.0, 0.0)
+	var base_r: float = 1.0
+	var top_r: float = 0.72
+	for i in sides:
+		var a0: float = TAU * float(i) / float(sides)
+		var a1: float = TAU * float((i + 1) % sides) / float(sides)
+		var b0 := Vector3(cos(a0) * base_r, 0.0, sin(a0) * base_r)
+		var b1 := Vector3(cos(a1) * base_r, 0.0, sin(a1) * base_r)
+		var t0 := Vector3(cos(a0) * top_r, shoulder_y, sin(a0) * top_r)
+		var t1 := Vector3(cos(a1) * top_r, shoulder_y, sin(a1) * top_r)
+		var n_side: Vector3 = (t0 - b0).cross(b1 - b0).normalized()
+		st.set_normal(n_side)
+		st.add_vertex(b0)
+		st.add_vertex(b1)
+		st.add_vertex(t0)
+		st.set_normal(n_side)
+		st.add_vertex(b1)
+		st.add_vertex(t1)
+		st.add_vertex(t0)
+		var n_tip: Vector3 = (tip - t0).cross(t1 - t0).normalized()
+		st.set_normal(n_tip)
+		st.add_vertex(t0)
+		st.add_vertex(t1)
+		st.add_vertex(tip)
+	_crystal_mesh_cache = st.commit()
+	return _crystal_mesh_cache
+
+static func _shared_crystal_material(is_violet: bool) -> StandardMaterial3D:
+	if is_violet:
+		if _crystal_mat_violet == null:
+			_crystal_mat_violet = StandardMaterial3D.new()
+			_crystal_mat_violet.albedo_color = CRYSTAL_VIOLET_ALBEDO
+			_crystal_mat_violet.roughness = 0.22
+			_crystal_mat_violet.metallic = 0.15
+			_crystal_mat_violet.emission_enabled = true
+			_crystal_mat_violet.emission = CRYSTAL_VIOLET_EMISSION
+			_crystal_mat_violet.emission_energy_multiplier = 2.6
+		return _crystal_mat_violet
+	if _crystal_mat_blue == null:
+		_crystal_mat_blue = StandardMaterial3D.new()
+		_crystal_mat_blue.albedo_color = CRYSTAL_BLUE_ALBEDO
+		_crystal_mat_blue.roughness = 0.22
+		_crystal_mat_blue.metallic = 0.15
+		_crystal_mat_blue.emission_enabled = true
+		_crystal_mat_blue.emission = CRYSTAL_BLUE_EMISSION
+		_crystal_mat_blue.emission_energy_multiplier = 2.6
+	return _crystal_mat_blue
+
+static func _group_grave_rows(graves: Array) -> Array:
+	var rows: Array = []
+	var current: Array = []
+	for g in graves:
+		if current.is_empty():
+			current.append(g)
+			continue
+		var prev: Array = current[current.size() - 1]
+		var d: float = Vector2(float(g[0]) - float(prev[0]), float(g[1]) - float(prev[1])).length()
+		if d <= 2.2:
+			current.append(g)
+		else:
+			rows.append(current)
+			current = [g]
+	if not current.is_empty():
+		rows.append(current)
+	return rows
+
+static func _crystal_spot_clear(p2: Vector2, lay: Dictionary, placed: Array[Vector2], min_apart: float) -> bool:
+	if absf(p2.x) > HALF - 2.5 or absf(p2.y) > HALF - 2.5:
+		return false
+	if p2.length() < CENTRE_CLEAR + 2.0:
+		return false
+	for prev in placed:
+		if p2.distance_to(prev) < min_apart:
+			return false
+	for rk in lay.get("rocks", []):
+		if p2.distance_to(Vector2(float(rk[0]), float(rk[1]))) < maxf(float(rk[2]), float(rk[3])) * 0.7 + 1.6:
+			return false
+	for tr in lay.get("trees", []):
+		if p2.distance_to(Vector2(float(tr[0]), float(tr[1]))) < 2.2:
+			return false
+	for gr in lay.get("graves", []):
+		if p2.distance_to(Vector2(float(gr[0]), float(gr[1]))) < 0.95:
+			return false
+	return true
+
+static func _spawn_crystal_cluster(
+	parent: Node3D,
+	solids: Array,
+	at: Vector3,
+	is_violet: bool,
+	scale_mult: float,
+	with_light: bool,
+	cluster_rng: RandomNumberGenerator,
+	node_name: String
+) -> void:
+	var cluster := Node3D.new()
+	cluster.name = node_name
+	cluster.position = at
+	parent.add_child(cluster)
+
+	var spire_mesh: ArrayMesh = _shared_crystal_mesh()
+	var mat: StandardMaterial3D = _shared_crystal_material(is_violet)
+	var light_col: Color = CRYSTAL_VIOLET_EMISSION if is_violet else CRYSTAL_BLUE_EMISSION
+	var shard_count: int = cluster_rng.randi_range(3, 5)
+	var max_h: float = 0.8
+
+	for s_idx in shard_count:
+		var mi := MeshInstance3D.new()
+		mi.mesh = spire_mesh
+		mi.material_override = mat
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+		var is_main: bool = (s_idx == 0)
+		var h: float = (cluster_rng.randf_range(1.05, 1.55) if is_main else cluster_rng.randf_range(0.45, 0.90)) * scale_mult
+		var r: float = (cluster_rng.randf_range(0.15, 0.22) if is_main else cluster_rng.randf_range(0.09, 0.15)) * scale_mult
+		var tilt: float = cluster_rng.randf_range(0.05, 0.16) if is_main else cluster_rng.randf_range(0.22, 0.50)
+		var yaw: float = cluster_rng.randf() * TAU
+		if h > max_h:
+			max_h = h
+
+		var b := Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, tilt) * Basis.from_scale(Vector3(r, h, r))
+		var off := Vector3.ZERO if is_main else Vector3(cos(yaw) * 0.22 * scale_mult, -0.04, sin(yaw) * 0.22 * scale_mult)
+		mi.transform = Transform3D(b, off)
+		cluster.add_child(mi)
+
+	if with_light:
+		var l := OmniLight3D.new()
+		l.position = Vector3(0.0, 0.85 * scale_mult, 0.0)
+		l.light_color = light_col
+		l.light_energy = 2.3 * scale_mult
+		l.omni_range = 6.8
+		l.light_volumetric_fog_energy = 1.4
+		l.shadow_enabled = false
+		cluster.add_child(l)
+
+	solids.append(AABB(Vector3(at.x - 0.35, at.y, at.z - 0.35), Vector3(0.7, max_h * 0.85, 0.7)))
+
+static func _populate_battlefield_crystals(tile: Node3D, lay: Dictionary, solids: Array) -> void:
+	var c_rng := RandomNumberGenerator.new()
+	c_rng.seed = int(lay.get("seed", 1)) ^ 0x51a9
+	var placed: Array[Vector2] = []
+
+	# 1. Pair cyan (left) and violet (right) crystal clusters on gravestone rows (Scene 3).
+	var grave_rows: Array = _group_grave_rows(lay.get("graves", []))
+	for row_idx in grave_rows.size():
+		var row: Array = grave_rows[row_idx]
+		if row.is_empty():
+			continue
+		var first_g: Array = row[0]
+		var last_g: Array = row[row.size() - 1]
+		var p_start := Vector2(float(first_g[0]), float(first_g[1]))
+		var p_end := Vector2(float(last_g[0]), float(last_g[1]))
+		var yaw: float = float(first_g[2])
+		var dir: Vector2 = (p_end - p_start).normalized() if p_start.distance_to(p_end) > 0.1 else Vector2(cos(yaw), -sin(yaw))
+
+		var left_pt: Vector2 = p_start - dir * 1.15
+		var right_pt: Vector2 = p_end + dir * 1.15
+
+		if _crystal_spot_clear(left_pt, lay, placed, 2.5):
+			placed.append(left_pt)
+			var gy_l: float = field_h(lay, left_pt.x, left_pt.y)
+			_spawn_crystal_cluster(tile, solids, Vector3(left_pt.x, gy_l - 0.1, left_pt.y), false, 1.05, true, c_rng, "GraveCrystalBlue_%d" % row_idx)
+
+		if _crystal_spot_clear(right_pt, lay, placed, 2.5):
+			placed.append(right_pt)
+			var gy_r: float = field_h(lay, right_pt.x, right_pt.y)
+			_spawn_crystal_cluster(tile, solids, Vector3(right_pt.x, gy_r - 0.1, right_pt.y), true, 1.05, true, c_rng, "GraveCrystalViolet_%d" % row_idx)
+
+	# 2. Additional cyan & violet crystal clusters across the hills and horizon (Scene 3).
+	var extra_target: int = c_rng.randi_range(8, 12)
+	var extra_count: int = 0
+	var tries: int = 0
+	while extra_count < extra_target and tries < 180:
+		tries += 1
+		var cx: float = c_rng.randf_range(-HALF + 4.0, HALF - 4.0)
+		var cz: float = c_rng.randf_range(-HALF + 4.0, HALF - 4.0)
+		var p2 := Vector2(cx, cz)
+		if not _crystal_spot_clear(p2, lay, placed, 9.0):
+			continue
+		placed.append(p2)
+		extra_count += 1
+		var gy: float = field_h(lay, cx, cz)
+		var use_violet: bool = (extra_count % 2) == 0
+		var sc: float = c_rng.randf_range(0.9, 1.2)
+		var add_light: bool = (extra_count % 2) == 1
+		_spawn_crystal_cluster(tile, solids, Vector3(cx, gy - 0.1, cz), use_violet, sc, add_light, c_rng, "HillCrystalCluster_%d" % extra_count)
+
+static func _dress_portal_crystals(portal_node: Node3D, seed_val: int) -> void:
+	if portal_node == null or not is_instance_valid(portal_node):
+		return
+	var p_rng := RandomNumberGenerator.new()
+	p_rng.seed = seed_val ^ int(absf(portal_node.position.x * 31.0 + portal_node.position.z * 17.0))
+	var dummy_solids: Array = []
+	# Scene 4: cyan crystal cluster on left (-X) and violet crystal cluster on right (+X).
+	_spawn_crystal_cluster(portal_node, dummy_solids, Vector3(-1.85, -0.08, 0.35), false, 1.0, true, p_rng, "PortalCrystalBlue")
+	_spawn_crystal_cluster(portal_node, dummy_solids, Vector3(1.85, -0.08, 0.35), true, 1.12, true, p_rng, "PortalCrystalViolet")
 
 ## The tiles round the chunk's current tile: all nine, always (it loops).
 func _place_tiles(c: Dictionary) -> void:
@@ -960,6 +1466,7 @@ func end_combat(p: Vector3, ways: Array) -> Vector3:
 		var back := tree != null and int(tree.node(here).parent) == to
 		var kind := "back" if back else ("boss" if tree != null and String(tree.node(to).kind) == "boss" else "node")
 		var node := NodePortal.make(self, at, atan2(p.x - at.x, p.z - at.z), kind)
+		_dress_portal_crystals(node, seed_value + i)
 		chunk.portals.append({"node": node, "to": to, "kind": kind, "main": to == main_next})
 	return p
 
@@ -984,6 +1491,7 @@ func boss_defeated(p: Vector3) -> void:
 	var at := p + Vector3(0, 0, -RETURN_PORTAL_OFF)
 	at.y = field_world(chunk, at)
 	chunk.return_portal = NodePortal.make(self, at, 0.0, "back")
+	_dress_portal_crystals(chunk.return_portal, seed_value + 99)
 
 # ---- the frame -------------------------------------------------------------------------------
 
@@ -1162,7 +1670,7 @@ func nav_bounds() -> Array:
 	return [r.position - Vector2(6, 6), r.end + Vector2(6, 6)]
 
 ## The player's visibility (the fog's opaque distance, m) at `p`: the field's fog wall (40 m), closing on
-## the stairs to 14 m, a chunk's 60 m (the rules' dips while a fight starts, ends or the player arrives).
+## the stairs to 18 m, a chunk's 60 m (the rules' dips while a fight starts, ends or the player arrives).
 func visibility_at(p: Vector3, rules: RefCounted) -> float:
 	var V: Dictionary = Map1Rules.VIS
 	var reg := region_of(p)

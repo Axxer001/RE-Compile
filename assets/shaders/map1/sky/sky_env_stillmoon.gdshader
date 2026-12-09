@@ -1,60 +1,154 @@
-// sky_env_stillmoon [RE:Compile, 2026-11-30; Sir: "a sky and a moon" for Stillmoon Heights]
-// Purpose: the night sky over Map 1: a dark gradient that melts into the fog colour at the horizon, one
-// slow cloud layer, sparse stars and a visible moon (with a soft halo) where the Moon light shines from.
-// Adapted from "Godot Skies" by Binbun (assets/BinbunSky/shader/main.gdshader, CC0 1.0; ledgered
-// 2026-11-13): night only (no day, sunset or sun), one cloud layer sampled once (the original took two
-// layers twice) and one star sample: two texture reads per pixel.
-// Target: Forward+ and Mobile, desktop. Drawn only where no geometry is (the background); the
-// environment's ambient and reflections do not read it.
+// Stillmoon Heights twilight night sky: dark midnight-violet dome, fine twinkling stars with a
+// faint milky way, sparse wispy purple clouds, horizon mist, and moon.
 shader_type sky;
 
-group_uniforms Sky;
-uniform vec4 zenith : source_color = vec4(0.035, 0.045, 0.06, 1.0);   // overhead
-uniform vec4 horizon : source_color = vec4(0.102, 0.122, 0.110, 1.0); // = art_direction.FOG: the horizon is the fog
-uniform float horizon_exponent : hint_range(0.5, 8.0) = 3.0;           // how quickly the fog colour gives way to the sky
+uniform sampler2D cloud_tex : repeat_enable, filter_linear_mipmap;
+uniform sampler2D star_tex : repeat_enable, filter_linear_mipmap;
+uniform vec3 horizon : source_color = vec3(0.075, 0.038, 0.145);
+uniform vec3 moon_dir = vec3(0.0, 0.57, -0.82);
 
-group_uniforms Clouds;
-uniform sampler2D cloud_tex : repeat_enable;                          // BinbunSky's clouds_01 noise
-uniform vec4 cloud_color : source_color = vec4(0.16, 0.18, 0.2, 1.0);  // moonlit cloud, close to the fog
-uniform float cloud_density : hint_range(0.0, 1.0) = 0.55;
-uniform float cloud_tiling = 0.18;
-uniform vec2 wind_speed = vec2(0.03, 0.015);                           // slow drift (uv per second)
+uniform float star_density : hint_range(0.0, 3.0) = 1.0;  // 0 = no stars, 2 = twice as many
+uniform float star_size : hint_range(0.25, 3.0) = 0.72;   // 0.72 = fine pinpoint stars
+uniform float milky_way : hint_range(0.0, 1.0) = 0.6;     // 0 = off
 
-group_uniforms Stars;
-uniform sampler2D star_tex : repeat_enable;                           // BinbunSky's clouds_07 noise
-uniform float star_amount : hint_range(0.0, 1.0) = 0.35;
+float hash13(vec3 p3) {
+	p3 = fract(p3 * 0.1031);
+	p3 += dot(p3, p3.zyx + 31.32);
+	return fract((p3.x + p3.y) * p3.z);
+}
 
-group_uniforms Moon;
-uniform vec3 moon_dir = vec3(0.3, 0.6, 0.7);                           // toward the moon (main sets it from the Moon light)
-uniform float moon_size : hint_range(0.0003, 0.02) = 0.0015;          // the disc, as 1 - cos(angular radius): ~3° across
-uniform float moon_strength : hint_range(0.0, 8.0) = 2.4;
-uniform vec4 moon_color : source_color = vec4(0.86, 0.9, 1.0, 1.0);
-uniform float halo_strength : hint_range(0.0, 1.0) = 0.18;
+vec3 hash33(vec3 p3) {
+	p3 = fract(p3 * vec3(0.1031, 0.1030, 0.0973));
+	p3 += dot(p3, p3.yxz + 33.33);
+	return fract((p3.xxy + p3.yxx) * p3.zyx);
+}
 
-const float CLOUD_PLANE = 1.0;     // the clouds lie on a plane this far up (unit sky): flat perspective
-const float STAR_CUT = 0.92;       // star noise above this is a star
-const float HORIZON_FADE = 0.12;   // clouds and stars fade out below this elevation (the fog band)
+// One tier of stars, spread evenly over the whole sphere (no poles, no seams, always round).
+// Space is cut into unit cells; every cell inside a thin shell of radius `scale` may hold one star,
+// whose sky position is that cell's random point pushed out onto the unit sphere.
+//   scale  - how fine the grid is (more = more, smaller cells)   keep - chance a cell holds a star
+//   rad    - star radius in radians                              glow - soft halo strength
+vec3 star_tier(vec3 dir, float scale, float keep, float rad, float lum_lo, float lum_hi, float glow, float seed, float time_val) {
+	vec3 base = floor(dir * scale);
+	vec3 offs = vec3(seed * 17.0, seed * 31.0, seed * 7.0);
+	vec3 acc = vec3(0.0);
+
+	for (int x = -1; x <= 1; x++) {
+		for (int y = -1; y <= 1; y++) {
+			for (int z = -1; z <= 1; z++) {
+				vec3 id = base + vec3(float(x), float(y), float(z));
+				vec3 sid = id + offs;
+				if (hash13(sid) > keep) {
+					continue;
+				}
+				vec3 pos = id + hash33(sid + 5.17);
+				float len_p = length(pos);
+				if (abs(len_p - scale) > 0.5) {
+					continue; // only the cells in the shell count, so density is the same everywhere
+				}
+
+				float b = hash13(sid + 9.1);
+				b *= b; // many dim stars, few bright ones
+				float r = rad * mix(0.80, 1.18, b);
+				float cut = r * 2.6;
+				float d = length(dir - pos / len_p);
+				if (d > cut) {
+					continue;
+				}
+
+				float core = exp(-pow(d / r, 2.0) * 2.5);
+				float halo = glow * pow(1.0 - d / cut, 3.2);
+				float h2 = hash13(sid + 2.2);
+				float twinkle = 1.0 - 0.18 * (0.5 + 0.5 * sin(time_val * (0.7 + 1.8 * h2) + h2 * 37.0));
+
+				// Mostly white, some blue-white, a few warm gold
+				float h3 = hash13(sid + 7.7);
+				vec3 tint = vec3(1.0, 0.97, 0.93);
+				tint = mix(tint, vec3(0.70, 0.82, 1.0), clamp(1.0 - h3 / 0.35, 0.0, 1.0));
+				tint = mix(tint, vec3(1.0, 0.84, 0.64), clamp((h3 - 0.78) / 0.22, 0.0, 1.0));
+
+				acc += tint * (core + halo) * mix(lum_lo, lum_hi, b) * twinkle;
+			}
+		}
+	}
+	return acc;
+}
 
 void sky() {
-	vec3 d = normalize(EYEDIR);
-	float up = clamp(d.y, 0.0, 1.0);
-	// The gradient: the fog's own colour at the horizon, dark night overhead.
-	vec3 col = mix(horizon.rgb, zenith.rgb, 1.0 - pow(1.0 - up, horizon_exponent));
-	float above = smoothstep(0.0, HORIZON_FADE, d.y);
-	// One cloud layer on a plane overhead (perspective by ray-plane distance), drifting with the wind.
-	vec2 cuv = d.xz / max(d.y, 0.05) * CLOUD_PLANE * cloud_tiling + wind_speed * TIME;
-	float n = texture(cloud_tex, cuv).r;
-	float cloud = smoothstep(1.0 - cloud_density, 1.0, n) * above;
-	// Sparse stars between the clouds.
-	float s = texture(star_tex, d.xz / max(d.y + 0.35, 0.1) * 1.7).r;
-	float star = smoothstep(STAR_CUT, 1.0, s) * star_amount * above * (1.0 - cloud);
-	col += vec3(star);
-	// The moon: a hard disc and a soft halo, dimmed behind cloud.
-	float m = dot(d, normalize(moon_dir));
-	float disc = smoothstep(1.0 - moon_size, 1.0 - moon_size * 0.6, m);
-	float halo = pow(clamp(m, 0.0, 1.0), 64.0) * halo_strength;
-	col += moon_color.rgb * (disc * moon_strength + halo) * (1.0 - cloud * 0.7);
-	// Clouds over everything but the moon's glow.
-	col = mix(col, cloud_color.rgb + moon_color.rgb * halo * 0.6, cloud * 0.85);
-	COLOR = col;
+	vec3 dir = normalize(EYEDIR);
+	float up = clamp(dir.y, 0.0, 1.0);
+
+	// 1. Dark midnight-violet sky dome; exact `horizon` color at and below eye level
+	vec3 zenith_col = vec3(0.018, 0.006, 0.048);
+	vec3 mid_violet = vec3(0.055, 0.020, 0.135);
+	vec3 low_glow   = mix(horizon, vec3(0.14, 0.065, 0.26), 0.45);
+
+	vec3 sky_col = mix(horizon, low_glow, smoothstep(0.0, 0.08, dir.y));
+	sky_col = mix(sky_col, mid_violet, smoothstep(0.07, 0.30, dir.y));
+	sky_col = mix(sky_col, zenith_col, smoothstep(0.26, 0.85, dir.y));
+
+	// 2. Full moon disc + lunar shading + soft corona
+	vec3 m_dir = normalize(moon_dir);
+	float moon_dot = max(dot(dir, m_dir), 0.0);
+	float moon_ang = acos(clamp(dot(dir, m_dir), -1.0, 1.0));
+
+	vec3 moon_right = normalize(cross(vec3(0.0, 1.0, 0.0), m_dir));
+	vec3 moon_up = cross(m_dir, moon_right);
+	vec2 moon_uv = vec2(dot(dir, moon_right), dot(dir, moon_up)) * 14.0 + 0.5;
+	float maria = texture(cloud_tex, moon_uv * 0.42).r;
+
+	float moon_radius = 0.042;
+	float moon_disc = 1.0 - smoothstep(moon_radius - 0.001, moon_radius + 0.003, moon_ang);
+	vec3 moon_surface = mix(vec3(0.84, 0.82, 0.96), vec3(1.0, 0.99, 1.0), smoothstep(0.28, 0.72, maria));
+
+	float inner_halo = pow(moon_dot, 85.0) * 0.48;
+	float outer_halo = pow(moon_dot, 12.0) * 0.16;
+	vec3 halo_col = vec3(0.55, 0.40, 0.85) * (inner_halo + outer_halo);
+
+	// 3. Sparse, wispy dark-violet clouds (high threshold keeps most of the sky open)
+	float cloud_alpha = 0.0;
+	if (dir.y > 0.01) {
+		vec2 cloud_uv = dir.xz / (dir.y + 0.25);
+		float c_base = texture(cloud_tex, cloud_uv * 0.18 + vec2(TIME * 0.003, TIME * 0.0012)).r;
+		float c_mid = texture(cloud_tex, cloud_uv * 0.42 - vec2(TIME * 0.002, -TIME * 0.0022)).r;
+
+		float raw_cloud = c_base * 0.65 + c_mid * 0.35;
+		cloud_alpha = smoothstep(0.64, 0.90, raw_cloud);
+		cloud_alpha *= smoothstep(0.01, 0.16, up) * (1.0 - smoothstep(0.72, 0.98, up));
+
+		vec3 cloud_dark = vec3(0.032, 0.010, 0.088);
+		vec3 cloud_bright = mix(vec3(0.16, 0.08, 0.30), vec3(0.38, 0.24, 0.60), pow(moon_dot, 3.0) * 0.8 + 0.1);
+		float edge_light = smoothstep(0.58, 0.90, c_mid * 0.6 + c_base * 0.4);
+		vec3 cloud_col = mix(cloud_dark, cloud_bright, edge_light);
+
+		sky_col = mix(sky_col, cloud_col, cloud_alpha * 0.42);
+	}
+
+	// 4. Milky way: a faint dusty violet band across the sky
+	vec3 gal_n = normalize(vec3(0.55, 0.35, 0.76));
+	vec3 gal_t = normalize(cross(gal_n, vec3(0.0, 1.0, 0.0)));
+	vec3 gal_b = cross(gal_n, gal_t);
+	float band = exp(-pow(dot(dir, gal_n), 2.0) / 0.018);
+	vec2 gal_uv = vec2(dot(dir, gal_t), dot(dir, gal_b));
+	float dust = texture(cloud_tex, gal_uv * 1.3 + 0.5).r * 0.6 + texture(cloud_tex, gal_uv * 3.1 + 0.2).r * 0.4;
+	float mw = band * smoothstep(0.30, 0.80, dust) * milky_way;
+	sky_col += vec3(0.16, 0.11, 0.30) * mw * 0.45 * smoothstep(0.0, 0.20, dir.y);
+
+	// 5. Stars: three finer tiers (a few bright pinpoints, medium stars, and fine dust), denser inside the milky way
+	vec3 star_col = vec3(0.0);
+	if (dir.y > 0.0) {
+		float dens = star_density;
+		float sz = star_size;
+		star_col += star_tier(dir, 14.0, 0.10 * dens,                  0.0045 * sz, 1.3, 2.3, 0.12, 0.0, TIME);
+		star_col += star_tier(dir, 30.0, 0.12 * dens,                  0.0032 * sz, 0.75, 1.5, 0.05, 1.0, TIME);
+		star_col += star_tier(dir, 56.0, 0.07 * dens * (1.0 + 1.5 * mw), 0.0024 * sz, 0.50, 1.05, 0.00, 2.0, TIME);
+
+		float horizon_fade = smoothstep(0.02, 0.16, dir.y);
+		float extinction = 0.35 + 0.65 * smoothstep(0.04, 0.45, dir.y); // low stars are dimmer, like real thick air
+		float moon_clear = smoothstep(0.06, 0.20, moon_ang);            // keep the moon's glow clean
+		star_col *= horizon_fade * extinction * moon_clear * (1.0 - cloud_alpha * 0.6);
+	}
+
+	COLOR = sky_col + star_col + halo_col;
+	COLOR = mix(COLOR, moon_surface * 1.4, moon_disc);
 }
