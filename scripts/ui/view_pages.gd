@@ -1,39 +1,138 @@
 extends RefCounted
-## The Grimoire's View-mode pages [Sir, 2026-11-20], ported from the GAME ASSETS
-## "Grimoire View Mode" preview (page_ui.gd). One Control per page, drawn into a
-## SubViewport and shown on the 3D book (view_mode.gd). The host (view_mode.gd)
-## answers from the real systems: the session grimoire, the loadout and its
-## equip rules, the rank, page_stats and the Code Assembly. Same paper, ink, gold rules and fonts
-## as the Held grimoire's page ink (EB Garamond), with every block of
-## the current Tab grimoire kept: the loadout (left page, always), the Table of
-## Contents (search, type filter, every page with icon / short line / page
-## number / seal), and each ability page (kind, rank, page n of m, description,
-## live numbers, special, incantation, lesson, tip; sealed pages show their
-## topic and the Code Assembly).
+## The Grimoire's View-mode pages [Sir, 2026-11-20], rendered into SubViewports
+## on the 3D book (view_mode.gd). Uses the verified AST-06 SIL OFL 1.1 font kit
+## (VT323 for Grimoire titles/tags, EB Garamond for body/lessons, JetBrains Mono
+## for C++ code, Archivo for UI labels), fine woven-linen aged parchment +
+## brightening shader effects, circular color-matched skill glow on unlocked/equipped
+## skills, and a "TUTORIAL" upper-left page header during tutorial mode.
 
 const CodeAssembly = preload("res://scripts/core/code_assembly.gd")
 const W := 860
 const H := 1248
 const PAPER_DEEP := Color("#d9c597")
-const INK := Color("#33291e")
-const FAINT := Color("#715e44")
+const INK := Color("#231b2e")
+const FAINT := Color("#5d4d42")
 const GOLD := Color("#997243")
+const VIOLET := Color("#5b3782")
 const RED := Color("#923d2c")
 const COLORS := [Color("#923d2c"), Color("#ae5526"), Color("#36685e"), Color("#5f547b"), Color("#6b5a2e")]
 const ROMAN := ["I", "II", "III", "IV", "V"]
 const KIND_WORD := ["ATTACK", "SKILL", "SPELL", "PASSIVE"]
 const KIND_COLOR := [Color("#923d2c"), Color("#36685e"), Color("#5f547b"), Color("#6b5a2e")]
 const SLOTS := ["spell_1", "spell_2", "spell_3", "spell_4", "passive"]
-const SIDE := 74            # inner margin left / right
-const TOP := 168            # below the header rule
-const BOTTOM := 118         # above the footer
-# The Code Assembly page's budget (page px) [Sir, 2026-12-01]: its title block, one code row, one rule line, one run
-# line, the buttons' row. The code rows scroll in what the rest leaves.
+const SIDE := 74
+const TOP := 168
+const BOTTOM := 118
 const ASSEMBLY_HEAD_H := 150.0
 const ROW_H := 46.0
 const RULE_H := 22.0
 const RUN_LINE_H := 29.0
 const ASSEMBLY_BUTTONS_H := 84.0
+
+const PAGE_EFFECT_SHADER := """
+shader_type canvas_item;
+uniform sampler2D folio_tex : filter_linear_mipmap;
+uniform float wear : hint_range(0.0, 1.0) = 0.82;
+uniform float glow : hint_range(0.0, 1.0) = 0.0;
+uniform vec4 glow_color : source_color = vec4(1.0, 0.90, 0.58, 1.0);
+uniform float is_left_page = 0.0;
+uniform float page_seed = 1.0;
+
+float hash(vec2 p) {
+	return fract(sin(dot(p + page_seed * 19.1, vec2(127.1, 311.7))) * 43758.5453123);
+}
+
+float noise(vec2 p) {
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	vec2 u = f * f * (3.0 - 2.0 * f);
+	return mix(
+		mix(hash(i + vec2(0.0, 0.0)), hash(i + vec2(1.0, 0.0)), u.x),
+		mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x),
+		u.y
+	);
+}
+
+float fbm(vec2 p) {
+	float v = 0.0;
+	float a = 0.5;
+	for (int i = 0; i < 4; i++) {
+		v += a * noise(p);
+		p *= 2.04;
+		a *= 0.5;
+	}
+	return v;
+}
+
+float hairline(vec2 uv, vec2 a, vec2 b, float w) {
+	vec2 pa = uv - a;
+	vec2 ba = b - a;
+	float h = clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0);
+	float d = length(pa - ba * h);
+	return 1.0 - smoothstep(0.0, w, d);
+}
+
+void fragment() {
+	vec2 uv = UV;
+	vec4 base = texture(folio_tex, uv);
+
+	// 1. Fine woven linen / cotton crosshatch texture
+	vec2 weave_uv = uv * vec2(210.0, 295.0);
+	float warp = sin(weave_uv.x * 6.28318) * 0.5 + 0.5;
+	float weft = sin(weave_uv.y * 6.28318) * 0.5 + 0.5;
+	float weave = (warp * 0.5 + weft * 0.5) - 0.5;
+	float micro_grain = (noise(uv * vec2(320.0, 440.0)) - 0.5);
+
+	// 2. Soft cloudy mottling & patchy light-sepia age blotches
+	float cloud = fbm(uv * vec2(4.5, 6.2));
+	float patch_mottle = fbm(uv * vec2(11.0, 15.0));
+	float speck = smoothstep(0.80, 0.95, noise(uv * vec2(42.0, 58.0)));
+
+	// 3. Bright ivory center -> warm oatmeal/tan edges -> toasted umber corners
+	vec2 d = abs(uv - 0.5) * 2.0;
+	float edge_warp = (cloud - 0.5) * 0.32 + (patch_mottle - 0.5) * 0.20;
+	float radial = length(d * vec2(0.88, 0.94)) + edge_warp;
+	float border_dist = max(d.x * 0.94, d.y * 0.96) + edge_warp;
+
+	float soft_age = smoothstep(0.28, 0.98, radial) * wear;
+	float rim_stain = smoothstep(0.64, 1.12, max(border_dist, radial * 0.90)) * wear;
+	float corner_tint = smoothstep(0.92, 1.38, length(d) + (cloud - 0.5) * 0.24) * wear;
+
+	// 4. Subtle hairline fiber creases near top & bottom margins
+	float crease1 = hairline(uv, vec2(0.18, 0.04), vec2(0.27, 0.14), 0.0035) * 0.22;
+	float crease2 = hairline(uv, vec2(0.56, 0.95), vec2(0.62, 0.87), 0.0032) * 0.26;
+	float crease3 = hairline(uv, vec2(0.38, 0.97), vec2(0.45, 0.91), 0.0030) * 0.20;
+	float fibers = (crease1 + crease2 + crease3) * wear;
+
+	// 5. Light, airy vintage linen color ramp
+	vec3 ivory_center  = vec3(0.975, 0.945, 0.895);
+	vec3 warm_oatmeal  = vec3(0.875, 0.790, 0.675);
+	vec3 toasted_tan   = vec3(0.745, 0.615, 0.465);
+	vec3 soft_umber    = vec3(0.585, 0.445, 0.305);
+
+	float mottle_mix = clamp(soft_age * 0.78 + (1.0 - patch_mottle) * 0.22 * wear + speck * 0.18 * wear, 0.0, 1.0);
+	vec3 col = mix(ivory_center, warm_oatmeal, mottle_mix);
+	col = mix(col, toasted_tan, clamp(rim_stain * 0.82, 0.0, 1.0));
+	col = mix(col, soft_umber, clamp(corner_tint * 0.62 + fibers, 0.0, 1.0));
+
+	float weave_strength = mix(0.028, 0.068, clamp(soft_age + rim_stain * 0.6, 0.0, 1.0));
+	col += vec3(weave * weave_strength + micro_grain * 0.032);
+
+	float base_lum = clamp(dot(base.rgb, vec3(0.333)) / 0.88, 0.78, 1.05);
+	col *= mix(1.0, base_lum, 0.25);
+
+	// 6. Soft book-spine gutter crease shadow
+	float gutter_x = mix(uv.x, 1.0 - uv.x, is_left_page);
+	float gutter = smoothstep(0.12, 0.0, gutter_x) * (0.14 + 0.10 * wear);
+	col *= (1.0 - gutter);
+
+	// 7. Arcane brightening bloom on open / turn / unlock
+	float center_bloom = 1.0 - smoothstep(0.0, 0.95, length(uv - 0.5) * 1.35);
+	col += glow_color.rgb * glow * (0.22 + 0.18 * center_bloom);
+
+	COLOR = vec4(col, base.a);
+}
+"""
 
 static var serif: Font
 static var serif_bold: Font
@@ -41,80 +140,199 @@ static var serif_italic: Font
 static var sans: Font
 static var sans_bold: Font
 static var mono: Font
+static var pixel: Font
+static var _effect_shader: Shader
 
 static func fonts() -> void:
 	if serif != null: return
 	var garamond: Font = load("res://assets/fonts/EBGaramond-Variable.ttf")
+	var archivo: Font = load("res://assets/fonts/Archivo-Variable.ttf")
 	serif = _weight(garamond, 420)
 	serif_bold = _weight(garamond, 700)
 	serif_italic = _weight(garamond, 420, 0.18)
-	sans = _weight(garamond, 500)
-	sans_bold = _weight(garamond, 700)
-	mono = garamond
+	sans = _weight(archivo, 500)
+	sans_bold = _weight(archivo, 700)
+	mono = load("res://assets/fonts/JetBrainsMono-Regular.ttf")
+	pixel = load("res://assets/fonts/VT323-Regular.ttf")
+	_effect_shader = Shader.new()
+	_effect_shader.code = PAGE_EFFECT_SHADER
 
 static func _weight(f: Font, w: int, slant := 0.0) -> FontVariation:
 	var v := FontVariation.new()
 	v.base_font = f
-	v.variation_opentype = {TextServerManager.get_primary_interface().name_to_tag("weight"): w}
+	v.variation_opentype = {TextServerManager.get_primary_interface().name_to_tag("wght"): w}
 	if slant != 0.0: v.variation_transform = Transform2D(Vector2(1, 0), Vector2(slant, 1), Vector2.ZERO)
 	return v
 
+static func _is_tutorial(host: Node) -> bool:
+	if host == null: return false
+	var p = host.get("panel")
+	if p != null and p.has_method("is_tutorial_mode"):
+		return bool(p.is_tutorial_mode())
+	return false
+
+static func _is_wizardess(host: Node) -> bool:
+	if host == null: return false
+	var p = host.get("panel")
+	if p != null and p.has_method("is_wizardess"):
+		return bool(p.is_wizardess())
+	return false
+
+static func _accent(host: Node) -> Color:
+	return VIOLET if _is_wizardess(host) else GOLD
+
 # ---------------------------------------------------------------- the paper
 
-## The page itself: parchment, a burnt edge, the gold frame, the running header
-## and the folio line at the foot (as the Held grimoire's ink draws them).
+class PaperChrome extends Control:
+	var left_leaf := false
+	var header := "FIELD GRIMOIRE"
+	var footer := ""
+	var accent := Color("#997243")
+	var tutorial := false
+
+	func _draw() -> void:
+		var frame_col := Color(accent, 0.52)
+		draw_rect(Rect2(Vector2(42, 42), size - Vector2(84, 84)), frame_col, false, 1.8)
+		draw_rect(Rect2(Vector2(48, 48), size - Vector2(96, 96)), Color(accent, 0.22), false, 1.0)
+		var vp = load("res://scripts/ui/view_pages.gd")
+		var hf: Font = vp.pixel
+		if tutorial:
+			draw_string(hf, Vector2(SIDE, 114), "TUTORIAL", HORIZONTAL_ALIGNMENT_LEFT, 220.0, 28, RED)
+		draw_string(hf, Vector2(0, 114), header, HORIZONTAL_ALIGNMENT_CENTER, size.x, 36, FAINT)
+		_rule(140)
+		_rule(size.y - 104)
+		var s: Font = vp.serif_italic
+		draw_string(s, Vector2(0, size.y - 60), footer, HORIZONTAL_ALIGNMENT_CENTER, size.x, 34, FAINT)
+
+	func _rule(y: float) -> void:
+		var faded := Color(accent.r, accent.g, accent.b, 0.78)
+		var p := Vector2(size.x / 2, y)
+		draw_line(Vector2(74, y), Vector2(215, y), faded, 2.4, true)
+		draw_line(Vector2(226, y), Vector2(p.x - 16, y), accent, 2.6, true)
+		draw_line(Vector2(p.x + 16, y), Vector2(size.x - 226, y), accent, 2.6, true)
+		draw_line(Vector2(size.x - 215, y), Vector2(size.x - 74, y), faded, 2.4, true)
+		draw_colored_polygon(PackedVector2Array([p + Vector2(-11, 0), p + Vector2(0, -7), p + Vector2(11, 0), p + Vector2(0, 7)]), accent)
+
 class Paper extends Control:
 	var left_leaf := false
 	var header := "FIELD GRIMOIRE"
 	var footer := ""
 	var accent := Color("#997243")
-	func _draw() -> void:
-		var parchment := preload("res://assets/held_grimoire/worn_folio_left.png") if left_leaf else preload("res://assets/held_grimoire/worn_folio_right.png")
-		draw_texture_rect(parchment, Rect2(Vector2.ZERO, size), false)
-		var f: Font = load("res://scripts/ui/view_pages.gd").sans_bold
-		draw_string(f, Vector2(0, 112), header, HORIZONTAL_ALIGNMENT_CENTER, size.x, 30, Color("#715e44"))
-		_rule(140)
-		_rule(size.y - 104)
-		var s: Font = load("res://scripts/ui/view_pages.gd").serif_italic
-		draw_string(s, Vector2(0, size.y - 60), footer, HORIZONTAL_ALIGNMENT_CENTER, size.x, 34, Color("#715e44"))
-	func _rule(y: float) -> void:
-		draw_line(Vector2(74, y), Vector2(size.x - 74, y), Color("#997243"), 2.6, true)
-		var p := Vector2(size.x / 2, y)
-		draw_colored_polygon(PackedVector2Array([p + Vector2(-11, 0), p + Vector2(0, -7), p + Vector2(11, 0), p + Vector2(0, 7)]), Color("#997243"))
+	var tutorial := false
+	var wizardess := false
+	var seed_val := 1.0
+	var _fx_mat: ShaderMaterial
 
-## A thin gold rule with the diamond, for inside the page body.
+	func _ready() -> void:
+		var parchment: Texture2D = preload("res://assets/held_grimoire/worn_folio_left.png") if left_leaf else preload("res://assets/held_grimoire/worn_folio_right.png")
+		var bg := ColorRect.new()
+		bg.name = "PageEffectOverlay"
+		bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		bg.position = Vector2.ZERO
+		bg.size = Vector2(W, H)
+		_fx_mat = ShaderMaterial.new()
+		_fx_mat.shader = load("res://scripts/ui/view_pages.gd")._effect_shader
+		_fx_mat.set_shader_parameter("folio_tex", parchment)
+		_fx_mat.set_shader_parameter("wear", 0.82)
+		_fx_mat.set_shader_parameter("glow", 0.0)
+		_fx_mat.set_shader_parameter("glow_color", Color(0.84, 0.64, 1.0, 1.0) if wizardess else Color(1.0, 0.90, 0.58, 1.0))
+		_fx_mat.set_shader_parameter("is_left_page", 1.0 if left_leaf else 0.0)
+		_fx_mat.set_shader_parameter("page_seed", seed_val)
+		bg.material = _fx_mat
+		add_child(bg)
+		move_child(bg, 0)
+
+		var chrome := PaperChrome.new()
+		chrome.name = "PageChrome"
+		chrome.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		chrome.position = Vector2.ZERO
+		chrome.size = Vector2(W, H)
+		chrome.left_leaf = left_leaf
+		chrome.header = header
+		chrome.footer = footer
+		chrome.accent = accent
+		chrome.tutorial = tutorial
+		add_child(chrome)
+		move_child(chrome, 1)
+
+		pulse_glow(0.42, 0.42)
+		var body_node := get_node_or_null("PageContent") as Control
+		if body_node != null:
+			body_node.modulate.a = 0.0
+			var tw := create_tween()
+			tw.tween_property(body_node, "modulate:a", 1.0, 0.18).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+
+	func pulse_glow(peak := 0.45, dur := 0.42) -> void:
+		if _fx_mat == null: return
+		var tw := create_tween()
+		tw.tween_method(func(v: float) -> void: _fx_mat.set_shader_parameter("glow", v), 0.0, peak, dur * 0.30).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+		tw.tween_method(func(v: float) -> void: _fx_mat.set_shader_parameter("glow", v), peak, 0.0, dur * 0.70).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+
 class Rule extends Control:
 	var width := 600.0
-	func _init(w := 600.0) -> void:
+	var color := Color("#997243")
+	func _init(w := 600.0, c := Color("#997243")) -> void:
 		width = w
+		color = c
 		custom_minimum_size = Vector2(w, 18)
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
 	func _draw() -> void:
 		var y := size.y / 2
 		var x0 := (size.x - width) / 2
-		draw_line(Vector2(x0, y), Vector2(x0 + width, y), Color("#997243"), 2.0, true)
 		var p := Vector2(size.x / 2, y)
-		draw_colored_polygon(PackedVector2Array([p + Vector2(-8, 0), p + Vector2(0, -5), p + Vector2(8, 0), p + Vector2(0, 5)]), Color("#997243"))
+		var faded := Color(color.r, color.g, color.b, 0.76)
+		draw_line(Vector2(x0, y), Vector2(x0 + width * 0.24, y), faded, 2.0, true)
+		draw_line(Vector2(x0 + width * 0.255, y), Vector2(p.x - 12, y), color, 2.0, true)
+		draw_line(Vector2(p.x + 12, y), Vector2(x0 + width * 0.745, y), color, 2.0, true)
+		draw_line(Vector2(x0 + width * 0.76, y), Vector2(x0 + width, y), faded, 2.0, true)
+		draw_colored_polygon(PackedVector2Array([p + Vector2(-8, 0), p + Vector2(0, -5), p + Vector2(8, 0), p + Vector2(0, 5)]), color)
 
-## The slot medallion: a gold-ringed disc, the page's colour arc, its icon.
 class Medallion extends Control:
 	var tex: Texture2D
 	var ring := Color("#997243")
 	var lit := false
 	var dim := false
 	var radius := 70.0
-	var framed := false   # a roster icon (S-03) brings its own rim: drawn square, pixel-sharp, no disc
+	var framed := false
+	var glow_strength := 1.0
+	var animate_unlock := false
+
+	func _ready() -> void:
+		pivot_offset = size * 0.5
+		if lit and animate_unlock:
+			glow_strength = 0.0
+			scale = Vector2(0.92, 0.92)
+			var tw := create_tween().set_parallel(true)
+			tw.tween_method(func(v: float) -> void:
+				glow_strength = v
+				queue_redraw(), 0.0, 1.45, 0.45).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+			tw.tween_method(func(v: float) -> void:
+				glow_strength = v
+				queue_redraw(), 1.45, 1.0, 0.45).set_delay(0.45).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN_OUT)
+			tw.tween_property(self, "scale", Vector2(1.06, 1.06), 0.35).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+			tw.tween_property(self, "scale", Vector2.ONE, 0.35).set_delay(0.35).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+		else:
+			glow_strength = 1.0 if lit else 0.0
+
 	func _draw() -> void:
 		var c := size / 2
+		if lit and glow_strength > 0.01:
+			var g := ring.lightened(0.20)
+			for k in 8:
+				var spread := radius + 18.0 - k * 2.2
+				var alpha := (0.045 + k * 0.014) * glow_strength
+				draw_arc(c, spread, 0, TAU, 72, Color(g.r, g.g, g.b, clampf(alpha, 0.0, 0.9)), 4.5, true)
+			draw_arc(c, radius + 2.0, 0, TAU, 72, Color(g.r, g.g, g.b, clampf(0.95 * glow_strength, 0.0, 1.0)), 3.2, true)
+
 		if framed and tex:
-			if lit: for k in 6: draw_rect(Rect2(c - Vector2.ONE * (radius + 12 - k * 2), Vector2.ONE * (radius + 12 - k * 2) * 2), Color(0.95, 0.75, 0.35, 0.10))
 			var s := radius * 2.0
 			draw_texture_rect(tex, Rect2(c - Vector2(s, s) / 2, Vector2(s, s)), false, Color(1, 1, 1, 0.45 if dim else 1.0))
-			if ring.is_equal_approx(Color("#923d2c")): draw_rect(Rect2(c - Vector2(s, s) / 2, Vector2(s, s)), ring, false, 3.0) # hovered slot
+			if ring.is_equal_approx(Color("#923d2c")):
+				draw_arc(c, radius, 0, TAU, 72, ring, 3.0, true)
 			return
-		if lit: for k in 6: draw_circle(c, radius + 16 - k * 2, Color(0.95, 0.75, 0.35, 0.10))
-		draw_circle(c, radius, Color("#1e1610") if tex else Color("#e3d2a5"))
-		draw_arc(c, radius, 0, TAU, 72, ring, 5.0, true)
+
+		draw_circle(c, radius, Color("#1e1610") if tex else Color("#dfd0a6"))
+		draw_arc(c, radius, 0, TAU, 72, ring if lit else Color("#8a7b63"), 5.0, true)
 		draw_arc(c, radius - 9, 0, TAU, 72, Color("#997243"), 1.4, true)
 		if tex:
 			var s := radius * 1.32
@@ -123,7 +341,6 @@ class Medallion extends Control:
 			draw_line(c + Vector2(-14, 0), c + Vector2(14, 0), Color("#b5a17c"), 3.0, true)
 			draw_line(c + Vector2(0, -14), c + Vector2(0, 14), Color("#b5a17c"), 3.0, true)
 
-## A small drawn padlock over a sealed page's icon.
 class Lock extends Control:
 	func _draw() -> void:
 		var c := size / 2 + Vector2(0, 6)
@@ -162,7 +379,6 @@ static func gap(parent: Control, px: float) -> void:
 	var c := Control.new()
 	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	c.custom_minimum_size = Vector2(0, px)
-	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	parent.add_child(c)
 
 static func link(parent: Control, text: String, px := 30, color := INK) -> Button:
@@ -196,22 +412,27 @@ static func plate(parent: Control, text: String, px := 26) -> Button:
 	return b
 
 static func section(parent: Control, roman: String, text: String, color: Color) -> void:
-	var l := label(parent, "%s   ·   %s" % [roman, text], sans_bold, 28, color, HORIZONTAL_ALIGNMENT_CENTER)
+	var l := label(parent, "%s   ·   %s" % [roman, text], pixel, 34, color, HORIZONTAL_ALIGNMENT_CENTER)
 	l.add_theme_constant_override("line_spacing", 0)
 
 static func icon(src) -> Texture2D:
 	if src is Texture2D: return src
 	return null
 
-static func paper(header: String, footer: String, left_leaf := false) -> Array:
+static func paper(header: String, footer: String, left_leaf := false, host: Node = null, seed_v := 1.0) -> Array:
 	fonts()
 	var root := Paper.new()
 	root.left_leaf = left_leaf
 	root.header = header
 	root.footer = footer
+	root.tutorial = _is_tutorial(host)
+	root.wizardess = _is_wizardess(host)
+	root.accent = _accent(host)
+	root.seed_val = seed_v
 	root.size = Vector2(W, H)
 	root.custom_minimum_size = Vector2(W, H)
 	var body := VBoxContainer.new()
+	body.name = "PageContent"
 	body.position = Vector2(SIDE, TOP)
 	body.size = Vector2(W - SIDE * 2, H - TOP - BOTTOM)
 	body.add_theme_constant_override("separation", 8)
@@ -221,10 +442,10 @@ static func paper(header: String, footer: String, left_leaf := false) -> Array:
 # ---------------------------------------------------------------- left page: loadout
 
 static func loadout(host: Node) -> Control:
-	var pr := paper("FIELD GRIMOIRE", "Loadout", true)
+	var pr := paper("FIELD GRIMOIRE", "Loadout", true, host, 1.3)
 	var root: Control = pr[0]
 	var col: VBoxContainer = pr[1]
-	label(col, "Loadout", serif, 70, INK, HORIZONTAL_ALIGNMENT_CENTER)
+	label(col, "Loadout", pixel, 82, INK, HORIZONTAL_ALIGNMENT_CENTER)
 	var sel: Dictionary = host.selected_page()
 	var hint := "Open an ability's page, then click a slot to equip it."
 	if not sel.is_empty():
@@ -232,7 +453,7 @@ static func loadout(host: Node) -> Control:
 	var note: String = host.notice
 	label(col, note if note != "" else hint, serif_italic, 27, RED if note != "" else FAINT, HORIZONTAL_ALIGNMENT_CENTER)
 	gap(col, 6)
-	col.add_child(Rule.new(560))
+	col.add_child(Rule.new(560, _accent(host)))
 	section(col, "I", "SPELLS", COLORS[0])
 	var grid := GridContainer.new()
 	grid.columns = 2
@@ -242,7 +463,7 @@ static func loadout(host: Node) -> Control:
 	col.add_child(grid)
 	for i in 4: _slot(grid, host, SLOTS[i], i)
 	gap(col, 4)
-	col.add_child(Rule.new(560))
+	col.add_child(Rule.new(560, _accent(host)))
 	section(col, "II", "PASSIVE", COLORS[4])
 	var c := CenterContainer.new()
 	col.add_child(c)
@@ -250,15 +471,15 @@ static func loadout(host: Node) -> Control:
 	var fill := Control.new()
 	fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	fill.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	col.add_child(fill)
 	return root
 
-const SLOT_TITLE_W := 290.0     # a loadout slot's title: one line at most this wide
-const SLOT_BUTTON_H := 120.0    # a slot's medallion button (was 140: five roster slots must clear the footer rule)
+const SLOT_TITLE_W := 290.0
+const SLOT_BUTTON_H := 120.0
 
 static func _slot(parent: Control, host: Node, slot: String, i: int) -> void:
 	var pg: Dictionary = host.page_by_id(host.loadout.get(slot, ""))
+	var has_skill := not pg.is_empty()
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 0)
 	box.custom_minimum_size = Vector2(290, 0)
@@ -277,33 +498,33 @@ static func _slot(parent: Control, host: Node, slot: String, i: int) -> void:
 	b.pressed.connect(host.on_slot.bind(slot))
 	box.add_child(b)
 	var m := Medallion.new()
-	m.tex = icon(pg.get("icon", "")) if not pg.is_empty() else null
+	m.tex = icon(pg.get("icon", "")) if has_skill else null
 	m.framed = int(pg.get("number", 0)) > 0
 	if m.framed: m.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	m.ring = COLORS[i]
-	m.lit = host.can_equip_selected(slot)
+	var base_ring: Color = _dominant_glow(m.tex, COLORS[i]) if has_skill else COLORS[i]
+	m.ring = base_ring
+	m.lit = has_skill
 	m.size = Vector2(150, SLOT_BUTTON_H)
 	m.radius = 52.0
 	m.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	b.add_child(m)
 	b.mouse_entered.connect(func() -> void: m.ring = RED; m.queue_redraw())
-	b.mouse_exited.connect(func() -> void: m.ring = COLORS[i]; m.queue_redraw())
+	b.mouse_exited.connect(func() -> void: m.ring = base_ring; m.queue_redraw())
 	var foot := HBoxContainer.new()
 	foot.alignment = BoxContainer.ALIGNMENT_CENTER
 	foot.add_theme_constant_override("separation", 10)
 	box.add_child(foot)
-	label(foot, "[%d]" % (i + 1), sans_bold, 24, COLORS[i], HORIZONTAL_ALIGNMENT_CENTER, false)
-	if not pg.is_empty():
+	label(foot, "[%d]" % (i + 1), pixel, 28, COLORS[i], HORIZONTAL_ALIGNMENT_CENTER, false)
+	if has_skill:
 		var x := link(foot, "×", 30, RED)
 		x.name = "unequip_" + slot
 		x.tooltip_text = "Unequip"
 		x.pressed.connect(host.on_unequip.bind(slot))
-	# one line, so long roster titles never push the passive into the footer: shrink to fit, then "…"
 	var title: String = _title(pg)
-	var tf: Font = serif if not pg.is_empty() else serif_italic
+	var tf: Font = serif if has_skill else serif_italic
 	var px := 28
 	while px > 20 and tf.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x > SLOT_TITLE_W: px -= 1
-	var tl := label(box, title, tf, px, INK if not pg.is_empty() else FAINT, HORIZONTAL_ALIGNMENT_CENTER, false)
+	var tl := label(box, title, tf, px, INK if has_skill else FAINT, HORIZONTAL_ALIGNMENT_CENTER, false)
 	tl.name = "title_" + slot
 	tl.custom_minimum_size.x = SLOT_TITLE_W
 	tl.clip_text = true
@@ -312,7 +533,6 @@ static func _slot(parent: Control, host: Node, slot: String, i: int) -> void:
 
 # ---------------------------------------------------------------- right page: contents
 
-## Marginal glosses for the live folios. Full mechanics remain in the field notes.
 const GLOSSES := {
 	"main_function": "Cross into battle and strength stirs in your blood.",
 	"cout_revelation": "A silent pulse reveals foes and leaves them vulnerable.",
@@ -360,10 +580,10 @@ static func _next_edge(root: Control, host: Node, idx: int) -> void:
 	next.disabled = idx >= host.pages.size()
 
 static func contents(host: Node) -> Control:
-	var pr := paper("FIELD GRIMOIRE", "Contents")
+	var pr := paper("FIELD GRIMOIRE", "Contents", false, host, 2.7)
 	var root: Control = pr[0]
 	var col: VBoxContainer = pr[1]
-	label(col, "Table of Contents", serif, 70, INK, HORIZONTAL_ALIGNMENT_CENTER)
+	label(col, "Table of Contents", pixel, 80, INK, HORIZONTAL_ALIGNMENT_CENTER)
 	label(col, "%d of %d pages unlocked" % [host.unlocked_count(), host.pages.size()], serif_italic, 26, FAINT, HORIZONTAL_ALIGNMENT_CENTER)
 	gap(col, 4)
 	var bar := HBoxContainer.new()
@@ -379,7 +599,7 @@ static func contents(host: Node) -> Control:
 	search.add_theme_color_override("font_color", INK)
 	search.add_theme_color_override("font_placeholder_color", Color(FAINT, 0.75))
 	search.add_theme_color_override("caret_color", INK)
-	var underline := _box(Color.TRANSPARENT, GOLD, 0, 0, 4)
+	var underline := _box(Color.TRANSPARENT, _accent(host), 0, 0, 4)
 	underline.border_width_bottom = 1
 	search.add_theme_stylebox_override("normal", underline)
 	search.add_theme_stylebox_override("focus", underline)
@@ -408,6 +628,7 @@ static func fill_toc(host: Node, list: VBoxContainer) -> void:
 		list.remove_child(ch)
 		ch.queue_free()
 	var ids: Array = host.toc_ids()
+	var acc := _accent(host)
 	if ids.is_empty():
 		label(list, "No pages found.", serif_italic, 28, FAINT, HORIZONTAL_ALIGNMENT_CENTER)
 		return
@@ -420,9 +641,9 @@ static func fill_toc(host: Node, list: VBoxContainer) -> void:
 		b.custom_minimum_size = Vector2(0, 88)
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-		b.add_theme_stylebox_override("normal", _box(Color(1, 1, 1, 0.10), Color(PAPER_DEEP, 0.9), 1, 4, 0))
-		b.add_theme_stylebox_override("hover", _box(Color(1, 1, 1, 0.26), GOLD, 2, 4, 0))
-		b.add_theme_stylebox_override("pressed", _box(Color(1, 1, 1, 0.34), GOLD, 2, 4, 0))
+		b.add_theme_stylebox_override("normal", _box(Color(1, 1, 1, 0.14), Color(PAPER_DEEP, 0.9), 1, 4, 0))
+		b.add_theme_stylebox_override("hover", _box(Color(1, 1, 1, 0.32), acc, 2, 4, 0))
+		b.add_theme_stylebox_override("pressed", _box(Color(1, 1, 1, 0.40), acc, 2, 4, 0))
 		b.pressed.connect(host.jump_to.bind(host.index_of(id)))
 		list.add_child(b)
 		var row := HBoxContainer.new()
@@ -459,31 +680,26 @@ static func fill_toc(host: Node, list: VBoxContainer) -> void:
 		top.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		top.add_theme_constant_override("separation", 12)
 		mid.add_child(top)
-		label(top, _title(pg), serif_bold, 31, INK if open else FAINT, HORIZONTAL_ALIGNMENT_LEFT, false)
-		label(top, KIND_WORD[int(pg.kind_i)], sans_bold, 18, KIND_COLOR[int(pg.kind_i)], HORIZONTAL_ALIGNMENT_LEFT, false).size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		label(top, _title(pg), pixel, 38, INK if open else FAINT, HORIZONTAL_ALIGNMENT_LEFT, false)
+		label(top, KIND_WORD[int(pg.kind_i)], sans_bold, 17, KIND_COLOR[int(pg.kind_i)], HORIZONTAL_ALIGNMENT_LEFT, false).size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		var info := label(mid, String(GLOSSES.get(id, pg.kind)) if open else "Sealed - solve its Code Assembly", serif if open else serif_italic, 23, FAINT)
-		if open: info.name = "Info" # a sealed row shows no description
-		var pn := label(row, "p. %d" % host.index_of(id), serif_bold, 29, INK, HORIZONTAL_ALIGNMENT_RIGHT, false)
+		if open: info.name = "Info"
+		var pn := label(row, "p. %d" % host.index_of(id), pixel, 34, INK, HORIZONTAL_ALIGNMENT_RIGHT, false)
 		pn.name = "PageNo"
 		pn.custom_minimum_size.x = 76
 		pn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 
 # ---------------------------------------------------------------- right page: one ability
 
-const ROSTER_SIZE := 50          # pages are numbered by roster number, "Page 31 of 50" [producer, S-02]
-const RIBBON := Color("#4f5f30")   # the section ribbons' green (Sir's mockup)
+const ROSTER_SIZE := 50
+const RIBBON := Color("#4f5f30")
 
-## One ability page, laid out as Sir's "Repeating Fireball" mockup [S-02]:
-## kind and page number, title, C++ concept and rank, the Element / Type /
-## Cooldown strip, then Skill Description, How It Works, Effect
-## Details, and the C++ Example beside the In-Game Behavior. The rank is shown
-## for display only [Sir, 2026-11-27: the 20 roster skills are all unlocked].
 static func ability(host: Node, idx: int) -> Control:
 	var pg: Dictionary = host.page_at(idx)
 	var open: bool = host.is_unlocked(pg.id)
 	var kind := int(pg.kind_i)
 	var num := int(pg.get("number", 0))
-	var pr := paper("FIELD GRIMOIRE", "")
+	var pr := paper("FIELD GRIMOIRE", "", false, host, float(idx) * 3.1 + 4.0)
 	var root: Control = pr[0]
 	(root as Paper).accent = KIND_COLOR[kind]
 	var col: VBoxContainer = pr[1]
@@ -491,9 +707,9 @@ static func ability(host: Node, idx: int) -> Control:
 	var top := HBoxContainer.new()
 	col.add_child(top)
 	var concept := String(pg.get("concept", ""))
-	var kind_word: String = String(pg.get("type", "")).to_upper() if num > 0 else KIND_WORD[kind] # a roster page: its roster type (ATTACK, HEALING...)
+	var kind_word: String = String(pg.get("type", "")).to_upper() if num > 0 else KIND_WORD[kind]
 	label(top, kind_word, sans_bold, 22, KIND_COLOR[kind], HORIZONTAL_ALIGNMENT_LEFT).name = "KindLine"
-	var pn := label(top, ("Page %d of %d" % [num, ROSTER_SIZE]) if num > 0 else ("Page %d of %d" % [idx, host.pages.size()]), serif, 24, FAINT, HORIZONTAL_ALIGNMENT_RIGHT)
+	var pn := label(top, ("Page %d of %d" % [num, ROSTER_SIZE]) if num > 0 else ("Page %d of %d" % [idx, host.pages.size()]), pixel, 28, FAINT, HORIZONTAL_ALIGNMENT_RIGHT)
 	pn.name = "PageNumber"
 	var head := HBoxContainer.new()
 	head.add_theme_constant_override("separation", 18)
@@ -501,10 +717,11 @@ static func ability(host: Node, idx: int) -> Control:
 	var med := Medallion.new()
 	med.tex = icon(pg.icon)
 	med.dim = not open
+	med.lit = open
 	med.framed = num > 0 or bool(pg.get("framed", false))
 	if med.framed: med.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	med.radius = 46
-	med.ring = KIND_COLOR[kind]
+	med.ring = _dominant_glow(med.tex, KIND_COLOR[kind]) if open else KIND_COLOR[kind]
 	med.custom_minimum_size = Vector2(108, 108)
 	med.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	head.add_child(med)
@@ -513,7 +730,7 @@ static func ability(host: Node, idx: int) -> Control:
 	meta.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	meta.add_theme_constant_override("separation", -4)
 	head.add_child(meta)
-	var tl := label(meta, _title(pg), serif_bold, 44 if String(pg.title).length() <= 22 else 36)
+	var tl := label(meta, _title(pg), pixel, 54 if String(pg.title).length() <= 22 else 44, INK)
 	tl.name = "Title"
 	var sub_text: String = ("Rune of %s   ·   Rank %s" % [concept, pg.rank]) if concept != "" else ("%s   |   Rank %s" % [pg.kind, pg.rank])
 	var sub := label(meta, sub_text, serif_italic, 25, FAINT)
@@ -522,7 +739,7 @@ static func ability(host: Node, idx: int) -> Control:
 		var eq: String = host.equipped_on(pg.id)
 		label(meta, ("Equipped on " + eq) if eq != "" else "Click a slot on the left to equip it.", serif_italic, 22, COLORS[2])
 	if not open or host.assembly.get("id", "") == pg.id:
-		col.add_child(Rule.new(620))
+		col.add_child(Rule.new(620, _accent(host)))
 		_sealed(host, col, pg)
 	else:
 		_strip(col, pg)
@@ -530,11 +747,10 @@ static func ability(host: Node, idx: int) -> Control:
 	_next_edge(root, host, idx)
 	return root
 
-## The boxed strip under the title: Element | Type | Cooldown.
 static func _strip(col: VBoxContainer, pg: Dictionary) -> void:
 	var box := PanelContainer.new()
 	box.name = "InfoStrip"
-	box.add_theme_stylebox_override("panel", _box(Color(1, 1, 1, 0.12), INK, 2, 3, 8))
+	box.add_theme_stylebox_override("panel", _box(Color(1, 1, 1, 0.16), INK, 2, 3, 8))
 	col.add_child(box)
 	var lines := VBoxContainer.new()
 	lines.add_theme_constant_override("separation", 2)
@@ -545,9 +761,8 @@ static func _strip(col: VBoxContainer, pg: Dictionary) -> void:
 	var cd := float(pg.get("cooldown", 0.0))
 	var rmb_cd := float(pg.get("special_cooldown", 0.0))
 	var cd_text: String = ("%.1f s" % cd) if cd > 0.0 else "none"
-	if rmb_cd > 0.0: cd_text = ("RMB %.1f s" % rmb_cd) if cd <= 0.0 else "%s, RMB %.1f s" % [cd_text, rmb_cd] # CIN: Scorch has none, Burn 10 s
+	if rmb_cd > 0.0: cd_text = ("RMB %.1f s" % rmb_cd) if cd <= 0.0 else "%s, RMB %.1f s" % [cd_text, rmb_cd]
 	cells.append(["Cooldown", cd_text])
-	# [S-06] the cost sits in the row when the row still fits the page, else on its own wrapped line below
 	var cost := String(pg.get("cost", ""))
 	var own_line := false
 	if cost != "":
@@ -569,7 +784,6 @@ static func _strip(col: VBoxContainer, pg: Dictionary) -> void:
 
 const STRIP_PX := 24
 
-## One "Label: value" cell of the strip (wrapping only for the cost's own line).
 static func _strip_cell(k: String, v: String, wrap: bool) -> RichTextLabel:
 	var rt := RichTextLabel.new()
 	rt.bbcode_enabled = true
@@ -586,7 +800,6 @@ static func _strip_cell(k: String, v: String, wrap: bool) -> RichTextLabel:
 	rt.text = ("[center]%s[/center]" if wrap else "%s") % ("[b]%s:[/b] %s" % [k, v.replace("[", "[lb]")])
 	return rt
 
-## The strip row's width for `cells`, separators included.
 static func _strip_w(cells: Array) -> float:
 	var w := 0.0
 	for i in cells.size():
@@ -610,7 +823,7 @@ static func _body(host: Node, col: VBoxContainer, pg: Dictionary) -> void:
 	var examples: Dictionary = preload("res://scripts/core/page_library.gd").E
 	if examples.has(pg.id):
 		_ribbon(b, "Incantation")
-		var formula := label(b, "\n".join(PackedStringArray(examples[pg.id].code)), serif, 29, RED)
+		var formula := label(b, "\n".join(PackedStringArray(examples[pg.id].code)), mono, 22, RED)
 		formula.name = "Formula"
 	if pg.id == "string_curse_of_ra":
 		label(b, "Speak “Forest Ghoul”. Its twelve characters, space included, weave a 24% curse. No name can weave more than 40%.", serif, 26, INK)
@@ -626,7 +839,7 @@ static func _body(host: Node, col: VBoxContainer, pg: Dictionary) -> void:
 		rt.add_theme_font_override("mono_font", mono)
 		rt.add_theme_font_size_override("normal_font_size", 25)
 		rt.add_theme_font_size_override("bold_font_size", 25)
-		rt.add_theme_font_size_override("mono_font_size", 21)
+		rt.add_theme_font_size_override("mono_font_size", 20)
 		rt.add_theme_color_override("default_color", INK)
 		rt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		rt.text = _lesson_bbcode(String(pg.lesson))
@@ -648,7 +861,7 @@ static func _body(host: Node, col: VBoxContainer, pg: Dictionary) -> void:
 	_ribbon(b, "Measures")
 	var ledger := PanelContainer.new()
 	ledger.name = "PageStats"
-	ledger.add_theme_stylebox_override("panel", _box(Color(1, 1, 1, 0.14), INK, 2, 2, 10))
+	ledger.add_theme_stylebox_override("panel", _box(Color(1, 1, 1, 0.18), INK, 2, 2, 10))
 	b.add_child(ledger)
 	var grid := GridContainer.new()
 	grid.columns = 2
@@ -664,35 +877,29 @@ static func _body(host: Node, col: VBoxContainer, pg: Dictionary) -> void:
 	if String(pg.special) != "":
 		_ribbon(b, "Special")
 		label(b, pg.special, serif, 25, INK)
-	# the C++ example beside the in-game behavior (alone when there's no behavior yet)
-	# side by side as in the mockup; stacked at full width when a code line wouldn't fit half the page
 	var behavior: Array = pg.get("behavior", [])
-	if not (pg.code as Array).is_empty() or not behavior.is_empty(): # neither: no box [S-06]
+	if not (pg.code as Array).is_empty() or not behavior.is_empty():
 		var code_px := 18 if not behavior.is_empty() else 20
 		var side := not behavior.is_empty() and _widest(pg.code, code_px) <= CODE_HALF_W
-		var pair: BoxContainer
-		if side: pair = HBoxContainer.new()
-		else: pair = VBoxContainer.new()
+		var pair: BoxContainer = HBoxContainer.new() if side else VBoxContainer.new()
 		pair.name = "CodePair"
 		pair.add_theme_constant_override("separation", 14)
 		b.add_child(pair)
 		var ex := _boxed(pair, "Full transcription")
 		ex.get_parent().name = "CppExample"
 		var cl := label(ex, "\n".join(PackedStringArray(pg.code)), mono, code_px, Color("#2c2418"))
-		cl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART # breaks at spaces, never mid-word
+		cl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		if not behavior.is_empty():
 			var bx := _boxed(pair, "In-Game Behavior")
 			bx.get_parent().name = "Behavior"
 			for line in behavior: _rich(bx, "–  " + String(line), 22)
 	if String(pg.tip) != "":
 		var tip := PanelContainer.new()
-		tip.add_theme_stylebox_override("panel", _box(Color(0.6, 0.45, 0.26, 0.10), GOLD, 2, 5, 12))
+		tip.add_theme_stylebox_override("panel", _box(Color(0.6, 0.45, 0.26, 0.12), GOLD, 2, 5, 12))
 		b.add_child(tip)
 		label(tip, "Tip  ·  " + String(pg.tip), serif_italic, 24, FAINT)
-
 	_turns(col, scroll)
 
-## A green section ribbon with its title, as in the mockup ("Skill Description").
 static func _ribbon(parent: Control, text: String) -> void:
 	gap(parent, 6)
 	var row := HBoxContainer.new()
@@ -705,7 +912,7 @@ static func _ribbon(parent: Control, text: String) -> void:
 	st.content_margin_right = 22
 	p.add_theme_stylebox_override("panel", st)
 	row.add_child(p)
-	label(p, text, serif_bold, 26, Color("#f4ead0"), HORIZONTAL_ALIGNMENT_LEFT, false)
+	label(p, text, pixel, 30, Color("#f4ead0"), HORIZONTAL_ALIGNMENT_LEFT, false)
 	var line := ColorRect.new()
 	line.color = GOLD
 	line.custom_minimum_size = Vector2(0, 2)
@@ -714,7 +921,6 @@ static func _ribbon(parent: Control, text: String) -> void:
 	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_child(line)
 
-## One numbered step of How It Works: a dark disc with the number, then the text.
 static func _step(parent: Control, n: int, text: String) -> void:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 12)
@@ -727,15 +933,13 @@ static func _step(parent: Control, n: int, text: String) -> void:
 	label(disc, str(n), sans_bold, 20, Color("#f1e6c8"), HORIZONTAL_ALIGNMENT_CENTER, false).vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_rich(row, text, 24)
 
-const CODE_HALF_W := 318.0      # the C++ Example's text width when it sits beside In-Game Behavior
+const CODE_HALF_W := 318.0
 
-## The widest line of `lines` in the code font at `px`.
 static func _widest(lines: Array, px: int) -> float:
 	var w := 0.0
 	for l in lines: w = maxf(w, mono.get_string_size(String(l), HORIZONTAL_ALIGNMENT_LEFT, -1, px).x)
 	return w
 
-## A wrapped line of page text whose `code` spans are drawn in the code font, backticks dropped.
 static func _rich(parent: Control, text: String, px: int) -> RichTextLabel:
 	var rt := RichTextLabel.new()
 	rt.bbcode_enabled = true
@@ -756,16 +960,15 @@ static func _rich(parent: Control, text: String, px: int) -> RichTextLabel:
 	parent.add_child(rt)
 	return rt
 
-## A titled box for the C++ Example / In-Game Behavior pair; returns its column.
 static func _boxed(parent: Control, title: String) -> VBoxContainer:
 	var p := PanelContainer.new()
 	p.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	p.add_theme_stylebox_override("panel", _box(Color(1, 1, 1, 0.12), GOLD, 2, 4, 12))
+	p.add_theme_stylebox_override("panel", _box(Color(1, 1, 1, 0.16), GOLD, 2, 4, 12))
 	parent.add_child(p)
 	var c := VBoxContainer.new()
 	c.add_theme_constant_override("separation", 4)
 	p.add_child(c)
-	label(c, title, serif_bold, 25, RIBBON)
+	label(c, title, pixel, 30, RIBBON)
 	return c
 
 static func _heading(parent: Control, text: String) -> void:
@@ -780,7 +983,7 @@ static func _lesson_bbcode(s: String) -> String:
 		out += ("[code]" + parts[i] + "[/code]") if i % 2 == 1 else parts[i]
 	var lines := out.split("\n")
 	var c := lines[0].find(":") if lines.size() > 0 else -1
-	if c > 0 and c <= 40 and not lines[0].left(c).contains("."): # a short "Title:" lead only; a sentence with a colon stays plain [S-06]
+	if c > 0 and c <= 40 and not lines[0].left(c).contains("."):
 		lines[0] = "[b]" + lines[0].substr(0, c + 1) + "[/b]" + lines[0].substr(c + 1)
 	return "\n".join(lines)
 
@@ -788,13 +991,11 @@ static func _sealed(host: Node, col: VBoxContainer, pg: Dictionary) -> void:
 	var a: Dictionary = host.assembly
 	if not a.is_empty() and a.id == pg.id:
 		var ran: Dictionary = a.get("ran", {})
-		label(col, "Code Assembly" if ran.is_empty() else "Page Unlocked!", serif, 44, INK, HORIZONTAL_ALIGNMENT_CENTER).name = "AssemblyHeading"
+		label(col, "Code Assembly" if ran.is_empty() else "Page Unlocked!", pixel, 54, INK, HORIZONTAL_ALIGNMENT_CENTER).name = "AssemblyHeading"
 		label(col, "Topic: " + String(pg.topic), serif_italic, 24, FAINT, HORIZONTAL_ALIGNMENT_CENTER)
 		label(col, "Your incantation is complete." if not ran.is_empty() else "Click a line, then the line to swap it with.", sans, 21, FAINT, HORIZONTAL_ALIGNMENT_CENTER)
 		var lines: Array = a.lines
 		var cf := _code_font()
-		# [Sir, 2026-12-01] the run box and its buttons always show whole: the code rows go in a list that scrolls when
-		# a long program and a long run leave them too little room (the page is a fixed W x H).
 		var run_text: String = ("You type: %s\n" % ran.input if not ran.is_empty() and String(ran.input) != "" else "") + ("Screen shows:\n" + String(ran.output).strip_edges() if not ran.is_empty() else "")
 		var run_h: float = 0.0 if ran.is_empty() else float(run_text.count("\n") + 1) * RUN_LINE_H + 34.0
 		var note_h: float = 40.0 if String(a.note) != "" else 0.0
@@ -804,7 +1005,6 @@ static func _sealed(host: Node, col: VBoxContainer, pg: Dictionary) -> void:
 		var scroll := ScrollContainer.new()
 		scroll.name = "CodeRows"
 		scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-		# It takes the height the page has left (the rest of the column is laid out whole first), at least 3 rows.
 		scroll.custom_minimum_size.y = minf(want, maxf(minf(room, ROW_H * 3.0), ROW_H * 3.0))
 		scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		scroll.size_flags_stretch_ratio = 100.0
@@ -814,7 +1014,7 @@ static func _sealed(host: Node, col: VBoxContainer, pg: Dictionary) -> void:
 		rows.add_theme_constant_override("separation", int(col.get_theme_constant("separation")))
 		scroll.add_child(rows)
 		for k in lines.size():
-			var rl: String = CodeAssembly.rule(String(lines[k])) # each piece's rule, above it [Sir, 2026-11-30]
+			var rl: String = CodeAssembly.rule(String(lines[k]))
 			if rl != "":
 				var rlab := label(rows, "// " + rl, cf, 15, Color("#6f6250"))
 				rlab.name = "rule_%d" % k
@@ -844,7 +1044,7 @@ static func _sealed(host: Node, col: VBoxContainer, pg: Dictionary) -> void:
 		act.alignment = BoxContainer.ALIGNMENT_CENTER
 		act.add_theme_constant_override("separation", 18)
 		col.add_child(act)
-		if not ran.is_empty(): # the assembled program's run: what it shows, then unlock
+		if not ran.is_empty():
 			var scr := PanelContainer.new()
 			scr.name = "AssemblyRun"
 			scr.add_theme_stylebox_override("panel", _box(Color("#13110d"), GOLD, 2, 6, 10))
@@ -864,7 +1064,7 @@ static func _sealed(host: Node, col: VBoxContainer, pg: Dictionary) -> void:
 		if String(a.note) != "": label(col, a.note, serif_italic, 25, RED, HORIZONTAL_ALIGNMENT_CENTER)
 	else:
 		gap(col, 40)
-		label(col, "This page is sealed.", serif, 50, INK, HORIZONTAL_ALIGNMENT_CENTER)
+		label(col, "This page is sealed.", pixel, 58, INK, HORIZONTAL_ALIGNMENT_CENTER)
 		gap(col, 6)
 		label(col, "Topic: " + String(pg.topic), serif_italic, 27, FAINT, HORIZONTAL_ALIGNMENT_CENTER)
 		gap(col, 10)
@@ -878,12 +1078,8 @@ static func _sealed(host: Node, col: VBoxContainer, pg: Dictionary) -> void:
 	var fill := Control.new()
 	fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	fill.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	col.add_child(fill)
 
-## A page between the source and the target of a fast flip that is not drawn
-## in full (none at present: every flip shows its real page). An unlocked page's right side is "the code
-## inside" [Sir, 2026-11-30]; a sealed page keeps its seal and Code Assembly there.
 static func page(host: Node, idx: int) -> Control:
 	if idx == 0: return contents(host)
 	var pg: Dictionary = host.page_at(idx)
@@ -891,23 +1087,43 @@ static func page(host: Node, idx: int) -> Control:
 	return code_page(host, idx)
 
 # ---------------------------------------------------------------- the spreads for kids [Sir, 2026-11-30]
-# Each page is a two-page spread: the left "the spell" (what it does, in kid words), the right "the code inside"
-# (only the taught lines, a numbered callout for each, what the screen shows). No scrolling: everything fits; the
-# precise rules sit behind the right page's "More". The Loadout + Contents spread is unchanged.
 
 const BADGE_COLORS := [Color("#923d2c"), Color("#36685e"), Color("#5f547b"), Color("#ae5526"), Color("#6b5a2e")]
-const CODE_BG := Color("#221c15")
+const CODE_BG := Color("#1a1526")
 const CODE_INK := Color("#f3e9d2")
 const CODE_DIM := Color("#9c8f78")
 const SCREEN_INK := Color("#a6f0b0")
 static var code_font: Font
+static var _icon_glow_cache := {}
+static var _seen_locked := {}
 
 static func _code_font() -> Font:
 	if code_font == null: code_font = load("res://assets/fonts/JetBrainsMono-Regular.ttf")
 	return code_font
 
-## Kid text with **bold** marked: the key mechanic, bolded once.
-static func _kid_rich(parent: Control, text: String, px: int, nm := "") -> RichTextLabel:
+static func _dominant_glow(tex: Texture2D, fallback: Color) -> Color:
+	if tex == null: return fallback
+	var key := tex.get_instance_id()
+	if _icon_glow_cache.has(key): return _icon_glow_cache[key]
+	var img := tex.get_image()
+	if img == null or img.is_empty(): return fallback
+	var best := fallback
+	var best_score := 0.0
+	var step_x := maxi(1, img.get_width() / 24)
+	var step_y := maxi(1, img.get_height() / 24)
+	for y in range(0, img.get_height(), step_y):
+		for x in range(0, img.get_width(), step_x):
+			var c := img.get_pixel(x, y)
+			if c.a < 0.7: continue
+			var score := c.s * c.v
+			if score > best_score:
+				best_score = score
+				best = c
+	var result := best if best_score > 0.22 else fallback
+	_icon_glow_cache[key] = result
+	return result
+
+static func _kid_rich(parent: Control, text: String, px: int, nm := "", color := INK) -> RichTextLabel:
 	var rt := RichTextLabel.new()
 	rt.bbcode_enabled = true
 	rt.fit_content = true
@@ -919,7 +1135,7 @@ static func _kid_rich(parent: Control, text: String, px: int, nm := "") -> RichT
 	rt.add_theme_font_override("bold_font", serif_bold)
 	rt.add_theme_font_size_override("normal_font_size", px)
 	rt.add_theme_font_size_override("bold_font_size", px)
-	rt.add_theme_color_override("default_color", INK)
+	rt.add_theme_color_override("default_color", color)
 	var parts := text.replace("[", "[lb]").split("**")
 	var out := ""
 	for i in parts.size(): out += ("[b]" + parts[i] + "[/b]") if i % 2 == 1 else parts[i]
@@ -938,49 +1154,62 @@ static func _badge(parent: Control, n: int, color: Color, px := 22) -> void:
 	var l := label(disc, str(n), sans_bold, px, Color("#f8f0dc"), HORIZONTAL_ALIGNMENT_CENTER, false)
 	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 
-## The left page: "the spell". A small label, the title, the picture, 1-3 kid sentences (one bold idea), up to
-## 3 chips, the worked example, and where it's equipped (or the seal).
 static func spell(host: Node, idx: int) -> Control:
 	var pg: Dictionary = host.page_at(idx)
 	var kid: Dictionary = pg.get("kid", {})
 	var kind := int(pg.kind_i)
 	var open: bool = host.is_unlocked(pg.id)
-	var pr := paper("FIELD GRIMOIRE", "The spell", true)
+	var acc := _accent(host)
+	var pr := paper("FIELD GRIMOIRE", "The spell", true, host, float(idx) * 2.3 + 7.0)
 	var root: Control = pr[0]
 	(root as Paper).accent = KIND_COLOR[kind]
 	var col: VBoxContainer = pr[1]
 	col.name = "SpellBody"
 	col.add_theme_constant_override("separation", 10)
-	label(col, "Page %d  ·  %s" % [idx, "passive" if kind == 3 else "spell"], sans_bold, 24, KIND_COLOR[kind], HORIZONTAL_ALIGNMENT_CENTER).name = "PageLabel"
-	var tl := label(col, _title(pg), serif_bold, 56, INK, HORIZONTAL_ALIGNMENT_CENTER)
+	label(col, "Page %d  ·  %s" % [idx, "passive" if kind == 3 else "spell"], pixel, 30, KIND_COLOR[kind], HORIZONTAL_ALIGNMENT_CENTER).name = "PageLabel"
+	var tl := label(col, _title(pg), pixel, 66, INK, HORIZONTAL_ALIGNMENT_CENTER)
 	tl.name = "Title"
-	# The picture box: art when it exists (kid.art), else the page's icon, large.
+
+	var art := String(kid.get("art", ""))
+	var art_tex: Texture2D = load(art) if (art != "" and ResourceLoader.exists(art)) else null
+	var icon_tex: Texture2D = icon(pg.icon)
+	var glow_c := _dominant_glow(art_tex if art_tex != null else icon_tex, KIND_COLOR[kind])
+
+	var just_unlocked := false
+	if not open:
+		_seen_locked[pg.id] = true
+	elif _seen_locked.has(pg.id):
+		_seen_locked.erase(pg.id)
+		just_unlocked = true
+
 	var pic := PanelContainer.new()
 	pic.name = "Picture"
-	pic.custom_minimum_size = Vector2(0, 174)
-	pic.add_theme_stylebox_override("panel", _box(Color(1, 1, 1, 0.10), GOLD, 2, 8, 8))
+	pic.custom_minimum_size = Vector2(0, 184)
+	pic.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
 	col.add_child(pic)
-	var art := String(kid.get("art", ""))
-	if art != "" and ResourceLoader.exists(art):
+	if art_tex != null:
 		var tr := TextureRect.new()
-		tr.texture = load(art)
+		tr.texture = art_tex
 		tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		pic.add_child(tr)
 	else:
 		var med := Medallion.new()
-		med.tex = icon(pg.icon)
+		med.tex = icon_tex
 		med.dim = not open
+		med.lit = open
+		med.animate_unlock = just_unlocked
 		med.framed = bool(pg.get("framed", false))
 		if med.framed: med.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 		med.radius = 74
-		med.ring = KIND_COLOR[kind]
-		med.custom_minimum_size = Vector2(148, 148)
+		med.ring = glow_c
+		med.custom_minimum_size = Vector2(184, 184)
 		med.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		var cc := CenterContainer.new()
 		cc.add_child(med)
 		pic.add_child(cc)
-	_kid_rich(col, String(kid.get("say", pg.description)), 31, "Say")
+
+	_kid_rich(col, String(kid.get("say", pg.description)), 31, "Say", INK)
 	var chips := HFlowContainer.new()
 	chips.name = "Chips"
 	chips.alignment = FlowContainer.ALIGNMENT_CENTER
@@ -997,11 +1226,11 @@ static func spell(host: Node, idx: int) -> Control:
 		chips.add_child(chip)
 	var ex := PanelContainer.new()
 	ex.name = "Example"
-	ex.add_theme_stylebox_override("panel", _box(Color(0.6, 0.45, 0.26, 0.10), GOLD, 2, 6, 12))
+	ex.add_theme_stylebox_override("panel", _box(Color(0.6, 0.45, 0.26, 0.12), acc, 2, 6, 12))
 	col.add_child(ex)
 	var exl := label(ex, "For example: " + String(kid.get("example", "")), serif_italic, 27, INK)
 	exl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	label(col, "Loadout", serif_bold, 32, INK, HORIZONTAL_ALIGNMENT_CENTER)
+	label(col, "Loadout", pixel, 38, INK, HORIZONTAL_ALIGNMENT_CENTER)
 	var hint := "Choose an active slot [1–4]." if kind != 3 else "Choose the passive slot [5]."
 	if not open: hint = "Solve the Code Assembly to equip this page."
 	elif not host.rank_ok(pg.rank): hint = "Requires adventure rank %s." % pg.rank
@@ -1039,7 +1268,7 @@ static func spell(host: Node, idx: int) -> Control:
 		var caption := HBoxContainer.new()
 		caption.alignment = BoxContainer.ALIGNMENT_CENTER
 		cell.add_child(caption)
-		label(caption, "[5] Passive" if i == 4 else "[%d]" % (i + 1), serif_bold, 22, COLORS[i], HORIZONTAL_ALIGNMENT_CENTER, false)
+		label(caption, "[5] Passive" if i == 4 else "[%d]" % (i + 1), pixel, 26, COLORS[i], HORIZONTAL_ALIGNMENT_CENTER, false)
 		if selected:
 			var remove := link(caption, "×", 22, RED)
 			remove.name = "unequip_" + slot
@@ -1047,33 +1276,30 @@ static func spell(host: Node, idx: int) -> Control:
 			remove.pressed.connect(host.on_unequip.bind(slot))
 		var name_label := label(cell, title, serif, 23, RED if selected else INK, HORIZONTAL_ALIGNMENT_CENTER)
 		name_label.name = "title_" + slot
-	_edge(root, "Table of Contents", "ToContents", host.jump_to.bind(0), false, true)
 	_edge(root, "‹  Previous Page", "PrevPage", host.manual_flip.bind(-1))
 	return root
 
-## The right page: "the code inside". A label, a heading and one sentence; a dark code block with only the taught
-## lines (the program around them stays hidden behind "// inside main()"), each highlighted with a numbered badge;
-## a plain callout per numbered line; what the screen shows. "More" swaps all that for the precise rules.
 static func code_page(host: Node, idx: int) -> Control:
 	var pg: Dictionary = host.page_at(idx)
 	var kid: Dictionary = pg.get("kid", {})
 	var kind := int(pg.kind_i)
-	var pr := paper("FIELD GRIMOIRE", "The code inside")
+	var acc := _accent(host)
+	var pr := paper("FIELD GRIMOIRE", "The code inside", false, host, float(idx) * 2.9 + 11.0)
 	var root: Control = pr[0]
 	(root as Paper).accent = KIND_COLOR[kind]
 	var col: VBoxContainer = pr[1]
 	col.name = "CodeBody"
 	col.add_theme_constant_override("separation", 10)
-	label(col, "The code inside  ·  %s" % String(pg.get("concept", "")), sans_bold, 24, KIND_COLOR[kind], HORIZONTAL_ALIGNMENT_CENTER).name = "CodeLabel"
+	label(col, "The code inside  ·  %s" % String(pg.get("concept", "")), pixel, 30, KIND_COLOR[kind], HORIZONTAL_ALIGNMENT_CENTER).name = "CodeLabel"
 	var more: bool = bool(host.get("more"))
 	_edge(root, "Code lesson" if more else "Full rules", "FullRules", host.toggle_more, true, true)
 	if more: _more(col, pg)
 	else:
-		label(col, String(kid.get("heading", pg.title)), serif_bold, 44, INK, HORIZONTAL_ALIGNMENT_CENTER).name = "CodeHeading"
+		label(col, String(kid.get("heading", pg.title)), pixel, 54, INK, HORIZONTAL_ALIGNMENT_CENTER).name = "CodeHeading"
 		label(col, String(kid.get("sentence", "")), serif, 29, INK, HORIZONTAL_ALIGNMENT_CENTER).name = "CodeSentence"
 		var block := PanelContainer.new()
 		block.name = "CodeBlock"
-		var bst := _box(CODE_BG, GOLD, 2, 6, 14)
+		var bst := _box(CODE_BG, acc, 2, 6, 14)
 		block.add_theme_stylebox_override("panel", bst)
 		col.add_child(block)
 		var lines_col := VBoxContainer.new()
@@ -1117,15 +1343,15 @@ static func code_page(host: Node, idx: int) -> Control:
 			r.add_theme_constant_override("separation", 12)
 			calls.add_child(r)
 			_badge(r, n, BADGE_COLORS[(n - 1) % BADGE_COLORS.size()], 20)
-			_kid_rich(r, note, 27)
+			_kid_rich(r, note, 27, "", INK)
 		var scr := PanelContainer.new()
 		scr.name = "Screen"
-		scr.add_theme_stylebox_override("panel", _box(Color("#13110d"), GOLD, 2, 6, 12))
+		scr.add_theme_stylebox_override("panel", _box(Color("#13110d"), acc, 2, 6, 12))
 		col.add_child(scr)
 		var srow := HBoxContainer.new()
 		srow.add_theme_constant_override("separation", 14)
 		scr.add_child(srow)
-		label(srow, "Screen shows:", serif_bold, 27, Color("#e9dcb8"), HORIZONTAL_ALIGNMENT_LEFT, false)
+		label(srow, "Screen shows:", pixel, 32, Color("#e9dcb8"), HORIZONTAL_ALIGNMENT_LEFT, false)
 		var sl := label(srow, String(kid.get("screen", "")), mono_f, 26, SCREEN_INK)
 		sl.name = "ScreenText"
 		sl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -1136,18 +1362,17 @@ static func code_page(host: Node, idx: int) -> Control:
 	_next_edge(root, host, idx)
 	return root
 
-## "More": the precise reference (the page's full rules, the special, the live numbers), kept from before.
 static func _more(col: VBoxContainer, pg: Dictionary) -> void:
 	var box := VBoxContainer.new()
 	box.name = "More"
 	box.add_theme_constant_override("separation", 6)
 	col.add_child(box)
-	label(box, "The full rules", serif_bold, 36, INK, HORIZONTAL_ALIGNMENT_CENTER)
+	label(box, "The full rules", pixel, 44, INK, HORIZONTAL_ALIGNMENT_CENTER)
 	label(box, String(pg.description), serif, 26, INK).name = "Description"
 	if String(pg.get("special", "")) != "": label(box, "Special: " + String(pg.special), serif, 25, INK).name = "Special"
 	var ledger := PanelContainer.new()
 	ledger.name = "PageStats"
-	ledger.add_theme_stylebox_override("panel", _box(Color(1, 1, 1, 0.14), INK, 2, 2, 8))
+	ledger.add_theme_stylebox_override("panel", _box(Color(1, 1, 1, 0.18), INK, 2, 2, 8))
 	box.add_child(ledger)
 	var grid := GridContainer.new()
 	grid.columns = 2

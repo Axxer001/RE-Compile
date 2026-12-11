@@ -39,7 +39,15 @@ import_script/path=""
 materials/extract=0
 materials/extract_format=0
 materials/extract_path=""
-_subresources={}
+_subresources={
+"materials": {
+"Moonbloom binding": {
+"use_external/enabled": false,
+"use_external/fallback_path": "res://assets/held_grimoire/mat_cover_wizardess.tres",
+"use_external/path": "uid://3tgwc0n2qq45"
+}
+}
+}
 gltf/naming_version=2
 gltf/embedded_image_handling=3
 gltf/texture_map_mode=1

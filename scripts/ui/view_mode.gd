@@ -428,13 +428,14 @@ func from_card() -> void:
 	if mode == "sink": # A straight after D: the card never came up, so the book turns back
 		_go("equip")
 		return
+	preload("res://scripts/player/grimoire_binding.gd").select(book, gp.session().settings.character)
 	_prepare_pages()
 	var rig = _held_rig()
 	if rig != null: rig.tuck(true) # opened on the Player ID: the held book is still out
 	holder.visible = false
 	_show(true)
 	_go("wait_card")
-
+	
 func is_open() -> bool:
 	return mode in ["equip", "view", "inspect", "resume"]
 

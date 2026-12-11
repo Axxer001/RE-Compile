@@ -1,24 +1,19 @@
 extends CanvasLayer
 # The Grimoire overlay on Tab (GDD §3.1-3.2, handoff §5; layout per Sir's
-# design references and notes, 2026-11-12; font EB Garamond, OFL).
+# design references and notes, 2026-11-12; fonts: EB Garamond, VT323,
+# JetBrains Mono, Archivo, Archivo Black — all SIL OFL 1.1).
 # Two views, switched with A / D (or the arrows beside the title):
 #   Grimoire: an open parchment book. The left page is always the loadout
-#     (I Attack, II Skills, III Spells, IV Passive slot circles). The right
-#     page opens on the unnumbered Table of Contents: a search bar, then every
-#     known ability in one scrolling column (icon, name, a short line, its
-#     page number; a locked one shows a locked icon and no description).
-#     Clicking a row jumps to its page; each ability has its own page (live
-#     numbers, code, lesson, tip; a locked page shows its topic and the Code
-#     Assembly). Left / Right arrow keys and the corner buttons turn pages;
-#     the button at the book's top-left returns to the contents.
+#     (I Spells, II Passive slot circles). The right page opens on the
+#     unnumbered Table of Contents: a search bar, then every known ability
+#     in one scrolling column. Clicking a row jumps to its page; each ability
+#     has its own page (live numbers, code, lesson, tip; a locked page shows
+#     its topic and the Code Assembly). Left / Right arrow keys and the corner
+#     buttons turn pages; the button at the book's top-left returns to contents.
 #   Player ID: the academy's ID card. Front: the two crests, portrait, level
-#     and rank, location and world level, lifetime records. Back: the six
-#     stats with [+] per stat, chant tiers, Reset stats; while chanting the
-#     back is the Spell Chant (code, blanks, a hint after 10 s). Space flips it.
-# The player's effects show on the held book's status page (page 5). The world keeps
-# running (Tab does not pause [Sir]) behind a 50% blur. All rules live in the
-# session's systems; this panel calls them and shows the result, so tests can
-# drive the same methods headless.
+#     and rank, location and world level, lifetime records. Back: the stats
+#     with [+] per stat, chant tiers, Reset stats; while chanting the back is
+#     the Spell Chant (code, blanks, a hint after 10 s). Space flips it.
 
 const ViewMode = preload("res://scripts/ui/view_mode.gd") # the Grimoire tab's 3D book [Sir, 2026-11-20]
 const ViewPages = preload("res://scripts/ui/view_pages.gd")
@@ -28,25 +23,27 @@ const Validator = preload("res://scripts/core/code_order_validator.gd")
 const ChantEngine = preload("res://scripts/core/chant_engine.gd")
 const EffectSystem = preload("res://scripts/core/effect_system.gd")
 const PageLibrary = preload("res://scripts/core/page_library.gd")
+
 const STAT_LABELS := {"max_hp": "Max HP", "max_mp": "Max MP", "magic_pow": "Magic Pow", "mov_spd": "Mov Spd", "spell_mastery": "Spell Mastery"}
-const SLOT_LABELS := {"spell_1": "[1] Page 1", "spell_2": "[2] Page 2", "spell_3": "[3] Page 3", "spell_4": "[4] Page 4", "passive": "[5] Passive"} # held grimoire [2026-11-20]
+const SLOT_LABELS := {"spell_1": "[1] Page 1", "spell_2": "[2] Page 2", "spell_3": "[3] Page 3", "spell_4": "[4] Page 4", "passive": "[5] Passive"}
 const SLOT_KEYS := {"spell_1": "1", "spell_2": "2", "spell_3": "3", "spell_4": "4", "passive": "5"}
-const LOADOUT_ROWS := [["I", "Spells", ["spell_1", "spell_2", "spell_3", "spell_4"]], ["II", "Passive", ["passive"]]] # attack and skill pages go in spell slots [Sir, 2026-11-20]
-const PAGE_ICONS := { # the E-rank spells [S-06]; MAIN FUNCTION, CIN and INT use their S-03 framed art (E_FRAMED)
+const LOADOUT_ROWS := [["I", "Spells", ["spell_1", "spell_2", "spell_3", "spell_4"]], ["II", "Passive", ["passive"]]]
+const PAGE_ICONS := {
 	"cout_revelation": "debuff_sleep.png", "variable_medical_reserve": "buff_regen_potion.png", "double_initialized_strike": "buff_energy_burst.png",
 	"bool_barrier": "buff_nature_shield.png", "char_rune_amplification": "buff_magic_orb.png", "string_curse_of_ra": "debuff_curse.png", "const_life_drain": "debuff_bleed.png"}
-const E_FRAMED := {"main_function": 1, "scorch_and_burn": 3, "int_initialized_blast": 5} # page id -> its S-03 icon number
+const E_FRAMED := {"main_function": 1, "scorch_and_burn": 3, "int_initialized_blast": 5}
 const ICON_DIR := "res://assets/akami/buff_debuff_vol1/"
-const HINT_S := 10.0           # a chant's hint unlocks after this long [Sir]
-const WIDTH := 1500.0          # the book
+const HINT_S := 10.0
+const WIDTH := 1500.0
 const PAGE_W := 720.0
-const VIEW_H := 860.0          # the book and the card are the same height [Sir]
-const PAGE_H := VIEW_H - 92.0  # a page inside the book's frame and its contents row
-const CARD := Vector2(600, VIEW_H) # the ID card (portrait, like the reference)
-const CREST_L := "res://assets/wmsu/wmma_seal.png" # the academy's seal (re-lettered, Sir)
-const CREST_R := "res://assets/wmsu/hop_logo.png"  # the House of the Pythons crest
-const BLUR := 0.5              # background blur while open [Sir: 50%]
+const VIEW_H := 860.0
+const PAGE_H := VIEW_H - 92.0
+const CARD := Vector2(600, VIEW_H)
+const CREST_L := "res://assets/wmsu/wmma_seal.png"
+const CREST_R := "res://assets/wmsu/hop_logo.png"
+const BLUR := 0.5
 const VIEWS := ["grimoire", "player_id"]
+
 const BLUR_SHADER := """
 shader_type canvas_item;
 uniform sampler2D screen: hint_screen_texture, filter_linear_mipmap;
@@ -57,17 +54,65 @@ void fragment() {
 }
 """
 
-# Book palette (the spellbook reference): leather, parchment, ink, brass.
+# Worn-out parchment shader with paper grain, aged edge vignette, center gutter crease,
+# and controllable arcane brightening glow.
+const PARCHMENT_SHADER := """
+shader_type canvas_item;
+uniform vec4 paper_tint : source_color = vec4(0.89, 0.82, 0.67, 1.0);
+uniform float wear : hint_range(0.0, 1.0) = 0.48;
+uniform float glow : hint_range(0.0, 1.0) = 0.0;
+uniform vec4 glow_color : source_color = vec4(1.0, 0.90, 0.58, 1.0);
+uniform float is_left_page = 0.0;
+
+float hash(vec2 p) {
+	return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+}
+
+void fragment() {
+	vec2 uv = UV;
+	// Subtle fibrous paper grain
+	float grain = (hash(floor(uv * 240.0)) - 0.5) * 0.055;
+	// Aged corner & edge wear
+	vec2 d = abs(uv - 0.5) * 2.0;
+	float edge = smoothstep(0.52, 1.05, max(d.x, d.y));
+	float corner = smoothstep(0.72, 1.38, length(d));
+	float wear_mask = clamp(edge * 0.65 + corner * 0.55, 0.0, 1.0);
+	// Center book-gutter crease shadow
+	float gutter_x = mix(uv.x, 1.0 - uv.x, is_left_page);
+	float gutter = smoothstep(0.14, 0.0, gutter_x) * 0.30;
+
+	vec3 col = paper_tint.rgb + grain;
+	col = mix(col, col * vec3(0.72, 0.63, 0.50), wear_mask * wear);
+	col *= (1.0 - gutter);
+	// Brightening / arcane bloom effect
+	float center_bloom = 1.0 - smoothstep(0.0, 0.95, length(uv - 0.5) * 1.4);
+	col += glow_color.rgb * glow * (0.24 + 0.22 * center_bloom);
+	COLOR = vec4(col, paper_tint.a);
+}
+"""
+
+# Book palette — base & Game-page weathered arcane colors
 const LEATHER := Color("422724")
 const LEATHER_EDGE := Color("5c3f26")
-const PARCH := Color("eadaaf")
+const PARCH := Color("e2d1ac")         # Game pages: deeper weathered parchment
+const PARCH_TUTORIAL := Color("f2e6c9") # Tutorial pages: warmer, brighter sunlit parchment
 const PARCH_DEEP := Color("c9b78e")
 const PLAQUE := Color("e6dbbb")
-const INK := Color("33291e")
-const INK_SOFT := Color("6e5b42")
+const INK := Color("231b2e")           # Game pages: deep charcoal-indigo ink
+const INK_TUTORIAL := Color("5c3a21")  # Tutorial pages: warm sepia/umber ink
+const INK_SOFT := Color("5d4d42")
+const INK_SOFT_TUTORIAL := Color("7d5a3b")
 const BRASS := Color("9c7a3c")
+const VIOLET_ACCENT := Color("5b3782")
 const RED_INK := Color("8a2a1e")
-# Card palette (the ID card reference): crimson band, white card, maroon accents.
+const CODE_BG_GAME := Color("1a1526")  # Game pages: high-contrast dark arcane slate code box
+const CODE_INK_GAME := Color("f0e8d8")
+const CODE_BG_TUTORIAL := Color("efe6cc") # Tutorial pages: soft parchment-tinted code box
+const CODE_INK_TUTORIAL := Color("3b2718")
+const GLOW_WIZARD := Color(1.0, 0.88, 0.55, 1.0)
+const GLOW_WIZARDESS := Color(0.82, 0.62, 1.0, 1.0)
+
+# Card palette (Player ID card)
 const CRIMSON := Color("a3262a")
 const MAROON := Color("7a1d22")
 const PHOTO_RED := Color("a8343a")
@@ -79,39 +124,41 @@ signal close_requested
 var world: Node3D
 var tab := "grimoire"          # "grimoire" | "player_id"
 var mode := "browse"           # "browse" | "assembly" | "chant"
-var selected := ""             # page id on the right-hand page ("" = the unnumbered Table of Contents)
-var toc_query := ""            # the contents' search text
+var selected := ""             # page id on the right-hand page ("" = unnumbered Table of Contents)
+var toc_query := ""            # contents search text
 
-var toc_list: VBoxContainer    # the contents' rows (rebuilt as the search changes)
+var toc_list: VBoxContainer
 var blur: ColorRect
 var card_side := "front"       # Player ID: "front" | "back"
 var attempt := {}              # current Code Assembly attempt {page, index, variant, order}
-var last_index := {}           # page id -> index of the previous attempt's variant (never repeated)
-var picked := -1               # position picked for a swap (-1 = none)
-var wrong := []                # positions flagged by the last submit
+var last_index := {}
+var picked := -1
+var wrong := []
 var status_text := ""
 var rng := RandomNumberGenerator.new()
-var attempts := 0              # attempts drawn (tests)
-var chant_stat := ""           # Spell Chant: the stat being chanted for
-var problem := {}              # the current chant problem (ChantEngine.draw)
-var last_chant := {}           # stat -> key of the previous attempt's problem (never repeated)
-var chant_slots: Array = []    # the token placed in each blank ("" = empty; kept across rebuilds) [Sir, 2026-11-14: tap, don't type]
-var reject_until := -1.0       # a wrong chant: the card shakes until this session time, then a new problem [Sir, 2026-11-21]
-const SHAKE_S := 0.36          # the rejection shake (the Unity port's: sin(t * 72) * (1 - t / 0.36) * 3 px)
-var chant_started := 0.0       # session time this chant's problem was drawn
-var chant_works := ""          # the last right blank's line, working (ChantEngine.line_result) [Sir, 2026-11-30]
+var attempts := 0
+var chant_stat := ""
+var problem := {}
+var last_chant := {}
+var chant_slots: Array = []
+var reject_until := -1.0
+const SHAKE_S := 0.36
+var chant_started := 0.0
+var chant_works := ""
 var hint_shown := false
 var hint_was_ready := false
-var reset_armed := false       # Reset stats asks for a second press
-var assembly_kept := false     # an unfinished Code Assembly set aside while the Player ID shows [Sir, 2026-11-25]
+var reset_armed := false
+var assembly_kept := false
 
 var panel: PanelContainer
 var body: VBoxContainer
 var mono: Font
+var pixel: Font
 var serif: Font
 var serif_bold: Font
 var sans_bold: Font
 var sans_black: Font
+var _parchment_shader: Shader
 var _icons := {}
 var view: Node                 # ViewMode: the held book opened for the Grimoire tab
 const StageScene = preload("res://scenes/inspection_stage.tscn")
@@ -132,7 +179,7 @@ func _size_view() -> void:
 	var pixels := Vector2i(get_viewport().get_visible_rect().size)
 	ink.size = pixels
 	if studio: studio.size = pixels
-	if panel: panel.position = ((Vector2(pixels)-panel.size)*0.5).floor()
+	if panel: panel.position = ((Vector2(pixels) - panel.size) * 0.5).floor()
 
 func _studio() -> void:
 	if stage == null:
@@ -146,7 +193,7 @@ func _studio() -> void:
 		studio_layer.add_child(studio)
 		stage = StageScene.instantiate()
 		studio.add_child(stage)
-		stage.setup(self,ink)
+		stage.setup(self, ink)
 		var screen := TextureRect.new()
 		screen.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		screen.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -157,7 +204,6 @@ func _studio() -> void:
 	studio_layer.show()
 	stage.wake()
 
-# The View (view_mode.gd), made once beside the panel.
 func _view() -> Node:
 	if view == null and world != null:
 		view = ViewMode.new()
@@ -169,13 +215,13 @@ func _input(event: InputEvent) -> void:
 	if not visible: return
 	var on_book: bool = tab == "grimoire" and view != null
 	var press: bool = (event is InputEventMouseButton or event is InputEventKey) and event.is_pressed()
-	if press and on_book: view.poke() # any press resets the idle clock
+	if press and on_book: view.poke()
 	if event is InputEventKey and event.pressed and not event.echo:
 		if session().input.action_for_event(event) == "grimoire" or (event.keycode == KEY_ESCAPE and not _popup_open()):
-			close_requested.emit() # Tab closes, mid-inspection too (the book goes back to the hand)
+			close_requested.emit()
 			get_viewport().set_input_as_handled()
 			return
-		if on_book and view.inspecting(): # a key cuts the idle inspection short
+		if on_book and view.inspecting():
 			view.interrupt()
 			get_viewport().set_input_as_handled()
 			return
@@ -190,7 +236,7 @@ func _input(event: InputEvent) -> void:
 			return
 	if on_book and event is InputEventMouse:
 		if view.inspecting():
-			if event is InputEventMouseButton and event.pressed: # a click cuts it short
+			if event is InputEventMouseButton and event.pressed:
 				view.interrupt()
 				get_viewport().set_input_as_handled()
 			return
@@ -200,11 +246,9 @@ func _input(event: InputEvent) -> void:
 	if not on_book and event is InputEventMouse and stage and stage.pointer(event):
 		get_viewport().set_input_as_handled()
 	elif not on_book and event is InputEventKey and ink.gui_get_focus_owner():
-		ink.push_input(event,true)
+		ink.push_input(event, true)
 		get_viewport().set_input_as_handled()
 
-## A control by name on the Grimoire's pages (the View's left and right page),
-## else in the panel itself (title, status, Close; the Player ID card). Tests use it.
 func page_control(nm: String) -> Control:
 	if view != null:
 		for v in [view.right_vp, view.left_vp]:
@@ -226,33 +270,28 @@ func _face() -> Control:
 	return body.find_child("CardFace" if tab == "player_id" else "Book", true, false)
 
 func _stat_feedback(stat: String, ok: bool) -> void:
-	var target: Control = body.find_child("value_"+stat if ok else "ChantBox",true,false)
+	var target: Control = body.find_child("value_" + stat if ok else "ChantBox", true, false)
 	if target == null: return
 	target.pivot_offset = target.size * 0.5
 	target.modulate = Color("#80e9a0") if ok else Color("#ff8780")
 	var t: Tween = target.create_tween().set_parallel(true)
-	t.tween_property(target,"modulate",Color.WHITE,0.72)
+	t.tween_property(target, "modulate", Color.WHITE, 0.72)
 	if ok:
-		target.scale = Vector2.ONE*1.12
-		t.tween_property(target,"scale",Vector2.ONE,0.45).set_trans(Tween.TRANS_SINE)
+		target.scale = Vector2.ONE * 1.12
+		t.tween_property(target, "scale", Vector2.ONE, 0.45).set_trans(Tween.TRANS_SINE)
 		_sparkle(target)
 	else:
 		target.rotation = -0.025
-		t.tween_property(target,"rotation",0.0,0.38).set_trans(Tween.TRANS_ELASTIC).set_ease(Tween.EASE_OUT)
+		t.tween_property(target, "rotation", 0.0, 0.38).set_trans(Tween.TRANS_ELASTIC).set_ease(Tween.EASE_OUT)
 
-## A raised stat's sparkle [Sir, 2026-11-21]: a few gold diamonds rise from the
-## value and fade over SPARKLE_S, then are freed. UI only. Sized for the card's
-## printed scale (600 px drawn, about a third of that on screen).
 const SPARKLE_S := 0.6
-const CHANT_SPARKLE_DELAY := 0.65 # the card's turn from the chant to the stats (inspection_stage: 0.42 s, then the 0.42 s flip from half-way)
+const CHANT_SPARKLE_DELAY := 0.65
 const SPARKLES := 8
 func _sparkle(target: Control) -> void:
 	var holder := Control.new()
 	holder.name = "StatSparkle"
 	holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	holder.set_meta("stat_cell", String(target.name))
-	# On the card face, over the value (not inside it: the value's green flash would tint them).
-	# The face is a container: the holder fills it, and the diamonds are offset to the value.
 	var face: Control = body.find_child("CardFace", true, false)
 	var origin := Vector2.ZERO
 	if face != null:
@@ -265,7 +304,7 @@ func _sparkle(target: Control) -> void:
 		d.size = Vector2(sz, sz)
 		d.pivot_offset = d.size * 0.5
 		d.rotation = PI * 0.25
-		d.color = Color(0.91, 0.62, 0.13) if i % 2 == 0 else Color(1.0, 0.79, 0.3) # deep and bright gold: pale gold vanishes on the white card
+		d.color = Color(0.91, 0.62, 0.13) if i % 2 == 0 else Color(1.0, 0.79, 0.3)
 		d.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		d.position = origin + Vector2(target.size.x * rng.randf_range(0.2, 0.8), target.size.y * rng.randf_range(0.3, 0.8)) - d.size * 0.5
 		holder.add_child(d)
@@ -277,17 +316,24 @@ func _sparkle(target: Control) -> void:
 
 func setup(main: Node3D) -> void:
 	world = main
-	rng.seed = 0x6A11 # deterministic in tests; the world reseeds per run
+	rng.seed = 0x6A11
 
 func _ready() -> void:
 	layer = 6
+	# Verified SIL OFL 1.1 typography kit (AST-06)
 	var face: Font = preload("res://assets/fonts/EBGaramond-Variable.ttf")
-	mono = face
+	var archivo: Font = preload("res://assets/fonts/Archivo-Variable.ttf")
+	mono = preload("res://assets/fonts/JetBrainsMono-Regular.ttf")
+	pixel = preload("res://assets/fonts/VT323-Regular.ttf")
 	serif = _weight(face, 450)
 	serif_bold = _weight(face, 700)
-	sans_bold = _weight(face, 600)
-	sans_black = _weight(face, 800)
-	blur = ColorRect.new() # the world behind, blurred [Sir]
+	sans_bold = _weight(archivo, 600)
+	sans_black = preload("res://assets/fonts/ArchivoBlack-Regular.ttf")
+
+	_parchment_shader = Shader.new()
+	_parchment_shader.code = PARCHMENT_SHADER
+
+	blur = ColorRect.new()
 	blur.name = "Blur"
 	blur.set_anchors_preset(Control.PRESET_FULL_RECT)
 	blur.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -317,7 +363,7 @@ func _ready() -> void:
 		for control in nav_controls:
 			if is_instance_valid(control):
 				var region := control.get_global_rect()
-				navigation.draw_texture_rect_region(ink.get_texture(),region,region))
+				navigation.draw_texture_rect_region(ink.get_texture(), region, region))
 	get_viewport().size_changed.connect(_size_view)
 	_size_view()
 	body = VBoxContainer.new()
@@ -325,7 +371,6 @@ func _ready() -> void:
 	panel.add_child(body)
 	visible = false
 
-# A weight of a variable font (EB Garamond: the "wght" axis).
 static func _weight(base: Font, wght: int) -> FontVariation:
 	var v := FontVariation.new()
 	v.base_font = base
@@ -338,6 +383,83 @@ func session() -> RefCounted:
 func grimoire() -> RefCounted:
 	return world.session.grimoire
 
+func is_wizardess() -> bool:
+	if world == null or session() == null or session().meta == null:
+		return false
+	var m: RefCounted = session().meta
+	var raw = m.get("character")
+	if raw == null:
+		raw = m.get("role")
+	if raw == null:
+		return false
+	var role := str(raw).to_lower()
+	return role == "wizardess" or role == "female"
+
+# ---- Tutorial vs. Game Page Styling & Parchment Effects ------------------------
+
+func is_tutorial_mode() -> bool:
+	if world == null: return false
+	if world.has_method("is_tutorial"): return bool(world.is_tutorial())
+	if world.has_method("location_name"):
+		var loc := String(world.location_name()).to_lower()
+		return loc.contains("tutorial") or loc.contains("washed ashore")
+	return false
+
+func page_tint() -> Color:
+	return PARCH_TUTORIAL if is_tutorial_mode() else PARCH
+
+func page_ink() -> Color:
+	return INK_TUTORIAL if is_tutorial_mode() else INK
+
+func page_ink_soft() -> Color:
+	return INK_SOFT_TUTORIAL if is_tutorial_mode() else INK_SOFT
+
+func page_accent() -> Color:
+	if is_tutorial_mode(): return BRASS
+	return VIOLET_ACCENT if is_wizardess() else BRASS
+
+func code_bg() -> Color:
+	return CODE_BG_TUTORIAL if is_tutorial_mode() else CODE_BG_GAME
+
+func code_ink() -> Color:
+	return CODE_INK_TUTORIAL if is_tutorial_mode() else CODE_INK_GAME
+
+func page_glow_color() -> Color:
+	return GLOW_WIZARDESS if is_wizardess() else GLOW_WIZARD
+
+func make_parchment_material(is_left: bool) -> ShaderMaterial:
+	var mat := ShaderMaterial.new()
+	mat.shader = _parchment_shader
+	mat.set_shader_parameter("paper_tint", page_tint())
+	mat.set_shader_parameter("wear", 0.30 if is_tutorial_mode() else 0.54)
+	mat.set_shader_parameter("glow", 0.0)
+	mat.set_shader_parameter("glow_color", page_glow_color())
+	mat.set_shader_parameter("is_left_page", 1.0 if is_left else 0.0)
+	return mat
+
+func pulse_page_glow(target_name := "RightPaper", peak := 0.55, dur := 0.42) -> void:
+	var page: Control = page_control(target_name)
+	if page == null: return
+	var bg: CanvasItem = page.find_child("ParchmentBG", true, false) as CanvasItem
+	var mat := (bg.material if bg != null else page.material) as ShaderMaterial
+	if mat == null: return
+	mat.set_shader_parameter("glow_color", page_glow_color())
+	var tw := page.create_tween()
+	tw.tween_method(func(v: float) -> void: mat.set_shader_parameter("glow", v), 0.0, peak, dur * 0.35).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	tw.tween_method(func(v: float) -> void: mat.set_shader_parameter("glow", v), peak, 0.0, dur * 0.65).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+
+func _animate_book_open() -> void:
+	var book: Control = body.find_child("Book", true, false)
+	if book != null:
+		book.pivot_offset = book.size * 0.5
+		book.modulate.a = 0.0
+		book.scale = Vector2(0.96, 0.96)
+		var tw := book.create_tween().set_parallel(true)
+		tw.tween_property(book, "modulate:a", 1.0, 0.24).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		tw.tween_property(book, "scale", Vector2.ONE, 0.26).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	pulse_page_glow("LeftPaper", 0.35, 0.45)
+	pulse_page_glow("RightPaper", 0.42, 0.48)
+
 # ---- open / close --------------------------------------------------------------
 
 func open(which := "grimoire") -> void:
@@ -345,7 +467,7 @@ func open(which := "grimoire") -> void:
 	mode = "browse"
 	assembly_kept = false
 	card_side = "front"
-	selected = "" # always opens on the unnumbered Table of Contents [Sir]
+	selected = ""
 	toc_query = ""
 	status_text = ""
 	visible = true
@@ -353,11 +475,13 @@ func open(which := "grimoire") -> void:
 	refresh()
 	_studio()
 	if stage != null: stage.freeze_card(false)
-	if tab == "grimoire" and view != null: view.open() # the held book tucks away; the View's comes up, on the contents [Sir]
+	if tab == "grimoire":
+		if view != null: view.open()
+		_animate_book_open.call_deferred()
 
 func close() -> void:
-	if tab == "player_id" and visible and stage != null: stage.freeze_card(true) # it goes down as it looked
-	if view != null: view.close() # down, then the held book back into the hand
+	if tab == "player_id" and visible and stage != null: stage.freeze_card(true)
+	if view != null: view.close()
 	visible = false
 	mode = "browse"
 	assembly_kept = false
@@ -368,24 +492,22 @@ func close() -> void:
 	chant_stat = ""
 	reset_armed = false
 
-# ---- Grimoire tab: browse and equip ------------------------------------------------
+# ---- Grimoire tab: browse and equip --------------------------------------------
 
 func select_page(id: String) -> void:
 	if not grimoire().is_found(id): return
 	selected = id
-	if mode != "chant": mode = "browse" # a chant in progress waits on the card [Sir]
+	if mode != "chant": mode = "browse"
 	attempt = {}
 	status_text = ""
 	refresh()
 
-# The book's pages in order: the unnumbered contents, then one per known ability.
 func pages() -> Array:
 	return [""] + grimoire().listed()
 
 func page_number(id: String) -> int:
 	return pages().find(id)
 
-# Turn to the next / previous page (wrapping); "" is the contents.
 func flip(step: int) -> void:
 	var l := pages()
 	var i: int = maxi(0, l.find(selected))
@@ -394,14 +516,16 @@ func flip(step: int) -> void:
 	var from_i: int = page_number(selected)
 	if to == "": show_contents()
 	else: select_page(to)
-	if view != null: view.turn(from_i, page_number(selected), ViewMode.MANUAL_FLIP_S) # one page: 0.5 s [Sir]
+	if view != null: view.turn(from_i, page_number(selected), ViewMode.MANUAL_FLIP_S)
+	pulse_page_glow.call_deferred("RightPaper", 0.40, 0.38)
 
 func _jump_to(id: String) -> void:
 	var origin: int = page_number(selected)
-	var distance: int = page_number(id)-origin
+	var distance: int = page_number(id) - origin
 	if id == "": show_contents()
 	else: select_page(id)
-	if view != null and distance != 0: view.turn(origin, page_number(id), ViewMode.JUMP_FLIP_S) # however far: 1.0 s [Sir]
+	if view != null and distance != 0: view.turn(origin, page_number(id), ViewMode.JUMP_FLIP_S)
+	pulse_page_glow.call_deferred("RightPaper", 0.48, 0.42)
 
 func show_contents() -> void:
 	selected = ""
@@ -410,8 +534,6 @@ func show_contents() -> void:
 	status_text = ""
 	refresh()
 
-# The contents' rows that match the search (name or kind, any case) and the type
-# filter, in page order (ascending) [Sir, 2026-11-14].
 func toc_ids() -> Array:
 	var q := toc_query.strip_edges().to_lower()
 	var ids: Array = grimoire().listed().filter(func(id):
@@ -429,19 +551,16 @@ func _refill_toc() -> void:
 		ViewPages.fill_toc(view, view.toc_list)
 		toc_list = view.toc_list
 
-# A short line for the contents: the description's first sentence, trimmed.
 static func short_info(pg: Resource) -> String:
 	var d: String = pg.description
 	var cut := d.find(". ")
 	var first := d.substr(0, cut + 1) if cut > 0 else d
 	return first if first.length() <= 90 else first.substr(0, 87) + "..."
 
-# Keys while open [Sir]: A / D switch Grimoire and Player ID, Space flips the
-# card, Left / Right turn the book's pages. Returns true if it used the key.
 func handle_key(code: int) -> bool:
 	if not visible: return false
 	match code:
-		KEY_A, KEY_D: # a chant or an unfinished Code Assembly may visit the other tab [Sir]
+		KEY_A, KEY_D:
 			show_tab(VIEWS[(VIEWS.find(tab) + (1 if code == KEY_D else -1) + VIEWS.size()) % VIEWS.size()])
 			return true
 		KEY_SPACE:
@@ -459,11 +578,9 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	var code: int = event.physical_keycode if event.physical_keycode != KEY_NONE else event.keycode
 	if handle_key(code): get_viewport().set_input_as_handled()
 
-# Click-to-equip: the selected (unlocked) page goes into `slot`; with nothing
-# selectable it empties the slot. Returns the loadout's answer.
 func equip_selected(slot: String) -> String:
 	var r := _equip_selected(slot)
-	if r == "ok" and world.has_method("tutorial_event"): world.tutorial_event("equipped", selected) # Part 4 [plan-tutorial §6]
+	if r == "ok" and world.has_method("tutorial_event"): world.tutorial_event("equipped", selected)
 	return r
 
 func _equip_selected(slot: String) -> String:
@@ -478,6 +595,7 @@ func _equip_selected(slot: String) -> String:
 		"wrong_kind": "That page does not fit that slot.", "rank": "Requires Rank %s." % (pg.rank_req if pg else ""),
 		"duplicate": "Already equipped in another slot.", "unknown_slot": "No such slot."}.get(r, r)
 	refresh()
+	if r == "ok": pulse_page_glow.call_deferred("LeftPaper", 0.50, 0.42)
 	return r
 
 func unequip(slot: String) -> String:
@@ -487,7 +605,7 @@ func unequip(slot: String) -> String:
 	refresh()
 	return r
 
-# ---- Code Assembly ------------------------------------------------------------------
+# ---- Code Assembly -------------------------------------------------------------
 
 func start_assembly(id: String) -> Dictionary:
 	if not grimoire().is_found(id) or grimoire().is_unlocked(id): return {}
@@ -509,7 +627,6 @@ func _draw_attempt() -> void:
 	picked = -1
 	wrong = []
 
-# Click a line: the first click picks it, the second swaps the two.
 func pick(pos: int) -> void:
 	if mode != "assembly" or pos < 0 or pos >= attempt.order.size() or bool(attempt.get("ran", false)): return
 	if picked < 0:
@@ -523,8 +640,6 @@ func pick(pos: int) -> void:
 	wrong = []
 	refresh()
 
-# Submit: right -> unlock, +3 points and +150 EXP once [GDD]; wrong -> flag
-# the misplaced lines, no penalty, keep the arrangement to fix.
 func submit() -> Dictionary:
 	if mode != "assembly": return {"ok": false, "wrong_indices": []}
 	if bool(attempt.get("ran", false)): return {"ok": true, "wrong_indices": [], "output": String(attempt.variant.get("output", ""))}
@@ -532,15 +647,13 @@ func submit() -> Dictionary:
 	if res.ok:
 		attempt.ran = true
 		res.output = String(attempt.variant.get("output", ""))
-		var exp_ok: bool = not world.has_method("unlock_exp") or world.unlock_exp() # the tutorial's Part 1 pays a level instead [plan-tutorial §3]
+		var exp_ok: bool = not world.has_method("unlock_exp") or world.unlock_exp()
 		if grimoire().unlock(selected):
 			session().progression.on_page_unlocked(exp_ok)
 			if world.has_method("tutorial_event"): world.tutorial_event("page_unlocked", selected)
 			if world.has_method("show_notice"): world.show_notice("Page unlocked: %s" % grimoire().page(selected).title, 2.5)
 		status_text = ""
 	else:
-		# [Sir, 2026-12-01] a failed Submit deals the same puzzle again at once, reshuffled (never solved, never the
-		# order just tried): no extra click.
 		var tried: Array = (attempt.order as Array).duplicate()
 		attempt.order = CodeAssembly.shuffled(attempt.variant, rng, tried)
 		attempts += 1
@@ -549,18 +662,18 @@ func submit() -> Dictionary:
 		res["reshuffled"] = true
 		status_text = "%d line(s) were out of place. The lines are shuffled again: no penalty, try once more." % (res.wrong_indices as Array).size()
 	refresh()
+	if res.ok: pulse_page_glow.call_deferred("RightPaper", 0.78, 0.65)
 	return res
 
-## Dismiss the successful run and read the unlocked page.
 func finish_assembly() -> bool:
 	if mode != "assembly" or not bool(attempt.get("ran", false)): return false
 	mode = "browse"
 	attempt = {}
 	status_text = ""
 	refresh()
+	pulse_page_glow.call_deferred("RightPaper", 0.45, 0.40)
 	return true
 
-## What the assembled program printed (the bank's g++ run), with the input typed into it when it reads one.
 func assembly_output() -> Dictionary:
 	if attempt.is_empty() or not bool(attempt.get("ran", false)): return {}
 	return {"output": CodeAssembly.screen(attempt.variant), "input": String(attempt.variant.get("input", ""))}
@@ -570,14 +683,12 @@ func cancel_assembly() -> void:
 	attempt = {}
 	refresh()
 
-# ---- Player ID tab ----------------------------------------------------------------
+# ---- Player ID tab -------------------------------------------------------------
 
 func flip_card() -> void:
 	card_side = "back" if card_side == "front" else "front"
 	refresh()
 
-# [+] per stat [Sir R9]: with unspent points it allocates one; with none it
-# starts a Spell Chant for that stat. Returns true when a point was spent.
 func allocate(stat: String) -> bool:
 	if session().stats.unspent <= 0:
 		start_chant(stat)
@@ -585,15 +696,13 @@ func allocate(stat: String) -> bool:
 	var ok: bool = session().stats.allocate(stat)
 	status_text = ("+1 %s" % STAT_LABELS.get(stat, stat)) if ok else ("No stat points to spend." if session().stats.unspent <= 0 else "%s is at its cap." % STAT_LABELS.get(stat, stat))
 	refresh()
-	if ok: _stat_feedback.call_deferred(stat, true) # the stat table is laid out next frame
+	if ok: _stat_feedback.call_deferred(stat, true)
 	if ok and session().stats.unspent <= 0 and world.has_method("tutorial_event"): world.tutorial_event("points_spent")
 	return ok
 
-# Reset stats [Sir R4]: a first press arms it, the second resets (every stat to
-# base; allocated points refunded; each chant gain becomes a point).
 func reset_stats() -> int:
 	if not reset_armed:
-		reset_armed = true # the card shows "press again to confirm" by the button [Sir]
+		reset_armed = true
 		refresh()
 		return -1
 	reset_armed = false
@@ -602,14 +711,13 @@ func reset_stats() -> int:
 	refresh()
 	return n
 
-# ---- Spell Chant (P6) --------------------------------------------------------------
+# ---- Spell Chant (P6) ----------------------------------------------------------
 
 func chant_level(stat: String) -> int:
 	return int(session().meta.chant_tier.get(stat, 0))
 
-# Only with no unspent points [GDD 3.4.4]. Returns the problem ({} = refused).
 func start_chant(stat: String) -> Dictionary:
-	if world.has_method("grimoire_blocked") and world.grimoire_blocked() != "": # Gambling Addiction [Sir, 2026-11-15]
+	if world.has_method("grimoire_blocked") and world.grimoire_blocked() != "":
 		if world.has_method("show_notice"): world.show_notice(world.grimoire_blocked(), 1.4)
 		return {}
 	var st: RefCounted = session().stats
@@ -617,12 +725,12 @@ func start_chant(stat: String) -> Dictionary:
 		status_text = "Spend your stat points first; chanting is for when you have none."
 		refresh()
 		return {}
-	if not st.can_rise(stat): # a capped stat refuses before the chant starts [R9]
+	if not st.can_rise(stat):
 		status_text = "That stat cannot rise further."
 		refresh()
 		return {}
 	tab = "player_id"
-	card_side = "back" # the back of the card is the chant [Sir]
+	card_side = "back"
 	chant_stat = stat
 	mode = "chant"
 	_draw_chant()
@@ -638,12 +746,10 @@ func _draw_chant() -> void:
 	chant_slots = []
 	for i in problem.get("answers", []).size(): chant_slots.append("")
 	chant_works = ""
-	chant_started = session().run.time # a fresh problem: the hint waits again
+	chant_started = session().run.time
 	hint_shown = false
 	hint_was_ready = false
 
-# The hint [Sir]: after HINT_S seconds on a problem it names the Grimoire page
-# whose code the chant comes from, and nothing more.
 func hint_left() -> float:
 	return maxf(0.0, HINT_S - (session().run.time - chant_started)) if mode == "chant" else HINT_S
 
@@ -661,7 +767,6 @@ func use_hint() -> String:
 	refresh()
 	return hint_text()
 
-# Called each frame while open: the hint button counts down and lights up.
 var _hint_secs := -1
 func tick() -> void:
 	if not visible or mode != "chant": return
@@ -676,9 +781,6 @@ func tick() -> void:
 		var wait: Label = body.find_child("HintWait", true, false)
 		if wait != null and secs <= 0: wait.text = "Ready: press Hint to see which page to study."
 
-# Right: the stat's flat chant gain [R9] (no EXP), the stat's chant tier rises
-# (kept). Wrong [Sir, 2026-11-21]: the streak resets, the card shakes, then a new
-# problem replaces it by itself (no Retry).
 func submit_chant(answers: Array) -> Dictionary:
 	if mode != "chant" or problem.is_empty(): return {"ok": false, "wrong": []}
 	var res: Dictionary = ChantEngine.check(problem, answers)
@@ -696,7 +798,6 @@ func submit_chant(answers: Array) -> Dictionary:
 		problem = {}
 		reject_until = -1.0
 		refresh()
-		# The sparkle waits for the card to turn from the chant back to its stats side.
 		get_tree().create_timer(CHANT_SPARKLE_DELAY).timeout.connect(_stat_feedback.bind(chant_stat, true))
 		if world.has_method("tutorial_event"): world.tutorial_event("chant_done")
 	else:
@@ -708,18 +809,15 @@ func submit_chant(answers: Array) -> Dictionary:
 		_shake_card()
 	return res
 
-## A wrong chant is being rejected: the card shakes, input waits.
 func rejecting() -> bool:
 	return reject_until >= 0.0
 
-## The shake is over: a new problem (never the same one twice in a row), blanks empty.
 func finish_rejection() -> void:
 	if not rejecting() or mode != "chant": return
 	_draw_chant()
 	status_text = ChantEngine.PLATEAU_HINT if problem.get("plateau", false) else "Fill in the blanks."
 	refresh()
 
-## The rejection: the card swings side to side, dying away over SHAKE_S.
 func _shake_card() -> void:
 	var face: Control = body.find_child("CardFace", true, false)
 	if face == null: return
@@ -731,28 +829,22 @@ func _shake_card() -> void:
 func _shake_step(k: float, face: Control, x0: float) -> void:
 	if is_instance_valid(face): face.position.x = x0 + sin(k * 72.0) * (1.0 - k / SHAKE_S) * 3.0
 
-# ---- tapping tokens into the blanks [Sir, 2026-11-14; 2026-11-21; one at a time 2026-11-30] -----------
-# One blank at a time: the card says which line it is on, what is missing and why (ChantEngine.guide). A right
-# pick stays in its blank and its line is shown working (ChantEngine.line_result) while the next blank comes up;
-# a wrong pick fizzles the chant at once. The right pick in the last blank completes it (no Chant button).
 func choose(token: String) -> int:
 	if mode != "chant" or problem.is_empty() or rejecting(): return -1
 	var i := chant_slots.find("")
 	if i < 0: return -1
 	chant_slots[i] = token
 	if not ChantEngine.matches(token, String(problem.answers[i])):
-		submit_chant(chant_slots.duplicate()) # wrong: the chant fizzles
+		submit_chant(chant_slots.duplicate())
 		return i
 	chant_works = ChantEngine.line_result(problem, i)
 	if slots_full(): submit_slots()
 	else: refresh()
 	return i
 
-## The blank being filled now (-1 when none).
 func current_blank() -> int:
 	return chant_slots.find("") if mode == "chant" and not problem.is_empty() else -1
 
-## A placed token is always right (a wrong one fizzles at once), so a blank is never emptied by hand.
 func clear_slot(_i: int) -> void:
 	pass
 
@@ -763,7 +855,6 @@ func submit_slots() -> Dictionary:
 	if not slots_full(): return {"ok": false, "wrong": []}
 	return submit_chant(chant_slots.duplicate())
 
-# The problem's lines with each placed token shown in its blank: [?1] -> [cout].
 func slot_lines() -> Array:
 	var out: Array = []
 	var cur := current_blank()
@@ -771,7 +862,7 @@ func slot_lines() -> Array:
 		var t := String(l)
 		for i in chant_slots.size():
 			if String(chant_slots[i]) != "": t = t.replace("[?%d]" % (i + 1), "[%s]" % chant_slots[i])
-			elif i == cur: t = t.replace("[?%d]" % (i + 1), "[ ?? ]") # the blank to fill now
+			elif i == cur: t = t.replace("[?%d]" % (i + 1), "[ ?? ]")
 		out.append(t)
 	return out
 
@@ -789,7 +880,7 @@ func _chant_slots_row(col: VBoxContainer) -> void:
 		b.text = ("%d: %s" % [i + 1, tok]) if tok != "" else ("%d: ____" % (i + 1) if i == current_blank() else "%d: ...." % (i + 1))
 		b.custom_minimum_size = Vector2(170, 56)
 		b.add_theme_font_override("font", mono)
-		b.add_theme_font_size_override("font_size", 24)
+		b.add_theme_font_size_override("font_size", 22)
 		var now := i == current_blank()
 		for st in ["normal", "hover", "pressed", "focus"]: b.add_theme_stylebox_override(st, _box(Color("f3e3a0") if now else Color("fbfaf6"), BRASS if now else CARD_INK, 3 if now else 2, 4, 8))
 		for fc in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]: b.add_theme_color_override(fc, CARD_INK if tok != "" or now else Color(CARD_INK, 0.45))
@@ -812,7 +903,7 @@ func _chant_choices(col: VBoxContainer) -> void:
 		b.text = String(tok)
 		b.custom_minimum_size = Vector2(150, 52)
 		b.add_theme_font_override("font", mono)
-		b.add_theme_font_size_override("font_size", 24)
+		b.add_theme_font_size_override("font_size", 22)
 		for st in ["normal", "focus"]: b.add_theme_stylebox_override(st, _box(Color("efe6cc"), CARD_INK, 2, 4, 8))
 		b.add_theme_stylebox_override("hover", _box(Color("f7efd6"), BRASS, 2, 4, 8))
 		b.add_theme_stylebox_override("pressed", _box(Color("f7efd6"), BRASS, 3, 4, 8))
@@ -828,37 +919,33 @@ func cancel_chant() -> void:
 	refresh()
 
 func show_tab(which: String) -> void:
-	if not which in VIEWS: return # effects live on the held book's page 5
+	if not which in VIEWS: return
 	var switching: bool = which != tab
 	var back_to_assembly: bool = switching and which == "grimoire" and assembly_kept and attempt.has("page")
 	if switching:
 		status_text = ""
 		if which == "grimoire": selected = ""
 	tab = which
-	if which == "player_id" and mode == "assembly": # the card needs the panel out of assembly; the attempt waits
+	if which == "player_id" and mode == "assembly":
 		assembly_kept = true
 		mode = "browse"
 	elif back_to_assembly:
 		assembly_kept = false
-		selected = String(attempt.page) # back on its page, the same arrangement [Sir, 2026-11-25]
+		selected = String(attempt.page)
 		mode = "assembly"
 		status_text = "Put the lines in order: click one, then the line to swap it with."
-	# Grimoire <-> Player ID [Sir, 2026-11-20]: the outgoing one goes down to the
-	# bottom middle, then the other comes up from there. The card keeps its own
-	# look while it goes (the ink is about to draw the Grimoire: the black card).
 	if switching and visible and stage != null: stage.freeze_card(which != "player_id")
 	if switching and view != null and visible:
 		if which == "grimoire": view.from_card()
 		else: view.to_card()
 	if switching and which == "player_id" and world.has_method("tutorial_event"): world.tutorial_event("player_id_opened")
-	if mode == "chant": # the chant carries on: back on the card it is waiting
+	if mode == "chant":
 		card_side = "back"
 		status_text = "Spell Chant in progress: press D for the Player ID to finish it." if which == "grimoire" else "Fill in the blanks."
 	refresh()
 
-# ---- text views (tests read these) ----------------------------------------------------
+# ---- text views (tests read these) ---------------------------------------------
 
-# Text of the page view.
 func page_text(id: String) -> String:
 	var g: RefCounted = grimoire()
 	var pg: Resource = g.page(id)
@@ -879,22 +966,17 @@ func page_text(id: String) -> String:
 static func _n(x: float) -> String:
 	return str(roundi(x)) if absf(x - roundf(x)) < 0.05 else "%.1f" % x
 
-# An ability's numbers at the player's current stats [Sir]: [[label, value]].
-## A page's cost as its strip shows it [S-06]: the page's own `cost_text` when it
-## has one ("5 MP per second"), else its flat MP cost; "" for a page with neither.
 static func cost_text(pg: Resource) -> String:
 	var own = pg.get("cost_text")
 	if own != null and String(own) != "": return String(own)
 	if pg.mp_cost <= 0.0: return "none" if int(pg.kind) == 3 or String(pg.get("concept")) != "" else ""
 	match String(pg.get("concept")):
-		"bool": return "%d MP per second" % roundi(pg.mp_cost) # the Barrier drains while it is up
-		"double": return "%d MP and up, by level" % roundi(pg.mp_cost) # level 1's price; each click adds more
-		"cin": return "Burn (RMB): %d MP" % roundi(pg.mp_cost) # Scorch is free
+		"bool": return "%d MP per second" % roundi(pg.mp_cost)
+		"double": return "%d MP and up, by level" % roundi(pg.mp_cost)
+		"cin": return "Burn (RMB): %d MP" % roundi(pg.mp_cost)
 	return "%d MP" % roundi(pg.mp_cost)
 
 func page_stats(id: String) -> Array:
-	# The E-rank spells [S-06]: every row from the page's own fields, so a page
-	# never names a constant the gameplay may drop. Legacy pages read the same way.
 	var pg: Resource = grimoire().page(id)
 	if pg == null: return []
 	var st: RefCounted = session().stats
@@ -931,7 +1013,6 @@ func player_id_text() -> String:
 static func _stat_text(stat: String, v: float) -> String:
 	return ("%.1f%%" % (v * 100.0)) if stat == "spell_mastery" else ("%.2f" % v if stat == "mov_spd" else "%d" % roundi(v))
 
-# The card front's records: [[label, value]].
 func card_records() -> Array:
 	var m: RefCounted = session().meta
 	var r: Dictionary = m.records
@@ -953,7 +1034,7 @@ func card_records() -> Array:
 		["Deaths", str(int(r.deaths))],
 	]
 
-# ---- drawing helpers ----------------------------------------------------------------------
+# ---- drawing helpers -----------------------------------------------------------
 
 func _icon(file: String) -> Texture2D:
 	if _icons.has(file): return _icons[file]
@@ -967,9 +1048,6 @@ func page_icon(id: String) -> Texture2D:
 	if E_FRAMED.has(id): return roster_icon(int(E_FRAMED[id]))
 	return _icon(String(PAGE_ICONS.get(id, "")))
 
-## A roster page's framed icon (S-03: assets/ui/skill_icons/<NN>_<name>_framed.png,
-## element rim and rank letter), or null when there is none. Pixel art: the
-## Controls that draw it use nearest filtering.
 static func roster_icon(no: int) -> Texture2D:
 	if not _roster_icons.has(no):
 		var path := ""
@@ -999,14 +1077,13 @@ func _panel(parent: Control, style: StyleBox, min_size := Vector2.ZERO) -> Panel
 	parent.add_child(p)
 	return p
 
-# The lesson [Sir, 2026-11-14]: its title ("C++ Variables") as a heading, then
-# the text with every `code` span in the code font, so the breakdown reads
-# against the incantation above it.
 func _lesson(parent: Control, text: String) -> RichTextLabel:
+	var tut := is_tutorial_mode()
 	var cut := text.find(":")
-	var head := text.substr(0, cut) if cut > 0 else "Lesson"
-	var body := text.substr(cut + 1).strip_edges() if cut > 0 else text
-	_text(parent, "Lesson: " + head, 18, INK, serif_bold).name = "LessonHead"
+	var head := text.substr(0, cut) if cut > 0 else ("Guide" if tut else "Reference")
+	var body_text := text.substr(cut + 1).strip_edges() if cut > 0 else text
+	var heading_label := ("Lesson: " + head) if tut else ("Reference — " + head)
+	_text(parent, heading_label, 22, page_ink(), pixel).name = "LessonHead"
 	var r := RichTextLabel.new()
 	r.name = "Lesson"
 	r.bbcode_enabled = true
@@ -1018,13 +1095,14 @@ func _lesson(parent: Control, text: String) -> RichTextLabel:
 	r.add_theme_font_override("mono_font", mono)
 	r.add_theme_font_size_override("normal_font_size", 16)
 	r.add_theme_font_size_override("mono_font_size", 14)
-	r.add_theme_color_override("default_color", INK)
+	r.add_theme_color_override("default_color", page_ink())
 	r.add_theme_constant_override("line_separation", 3)
-	if body.length() > 0: body = body.left(1).to_upper() + body.substr(1)
-	var esc := body.replace("[", "[lb]")
+	if body_text.length() > 0: body_text = body_text.left(1).to_upper() + body_text.substr(1)
+	var esc := body_text.replace("[", "[lb]")
 	var parts := esc.split("`")
+	var code_hex := "#7a3b18" if tut else "#4b237a"
 	var out := ""
-	for i in parts.size(): out += ("[color=#5a2a12][code]%s[/code][/color]" % parts[i]) if i % 2 == 1 else parts[i]
+	for i in parts.size(): out += ("[color=%s][code]%s[/code][/color]" % [code_hex, parts[i]]) if i % 2 == 1 else parts[i]
 	r.text = out
 	parent.add_child(r)
 	return r
@@ -1042,22 +1120,21 @@ func _text(parent: Control, text: String, size: int, color: Color, font: Font = 
 	parent.add_child(l)
 	return l
 
-# A mono label (the Effects rows; tests read them from `body`).
 func _label(parent: Control, text: String, size: int) -> Label:
-	return _text(parent, text, size, INK, mono, HORIZONTAL_ALIGNMENT_LEFT, PAGE_W - 80.0)
+	return _text(parent, text, size, page_ink(), mono, HORIZONTAL_ALIGNMENT_LEFT, PAGE_W - 80.0)
 
 func _button(parent: Control, text: String, flat := false) -> Button:
 	var b := Button.new()
 	b.text = text
 	b.add_theme_font_override("font", sans_bold)
 	b.add_theme_font_size_override("font_size", 15)
-	b.add_theme_color_override("font_color", INK)
+	b.add_theme_color_override("font_color", page_ink())
 	b.add_theme_color_override("font_hover_color", RED_INK)
 	b.add_theme_color_override("font_pressed_color", RED_INK)
-	b.add_theme_color_override("font_disabled_color", Color(INK_SOFT, 0.55))
-	var n := _box(PLAQUE if not flat else Color(0, 0, 0, 0), INK_SOFT if not flat else Color(0, 0, 0, 0), 1, 3, 6)
+	b.add_theme_color_override("font_disabled_color", Color(page_ink_soft(), 0.55))
+	var n := _box(PLAQUE if not flat else Color(0, 0, 0, 0), page_ink_soft() if not flat else Color(0, 0, 0, 0), 1, 3, 6)
 	n.content_margin_left = 12; n.content_margin_right = 12
-	var h: StyleBoxFlat = n.duplicate(); h.bg_color = Color("efe5c8") if not flat else Color(1, 1, 1, 0.12); h.border_color = BRASS
+	var h: StyleBoxFlat = n.duplicate(); h.bg_color = Color("f4ebd1") if not flat else Color(1, 1, 1, 0.14); h.border_color = page_accent()
 	var d: StyleBoxFlat = n.duplicate(); d.bg_color = Color(PLAQUE, 0.5)
 	b.add_theme_stylebox_override("normal", n)
 	b.add_theme_stylebox_override("hover", h)
@@ -1073,8 +1150,7 @@ func _gap(parent: Control, px: float) -> void:
 	g.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	parent.add_child(g)
 
-# A centred ornament: a rule with a diamond and two small curls (drawn).
-func _ornament(parent: Control, w: float, color := INK_SOFT) -> Control:
+func _ornament(parent: Control, w: float, color := BRASS) -> Control:
 	var c := Control.new()
 	c.custom_minimum_size = Vector2(w, 14)
 	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1089,17 +1165,17 @@ func _ornament(parent: Control, w: float, color := INK_SOFT) -> Control:
 	parent.add_child(c)
 	return c
 
-# Display titles use the held folio's serif; small controls use its sans face.
+# Grimoire page & spell display titles use VT323 (pixel) for the retro-arcane identity.
 func _plaque(parent: Control, title: String, _w := 300.0) -> void:
-	_text(parent, title, 32, INK, serif_bold, HORIZONTAL_ALIGNMENT_CENTER)
+	_text(parent, title, 40, page_ink(), pixel, HORIZONTAL_ALIGNMENT_CENTER)
 
-# An icon in a dark frame (like the spellbook's spell tiles).
 func _icon_tile(parent: Control, tex: Texture2D, px: float, dim := false, frame := INK) -> Control:
 	var p := _panel(parent, _box(Color("1e1610"), frame, 2, 3, 2), Vector2(px, px))
 	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	if tex:
 		var tr := TextureRect.new()
 		tr.texture = tex
+		tr.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 		tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		tr.custom_minimum_size = Vector2(px - 6, px - 6)
@@ -1108,24 +1184,24 @@ func _icon_tile(parent: Control, tex: Texture2D, px: float, dim := false, frame 
 		p.add_child(tr)
 	return p
 
-# ---- the view ---------------------------------------------------------------------------------
+# ---- the view ------------------------------------------------------------------
 
 func refresh() -> void:
 	if body == null: return
-	if blur != null: blur.visible = visible and tab != "grimoire" # the View blurs and darkens behind the book
-	for ch in body.get_children(): # out of the layout now (queue_free alone keeps them until the frame ends, doubling the height)
+	if blur != null: blur.visible = visible and tab != "grimoire"
+	for ch in body.get_children():
 		body.remove_child(ch)
 		ch.queue_free()
 	toc_list = null
 	_switcher()
 	var st := _text(body, status_text, 16, Color(1.0, 0.86, 0.55), serif_bold, HORIZONTAL_ALIGNMENT_CENTER, WIDTH)
-	st.name = "Status" # under the title: clear of the HUD's action bar
+	st.name = "Status"
 	st.custom_minimum_size.y = 24
 	if tab == "player_id": _card()
 	elif view != null:
-		view.rebuild() # the book's pages: view_pages.gd on the 3D book
+		view.rebuild()
 		toc_list = view.toc_list if is_instance_valid(view.toc_list) else null
-		var space := Control.new() # the 3D book's place: the title sits above it, Close below [Sir, 2026-11-20]
+		var space := Control.new()
 		space.name = "BookSpace"
 		space.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		space.custom_minimum_size = Vector2(WIDTH, maxf(0.0, get_viewport().get_visible_rect().size.y - 120.0))
@@ -1133,11 +1209,11 @@ func refresh() -> void:
 	else: _book()
 	_close_row()
 	printed_controls.clear()
-	for key in ["LeftPaper","RightPaper","CardFace","MiniFace"]:
-		printed_controls[key] = body.find_child(key,true,false)
+	for key in ["LeftPaper", "RightPaper", "CardFace", "MiniFace"]:
+		printed_controls[key] = body.find_child(key, true, false)
 	nav_controls.clear()
-	for name_in_view in ["Switcher","Status","FlipCard","CloseRow"]:
-		var control: Control = body.find_child(name_in_view,true,false)
+	for name_in_view in ["Switcher", "Status", "FlipCard", "CloseRow"]:
+		var control: Control = body.find_child(name_in_view, true, false)
 		if control: nav_controls.append(control)
 	navigation.queue_redraw()
 	navigation.queue_redraw.call_deferred()
@@ -1146,7 +1222,6 @@ func refresh() -> void:
 	if panel.is_inside_tree():
 		panel.position = ((panel.get_viewport_rect().size - panel.size) * 0.5).floor()
 
-# The title with its switches [Sir]: "<  [A]   Grimoire   [D]  >".
 func _switcher() -> void:
 	var row := HBoxContainer.new()
 	row.name = "Switcher"
@@ -1159,7 +1234,7 @@ func _switcher() -> void:
 	prev.custom_minimum_size.x = 90
 	prev.add_theme_color_override("font_color", Color("e6dbbb"))
 	prev.pressed.connect(handle_key.bind(KEY_A))
-	var title := _text(row, "Grimoire" if tab == "grimoire" else "Player ID", 30, Color("f0e4c2"), serif_bold, HORIZONTAL_ALIGNMENT_CENTER)
+	var title := _text(row, "Grimoire" if tab == "grimoire" else "Player ID", 38 if tab == "grimoire" else 30, Color("f0e4c2"), pixel if tab == "grimoire" else serif_bold, HORIZONTAL_ALIGNMENT_CENTER)
 	title.name = "ViewTitle"
 	title.custom_minimum_size.x = 220
 	var nxt := _button(row, "[D]  >", true)
@@ -1167,7 +1242,7 @@ func _switcher() -> void:
 	nxt.custom_minimum_size.x = 90
 	nxt.add_theme_color_override("font_color", Color("e6dbbb"))
 	nxt.pressed.connect(handle_key.bind(KEY_D))
-# Close sits under the book or the card [Sir].
+
 func _close_row() -> void:
 	var row := HBoxContainer.new()
 	row.name = "CloseRow"
@@ -1189,8 +1264,7 @@ func _book() -> void:
 	var spread := HBoxContainer.new()
 	spread.add_theme_constant_override("separation", 14)
 	col.add_child(spread)
-	var left := _parchment_page(spread)
-	left.get_parent().name = "LeftPaper"
+	var left := _parchment_page(spread, "LeftPaper", true)
 	_loadout_page(left)
 	var top := HBoxContainer.new()
 	left.add_child(top)
@@ -1198,38 +1272,66 @@ func _book() -> void:
 	toc.name = "ToContents"
 	toc.disabled = selected == ""
 	toc.pressed.connect(_jump_to.bind(""))
-	var right := _parchment_page(spread)
-	right.get_parent().name = "RightPaper"
+	var right := _parchment_page(spread, "RightPaper", false)
 	if selected == "": _contents_page(right)
 	else: _right_page(right)
 
-func _parchment_page(parent: Control) -> VBoxContainer:
-	var page := _panel(parent, _box(PARCH, PARCH_DEEP, 2, 4, 24), Vector2(PAGE_W, PAGE_H))
+func _parchment_page(parent: Control, page_name: String, is_left: bool) -> VBoxContainer:
+	var page := _panel(parent, _box(Color(0, 0, 0, 0), PARCH_DEEP, 2, 4, 0), Vector2(PAGE_W, PAGE_H))
+	page.name = page_name
 	page.clip_contents = true
-	page.draw.connect(func() -> void:
-		page.draw_rect(Rect2(Vector2(9,9),page.size-Vector2(18,18)),BRASS,false,1.0))
+
+	# Worn-out parchment & brightening shader layer
+	var bg := ColorRect.new()
+	bg.name = "ParchmentBG"
+	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bg.material = make_parchment_material(is_left)
+	page.add_child(bg)
+
+	# Decorative frame: subtle dashed quill border for tutorial pages, gilt double-border for game pages
+	var tut := is_tutorial_mode()
+	var accent := page_accent()
+	var frame := Control.new()
+	frame.name = "PageFrame"
+	frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	frame.draw.connect(func() -> void:
+		var r := Rect2(Vector2(10, 10), frame.size - Vector2(20, 20))
+		if tut:
+			frame.draw_rect(r, Color(accent, 0.55), false, 1.0)
+			frame.draw_dashed_line(r.position + Vector2(6, 6), Vector2(r.end.x - 6, r.position.y + 6), Color(accent, 0.45), 1.0, 6.0)
+			frame.draw_dashed_line(Vector2(r.position.x + 6, r.end.y - 6), r.end - Vector2(6, 6), Color(accent, 0.45), 1.0, 6.0)
+		else:
+			frame.draw_rect(r, accent, false, 1.5)
+			frame.draw_rect(Rect2(Vector2(15, 15), frame.size - Vector2(30, 30)), Color(accent, 0.45), false, 1.0))
+	page.add_child(frame)
+
+	var pad := MarginContainer.new()
+	pad.add_theme_constant_override("margin_left", 24)
+	pad.add_theme_constant_override("margin_right", 24)
+	pad.add_theme_constant_override("margin_top", 22)
+	pad.add_theme_constant_override("margin_bottom", 22)
+	page.add_child(pad)
+
 	var col := VBoxContainer.new()
 	col.add_theme_constant_override("separation", 10)
-	page.add_child(col)
+	pad.add_child(col)
 	return col
 
-# The left page, always [Sir]: the loadout, large.
 func _loadout_page(col: VBoxContainer) -> void:
 	_plaque(col, "Loadout", 240)
 	var hint := "Click a slot to equip the open page." if selected != "" else "Open an ability's page, then click a slot to equip it."
-	_text(col, hint, 15, INK_SOFT, serif, HORIZONTAL_ALIGNMENT_CENTER, PAGE_W - 60)
+	_text(col, hint, 15, page_ink_soft(), serif, HORIZONTAL_ALIGNMENT_CENTER, PAGE_W - 60)
 	_gap(col, 18)
 	for section in LOADOUT_ROWS:
-		_ornament(col, PAGE_W - 80, BRASS)
-		_text(col, "%s   %s" % [section[0],section[1]],25,INK,serif_bold,HORIZONTAL_ALIGNMENT_CENTER)
+		_ornament(col, PAGE_W - 80, page_accent())
+		_text(col, "%s   %s" % [section[0], section[1]], 28, page_ink(), pixel, HORIZONTAL_ALIGNMENT_CENTER)
 		var slots := HBoxContainer.new()
 		slots.alignment = BoxContainer.ALIGNMENT_CENTER
-		slots.add_theme_constant_override("separation",14)
+		slots.add_theme_constant_override("separation", 14)
 		col.add_child(slots)
 		for slot in section[2]: _slot_circle(slots, slot)
 		_gap(col, 12)
 
-# One loadout slot: a circle with the page's icon, its key and name; an x empties it.
 func _slot_circle(parent: Control, slot: String) -> void:
 	var pg: Resource = world.pcombat.loadout.get(slot)
 	var col := VBoxContainer.new()
@@ -1240,7 +1342,7 @@ func _slot_circle(parent: Control, slot: String) -> void:
 	b.custom_minimum_size = Vector2(86, 86)
 	b.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	b.tooltip_text = SLOT_LABELS[slot] + (": " + pg.title if pg else ": empty")
-	var ring := _box(Color("e9dfc2") if pg == null else Color("1e1610"), INK_SOFT if pg == null else BRASS, 2, 43, 0)
+	var ring := _box(Color("e9dfc2") if pg == null else Color("1e1610"), page_ink_soft() if pg == null else page_accent(), 2, 43, 0)
 	var hov: StyleBoxFlat = ring.duplicate(); hov.border_color = RED_INK
 	b.add_theme_stylebox_override("normal", ring)
 	b.add_theme_stylebox_override("hover", hov)
@@ -1251,6 +1353,7 @@ func _slot_circle(parent: Control, slot: String) -> void:
 	if pg:
 		var tr := TextureRect.new()
 		tr.texture = page_icon(String(pg.id))
+		tr.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 		tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		tr.size = Vector2(68, 68)
@@ -1260,8 +1363,8 @@ func _slot_circle(parent: Control, slot: String) -> void:
 	var foot := HBoxContainer.new()
 	foot.alignment = BoxContainer.ALIGNMENT_CENTER
 	col.add_child(foot)
-	_text(foot, "[%s]" % SLOT_KEYS[slot], 14, INK_SOFT, serif_bold, HORIZONTAL_ALIGNMENT_CENTER)
-	if pg != null: # every slot can be emptied, the attack slot too [R12]
+	_text(foot, "[%s]" % SLOT_KEYS[slot], 18, page_ink_soft(), pixel, HORIZONTAL_ALIGNMENT_CENTER)
+	if pg != null:
 		var u := Button.new()
 		u.name = "unequip_" + slot
 		u.text = "x"
@@ -1271,11 +1374,10 @@ func _slot_circle(parent: Control, slot: String) -> void:
 		u.add_theme_font_size_override("font_size", 14)
 		u.pressed.connect(unequip.bind(slot))
 		foot.add_child(u)
-	var nm := _text(col, pg.title if pg else "empty", 17, INK if pg else Color(INK_SOFT, 0.7), serif, HORIZONTAL_ALIGNMENT_CENTER)
+	var nm := _text(col, pg.title if pg else "empty", 17, page_ink() if pg else Color(page_ink_soft(), 0.7), serif, HORIZONTAL_ALIGNMENT_CENTER)
 	nm.custom_minimum_size.x = 138
 	nm.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 
-# Opening spread: the Table of Contents, a search bar, then one row per ability.
 func _contents_page(col: VBoxContainer) -> void:
 	_plaque(col, "Table of Contents", 300)
 	var search := LineEdit.new()
@@ -1284,13 +1386,13 @@ func _contents_page(col: VBoxContainer) -> void:
 	search.text = toc_query
 	search.add_theme_font_override("font", serif)
 	search.add_theme_font_size_override("font_size", 17)
-	search.add_theme_color_override("font_color", INK)
-	search.add_theme_color_override("font_placeholder_color", Color(INK_SOFT, 0.7))
-	search.add_theme_stylebox_override("normal", _box(Color("efe6cc"), INK_SOFT, 1, 3, 8))
-	search.add_theme_stylebox_override("focus", _box(Color("f3ebd3"), BRASS, 2, 3, 8))
+	search.add_theme_color_override("font_color", page_ink())
+	search.add_theme_color_override("font_placeholder_color", Color(page_ink_soft(), 0.7))
+	search.add_theme_stylebox_override("normal", _box(Color("efe6cc"), page_ink_soft(), 1, 3, 8))
+	search.add_theme_stylebox_override("focus", _box(Color("f3ebd3"), page_accent(), 2, 3, 8))
 	search.text_changed.connect(set_search)
 	search.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var bar := HBoxContainer.new() # the search box with the type filter beside it [Sir, 2026-11-14]
+	var bar := HBoxContainer.new()
 	bar.name = "SearchBar"
 	bar.add_theme_constant_override("separation", 8)
 	col.add_child(bar)
@@ -1325,51 +1427,49 @@ func _fill_toc(list: VBoxContainer) -> void:
 		ch.queue_free()
 	var ids := toc_ids()
 	if ids.is_empty():
-		_text(list, "No pages found." if grimoire().listed().size() > 0 else "No pages yet. Pages lie hidden in the forest.", 16, INK_SOFT, serif, HORIZONTAL_ALIGNMENT_CENTER, PAGE_W - 80)
+		_text(list, "No pages found." if grimoire().listed().size() > 0 else "No pages yet. Pages lie hidden in the forest.", 16, page_ink_soft(), serif, HORIZONTAL_ALIGNMENT_CENTER, PAGE_W - 80)
 		return
-	for sec in [0]: # one column in page order (ascending) [Sir, 2026-11-14]
-		for id in ids:
-			var pg: Resource = grimoire().page(id)
-			var open: bool = grimoire().is_unlocked(id)
-			var b := Button.new()
-			b.name = "toc_" + id
-			b.custom_minimum_size = Vector2(PAGE_W - 70, 70)
-			b.add_theme_stylebox_override("normal", _box(Color(1, 1, 1, 0.12), PARCH_DEEP, 1, 3, 0))
-			b.add_theme_stylebox_override("hover", _box(Color(1, 1, 1, 0.24), BRASS, 1, 3, 0))
-			b.add_theme_stylebox_override("pressed", _box(Color(1, 1, 1, 0.3), BRASS, 2, 3, 0))
-			b.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
-			b.pressed.connect(_jump_to.bind(id))
-			list.add_child(b)
-			var row := HBoxContainer.new()
-			row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			row.add_theme_constant_override("separation", 14)
-			row.position = Vector2(8, 7)
-			row.size = Vector2(PAGE_W - 86, 56)
-			b.add_child(row)
-			var tile := _icon_tile(row, page_icon(id), 56, not open)
-			if not open: _lock_badge(tile)
-			var mid := VBoxContainer.new()
-			mid.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			mid.add_theme_constant_override("separation", 0)
-			mid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			row.add_child(mid)
-			var nm := _text(mid, pg.title, 19, INK if open else Color(INK_SOFT, 0.85), serif_bold)
-			nm.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			nm.name = "Name"
-			if open:
-				var info := _text(mid, short_info(pg), 14, INK_SOFT, serif, HORIZONTAL_ALIGNMENT_LEFT, PAGE_W - 260)
-				info.name = "Info"
-				info.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			else:
-				var sealed := _text(mid, "Sealed - solve its Code Assembly", 14, Color(INK_SOFT, 0.7), serif)
-				sealed.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			var pn := _text(row, "p. %d" % page_number(id), 17, INK, serif_bold, HORIZONTAL_ALIGNMENT_RIGHT)
-			pn.name = "PageNo"
-			pn.custom_minimum_size.x = 56
-			pn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-			pn.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	for id in ids:
+		var pg: Resource = grimoire().page(id)
+		var is_open: bool = grimoire().is_unlocked(id)
+		var b := Button.new()
+		b.name = "toc_" + id
+		b.custom_minimum_size = Vector2(PAGE_W - 70, 70)
+		b.add_theme_stylebox_override("normal", _box(Color(1, 1, 1, 0.12), PARCH_DEEP, 1, 3, 0))
+		b.add_theme_stylebox_override("hover", _box(Color(1, 1, 1, 0.28), page_accent(), 1, 3, 0))
+		b.add_theme_stylebox_override("pressed", _box(Color(1, 1, 1, 0.34), page_accent(), 2, 3, 0))
+		b.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+		b.pressed.connect(_jump_to.bind(id))
+		list.add_child(b)
+		var row := HBoxContainer.new()
+		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		row.add_theme_constant_override("separation", 14)
+		row.position = Vector2(8, 7)
+		row.size = Vector2(PAGE_W - 86, 56)
+		b.add_child(row)
+		var tile := _icon_tile(row, page_icon(id), 56, not is_open, page_accent())
+		if not is_open: _lock_badge(tile)
+		var mid := VBoxContainer.new()
+		mid.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		mid.add_theme_constant_override("separation", 0)
+		mid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(mid)
+		var nm := _text(mid, pg.title, 23, page_ink() if is_open else Color(page_ink_soft(), 0.85), pixel)
+		nm.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		nm.name = "Name"
+		if is_open:
+			var info := _text(mid, short_info(pg), 14, page_ink_soft(), serif, HORIZONTAL_ALIGNMENT_LEFT, PAGE_W - 260)
+			info.name = "Info"
+			info.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		else:
+			var sealed := _text(mid, "Sealed - solve its Code Assembly", 14, Color(page_ink_soft(), 0.7), serif)
+			sealed.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var pn := _text(row, "p. %d" % page_number(id), 21, page_ink(), pixel, HORIZONTAL_ALIGNMENT_RIGHT)
+		pn.name = "PageNo"
+		pn.custom_minimum_size.x = 56
+		pn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		pn.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
-# A small drawn padlock over a locked icon.
 func _lock_badge(tile: Control) -> void:
 	var lock := Control.new()
 	lock.name = "Lock"
@@ -1382,35 +1482,33 @@ func _lock_badge(tile: Control) -> void:
 		lock.draw_circle(c + Vector2(0, 2), 2.5, Color("33291e")))
 	tile.add_child(lock)
 
-# An ability's own page.
 func _right_page(col: VBoxContainer) -> void:
 	var pg: Resource = grimoire().page(selected)
-	var open: bool = grimoire().is_unlocked(selected)
+	var is_open: bool = grimoire().is_unlocked(selected)
 	_plaque(col, pg.title, 320)
 	var head := HBoxContainer.new()
 	head.add_theme_constant_override("separation", 16)
 	col.add_child(head)
-	var tile := _icon_tile(head, page_icon(selected), 76, not open, BRASS)
-	if not open: _lock_badge(tile)
+	var tile := _icon_tile(head, page_icon(selected), 76, not is_open, page_accent())
+	if not is_open: _lock_badge(tile)
 	var meta_col := VBoxContainer.new()
 	head.add_child(meta_col)
 	var rank_ok: bool = pg.rank_ok(session().progression.rank)
-	_text(meta_col, pg.kind_name(), 19, INK, serif_bold)
-	_text(meta_col, "Rank %s%s" % [pg.rank_req, "" if rank_ok else "  (yours: %s)" % session().progression.rank], 16, INK if rank_ok else RED_INK, serif)
-	_text(meta_col, "Page %d of %d" % [page_number(selected), pages().size()-1], 15, INK_SOFT, serif)
-	_ornament(col, PAGE_W - 60)
-	if not open or mode == "assembly":
+	_text(meta_col, pg.kind_name(), 22, page_ink(), pixel)
+	_text(meta_col, "Rank %s%s" % [pg.rank_req, "" if rank_ok else "  (yours: %s)" % session().progression.rank], 16, page_ink() if rank_ok else RED_INK, serif)
+	_text(meta_col, "Page %d of %d" % [page_number(selected), pages().size() - 1], 19, page_ink_soft(), pixel)
+	_ornament(col, PAGE_W - 60, page_accent())
+	if not is_open or mode == "assembly":
 		if mode == "assembly" and not attempt.is_empty(): _assembly_view(col)
 		else:
-			_text(col, "This page is sealed.", 19, INK, serif_bold, HORIZONTAL_ALIGNMENT_CENTER, PAGE_W - 60)
-			_text(col, "Topic: " + CodeAssembly.topic(selected), 17, INK, serif, HORIZONTAL_ALIGNMENT_CENTER, PAGE_W - 60)
-			_text(col, "Put its incantation back in order to unlock it.", 16, INK_SOFT, serif, HORIZONTAL_ALIGNMENT_CENTER, PAGE_W - 60)
+			_text(col, "This page is sealed.", 24, page_ink(), pixel, HORIZONTAL_ALIGNMENT_CENTER, PAGE_W - 60)
+			_text(col, "Topic: " + CodeAssembly.topic(selected), 17, page_ink(), serif, HORIZONTAL_ALIGNMENT_CENTER, PAGE_W - 60)
+			_text(col, "Put its incantation back in order to unlock it.", 16, page_ink_soft(), serif, HORIZONTAL_ALIGNMENT_CENTER, PAGE_W - 60)
 			var c := CenterContainer.new()
 			col.add_child(c)
 			_button(c, "Solve to unlock").pressed.connect(start_assembly.bind(selected))
 		_page_footer(col)
 		return
-	# The body scrolls inside a fixed height, so every page is the same size.
 	var scroll := ScrollContainer.new()
 	scroll.name = "PageBody"
 	scroll.custom_minimum_size = Vector2(PAGE_W - 48, PAGE_H - 270)
@@ -1420,8 +1518,7 @@ func _right_page(col: VBoxContainer) -> void:
 	col = VBoxContainer.new()
 	col.add_theme_constant_override("separation", 7)
 	scroll.add_child(col)
-	_text(col, pg.description, 16, INK, serif, HORIZONTAL_ALIGNMENT_LEFT, PAGE_W - 70)
-	# The live numbers, as a ledger: label on the left, value on the right.
+	_text(col, pg.description, 16, page_ink(), serif, HORIZONTAL_ALIGNMENT_LEFT, PAGE_W - 70)
 	var stats := _panel(col, _box(Color(1, 1, 1, 0.16), PARCH_DEEP, 1, 3, 10))
 	stats.name = "PageStats"
 	var grid := GridContainer.new()
@@ -1430,57 +1527,56 @@ func _right_page(col: VBoxContainer) -> void:
 	grid.add_theme_constant_override("v_separation", 4)
 	stats.add_child(grid)
 	for row in page_stats(selected):
-		var k := _text(grid, row[0], 15, INK_SOFT, serif_bold)
+		var k := _text(grid, row[0], 15, page_ink_soft(), serif_bold)
 		k.custom_minimum_size.x = 170
-		_text(grid, row[1], 15, INK, serif, HORIZONTAL_ALIGNMENT_LEFT, PAGE_W - 280)
+		_text(grid, row[1], 15, page_ink(), serif, HORIZONTAL_ALIGNMENT_LEFT, PAGE_W - 280)
 	if pg.kind == AbilityPage.Kind.ATTACK:
-		_text(col, "Special: " + pg.special_description, 15, INK, serif, HORIZONTAL_ALIGNMENT_LEFT, PAGE_W - 60)
-	_text(col, "Incantation", 17, INK, serif_bold)
-	var code := _panel(col, _box(Color("efe6cc"), PARCH_DEEP, 1, 3, 10))
+		_text(col, "Special: " + pg.special_description, 15, page_ink(), serif, HORIZONTAL_ALIGNMENT_LEFT, PAGE_W - 60)
+	_text(col, "Incantation", 22, page_ink(), pixel)
+	var code := _panel(col, _box(code_bg(), page_accent(), 2 if not is_tutorial_mode() else 1, 4, 12))
 	var code_lines := ""
 	var src: Array = pg.code_lines
 	for i in src.size(): code_lines += ("%02d  %s" % [i + 1, src[i]]) + ("\n" if i < src.size() - 1 else "")
-	var cl := _text(code, code_lines, 13, Color("2c2418"), mono)
-	cl.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY # long lines wrap: the page never widens
-	cl.custom_minimum_size.x = PAGE_W - 100
+	var cl := _text(code, code_lines, 14, code_ink(), mono)
+	cl.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
+	cl.custom_minimum_size.x = PAGE_W - 104
 	_lesson(col, pg.lesson)
-	_text(col, "Tip: " + pg.hints, 15, INK_SOFT, serif, HORIZONTAL_ALIGNMENT_LEFT, PAGE_W - 70)
+	_text(col, "Tip: " + pg.hints, 15, page_ink_soft(), serif, HORIZONTAL_ALIGNMENT_LEFT, PAGE_W - 70)
 	_page_footer(outer)
 
 func _assembly_view(col: VBoxContainer) -> void:
 	var ran := assembly_output()
-	_text(col, "Page Unlocked!" if not ran.is_empty() else "Code Assembly  -  Topic: %s" % CodeAssembly.topic(selected), 17, INK, serif_bold, HORIZONTAL_ALIGNMENT_LEFT, PAGE_W - 60)
-	if ran.is_empty(): _text(col, "Click a line, then the line to swap it with.", 14, INK_SOFT, serif)
+	_text(col, "Page Unlocked!" if not ran.is_empty() else "Code Assembly  -  Topic: %s" % CodeAssembly.topic(selected), 22, page_ink(), pixel, HORIZONTAL_ALIGNMENT_LEFT, PAGE_W - 60)
+	if ran.is_empty(): _text(col, "Click a line, then the line to swap it with.", 14, page_ink_soft(), serif)
 	var shown := assembly_lines()
 	for k in shown.size():
-		var rl := CodeAssembly.rule(shown[k]) # the piece's rule, above it [Sir, 2026-11-30]
-		if rl != "": _text(col, "// " + rl, 12, INK_SOFT, serif)
+		var rl := CodeAssembly.rule(shown[k])
+		if rl != "": _text(col, "// " + rl, 12, page_ink_soft(), serif)
 		var b := _button(col, "%02d  %s" % [k + 1, shown[k]])
 		b.add_theme_font_override("font", mono)
 		b.add_theme_font_size_override("font_size", 13)
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		b.clip_text = true # a long line is clipped, never widens the page
+		b.clip_text = true
 		b.custom_minimum_size.x = PAGE_W - 70
 		b.tooltip_text = shown[k]
-		if k == picked: b.add_theme_stylebox_override("normal", _box(Color("f3e3a0"), BRASS, 2, 3, 6))
+		if k == picked: b.add_theme_stylebox_override("normal", _box(Color("f3e3a0"), page_accent(), 2, 3, 6))
 		elif k in wrong: b.add_theme_stylebox_override("normal", _box(Color("efc2b4"), RED_INK, 2, 3, 6))
 		b.pressed.connect(pick.bind(k))
 	var act := HBoxContainer.new()
 	act.add_theme_constant_override("separation", 10)
 	col.add_child(act)
 	if not ran.is_empty():
-		_text(col, ("You type: %s\n" % ran.input if String(ran.input) != "" else "") + "Screen shows: " + String(ran.output).strip_edges(), 15, INK, mono)
+		_text(col, ("You type: %s\n" % ran.input if String(ran.input) != "" else "") + "Screen shows: " + String(ran.output).strip_edges(), 15, page_ink(), mono)
 		_button(act, "Continue").pressed.connect(finish_assembly)
 	else:
 		_button(act, "Submit").pressed.connect(submit)
 		_button(act, "Cancel").pressed.connect(cancel_assembly)
 
-# Previous page at the bottom-left corner, next at the bottom-right [Sir].
 func _page_footer(col: VBoxContainer) -> void:
 	var fill := Control.new()
 	fill.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	col.add_child(fill)
-	_ornament(col, PAGE_W - 60)
+	_ornament(col, PAGE_W - 60, page_accent())
 	var row := HBoxContainer.new()
 	col.add_child(row)
 	var prev := _button(row, "<  Previous page", true)
@@ -1493,7 +1589,7 @@ func _page_footer(col: VBoxContainer) -> void:
 	nxt.name = "NextPage"
 	nxt.pressed.connect(flip.bind(1))
 
-# ---- the Player ID card -----------------------------------------------------------------------
+# ---- the Player ID card --------------------------------------------------------
 
 func _card() -> void:
 	var wrap := VBoxContainer.new()
@@ -1505,16 +1601,16 @@ func _card() -> void:
 	wrap.add_child(center)
 	var pair := HBoxContainer.new()
 	pair.alignment = BoxContainer.ALIGNMENT_CENTER
-	pair.add_theme_constant_override("separation",72)
+	pair.add_theme_constant_override("separation", 72)
 	center.add_child(pair)
 	if mode == "chant" and not problem.is_empty():
 		var miniature := Control.new()
-		miniature.custom_minimum_size = Vector2(CARD.x*0.52,CARD.y)
+		miniature.custom_minimum_size = Vector2(CARD.x * 0.52, CARD.y)
 		pair.add_child(miniature)
-		var small := _panel(miniature,_box(CARD_WHITE,Color("c9c6bd"),1,22,0),CARD)
+		var small := _panel(miniature, _box(CARD_WHITE, Color("c9c6bd"), 1, 22, 0), CARD)
 		small.name = "MiniFace"
-		small.scale = Vector2.ONE*0.52
-		small.position.y = CARD.y*0.24
+		small.scale = Vector2.ONE * 0.52
+		small.position.y = CARD.y * 0.24
 		small.mouse_behavior_recursive = Control.MOUSE_BEHAVIOR_DISABLED
 		small.focus_behavior_recursive = Control.FOCUS_BEHAVIOR_DISABLED
 		var summary := VBoxContainer.new()
@@ -1546,7 +1642,6 @@ func _card_text(parent: Control, text: String, size: int, color: Color, font: Fo
 	l.custom_minimum_size.x = CARD.x - 48
 	return l
 
-# A row of the card, inset from its edges.
 func _card_row(parent: Control) -> MarginContainer:
 	var m := MarginContainer.new()
 	m.add_theme_constant_override("margin_left", 24)
@@ -1564,12 +1659,10 @@ func _crest(parent: Control, path: String, px: float, nm: String) -> void:
 	tr.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	parent.add_child(tr)
 
-# Front: the crimson band with both crests, portrait, level and rank, name,
-# location, and the records in large type.
 func _card_front(col: VBoxContainer) -> void:
 	var pr: RefCounted = session().progression
 	var band_box := _box(CRIMSON, Color(0, 0, 0, 0), 0, 0, 12)
-	band_box.corner_radius_top_left = 22 # the card's own corner radius
+	band_box.corner_radius_top_left = 22
 	band_box.corner_radius_top_right = 22
 	var band := _panel(col, band_box, Vector2(CARD.x, 168))
 	band.name = "Band"
@@ -1591,7 +1684,7 @@ func _card_front(col: VBoxContainer) -> void:
 	col.add_child(pc)
 	var photo := _panel(pc, _box(PHOTO_RED, Color(0, 0, 0, 0), 0, 12, 0), Vector2(230, 240))
 	photo.name = "Portrait"
-	var who := Control.new() # the character's portrait: a robed mage, drawn
+	var who := Control.new()
 	who.custom_minimum_size = Vector2(230, 240)
 	who.draw.connect(func() -> void:
 		var w := who.size.x
@@ -1611,7 +1704,7 @@ func _card_front(col: VBoxContainer) -> void:
 	col.add_child(rc)
 	var rec := GridContainer.new()
 	rec.name = "Records"
-	rec.columns = 4 # two columns of label + value
+	rec.columns = 4
 	rec.add_theme_constant_override("h_separation", 10)
 	rec.add_theme_constant_override("v_separation", 8)
 	rc.add_child(rec)
@@ -1621,15 +1714,12 @@ func _card_front(col: VBoxContainer) -> void:
 		var v := _text(rec, r[1], 18, CARD_INK, sans_black)
 		v.custom_minimum_size.x = 76
 
-# A black pill header (the card back's bars).
 func _pill(parent: Control, text: String, size := 16) -> void:
 	var c := CenterContainer.new()
 	parent.add_child(c)
 	var p := _panel(c, _box(Color("1b1b1b"), Color(0, 0, 0, 0), 0, 16, 7), Vector2(CARD.x - 40, 0))
 	_text(p, text, size, Color.WHITE, sans_black, HORIZONTAL_ALIGNMENT_CENTER)
 
-# Back: the "if found" line, the stats table with [+] and chant-tier stamps,
-# unspent points and EXP, how points are earned, Reset stats.
 func _card_back(col: VBoxContainer) -> void:
 	var pr: RefCounted = session().progression
 	var st: RefCounted = session().stats
@@ -1694,7 +1784,6 @@ func _card_back(col: VBoxContainer) -> void:
 		var conf := _text(sv, "Press Reset stats again to confirm.", 15, MAROON, sans_bold, HORIZONTAL_ALIGNMENT_CENTER, CARD.x - 130)
 		conf.name = "ResetConfirm"
 
-# A ruled table cell (the card back's validity table).
 func _cell(table: Control, text: String, w: float, font: Font) -> PanelContainer:
 	var p := _panel(table, _box(Color(0, 0, 0, 0), CARD_INK, 1, 0, 6), Vector2(w, 54))
 	if text != "":
@@ -1702,7 +1791,6 @@ func _cell(table: Control, text: String, w: float, font: Font) -> PanelContainer
 		l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	return p
 
-# The back during a Spell Chant [Sir]: nothing but the chant, in large type.
 func _card_chant(col: VBoxContainer) -> void:
 	_gap(col, 15)
 	_card_text(_card_row(col), "SPELL CHANT", 46, CARD_INK, sans_black)
@@ -1715,7 +1803,7 @@ func _card_chant(col: VBoxContainer) -> void:
 	var cc := CenterContainer.new()
 	col.add_child(cc)
 	var box_size := chant_box_size()
-	var box := Panel.new() # a fixed box (not a container): the code never resizes the card
+	var box := Panel.new()
 	box.name = "ChantBox"
 	box.custom_minimum_size = box_size
 	box.clip_contents = true
@@ -1725,8 +1813,6 @@ func _card_chant(col: VBoxContainer) -> void:
 	var shown: Array = slot_lines()
 	for i in shown.size(): code += ("%02d  %s" % [i + 1, shown[i]]) + ("\n" if i < shown.size() - 1 else "")
 	var inner := box_size - Vector2(28, 24)
-	# The question scrolls inside the box [Sir]: the font fits it where it can
-	# (down to CHANT_MIN_FONT), and anything longer scrolls instead of shrinking further.
 	var scroll := ScrollContainer.new()
 	scroll.name = "ChantScroll"
 	scroll.position = Vector2(14, 12)
@@ -1741,15 +1827,15 @@ func _card_chant(col: VBoxContainer) -> void:
 	cl.add_theme_font_size_override("font_size", chant_font_size(problem.lines, inner - Vector2(14, 0)))
 	cl.add_theme_color_override("font_color", CARD_INK)
 	cl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	cl.custom_minimum_size.x = inner.x - 14 # room for the scroll bar
+	cl.custom_minimum_size.x = inner.x - 14
 	scroll.add_child(cl)
 	_gap(col, 8)
-	if chant_works != "": # the last right blank's line, working
+	if chant_works != "":
 		var wl := _card_text(_card_row(col), chant_works, 18, Color("2e6b34"), sans_bold)
 		wl.name = "ChantWorks"
 		wl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	var cur := current_blank()
-	if cur >= 0: # which line, what is missing, and why
+	if cur >= 0:
 		var gl := _card_text(_card_row(col), "Blank %d of %d: %s" % [cur + 1, chant_slots.size(), ChantEngine.guide(problem, cur)], 20, MAROON, sans_bold)
 		gl.name = "ChantGuide"
 		gl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -1762,7 +1848,7 @@ func _card_chant(col: VBoxContainer) -> void:
 	act.alignment = BoxContainer.ALIGNMENT_CENTER
 	act.add_theme_constant_override("separation", 16)
 	col.add_child(act)
-	var cb := _button(act, "Cancel") # the chant submits itself when the last blank fills: only Hint and Cancel [Sir, 2026-11-21]
+	var cb := _button(act, "Cancel")
 	cb.name = "ChantCancel"
 	cb.add_theme_font_size_override("font_size", 24)
 	cb.pressed.connect(cancel_chant)
@@ -1778,25 +1864,20 @@ func _card_chant(col: VBoxContainer) -> void:
 	ht.name = "HintText" if hint_shown else "HintWait"
 	ht.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 
-# The chant's code box: one fixed size for the card [Sir] (the blanks sit in a
-# single row and the 6 choices in two, whatever the number of blanks).
 func chant_box_size() -> Vector2:
 	return Vector2(CARD.x - 40, 214.0)
 
-const CHANT_MIN_FONT := 15     # below this the question scrolls rather than shrinks
-# The largest code font (24 down to CHANT_MIN_FONT) whose word-wrapped text
-# fits the box (measured with the font itself, as the label will wrap it).
+const CHANT_MIN_FONT := 15
 func chant_font_size(lines: Array, inner: Vector2) -> int:
 	var text := ""
-	for i in lines.size(): text += ("%02d  %s" % [i + 1, lines[i]]) + ("
-" if i < lines.size() - 1 else "")
+	for i in lines.size(): text += ("%02d  %s" % [i + 1, lines[i]]) + ("\n" if i < lines.size() - 1 else "")
 	var flags := TextServer.BREAK_MANDATORY | TextServer.BREAK_WORD_BOUND | TextServer.BREAK_ADAPTIVE
 	for fs in range(24, CHANT_MIN_FONT - 1, -1):
 		var h: float = mono.get_multiline_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, inner.x, fs, -1, flags).y
 		if h <= inner.y - 4.0: return fs
 	return CHANT_MIN_FONT
 
-# ---- shared sizes (tests) -----------------------------------------------------------------------
+# ---- shared sizes (tests) ------------------------------------------------------
 
 func view_rect(name: String) -> Rect2:
 	var n: Control = panel.find_child(name, true, false)

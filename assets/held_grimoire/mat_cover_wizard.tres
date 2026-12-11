@@ -1,0 +1,8 @@
+[gd_resource type="StandardMaterial3D" format=3 uid="uid://bivbw4h4msoup"]
+
+[ext_resource type="Texture2D" uid="uid://bpqeqjqd1mylw" path="res://assets/held_grimoire/cover_wizard_red.png" id="1_2ltsu"]
+
+[resource]
+albedo_texture = ExtResource("1_2ltsu")
+roughness = 0.85
+texture_filter = 0
