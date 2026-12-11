@@ -164,18 +164,44 @@ static func _weight(f: Font, w: int, slant := 0.0) -> FontVariation:
 	if slant != 0.0: v.variation_transform = Transform2D(Vector2(1, 0), Vector2(slant, 1), Vector2.ZERO)
 	return v
 
+static func _as_bool(v: Variant) -> bool:
+	if v == null: return false
+	if v is bool: return v
+	if v is int or v is float: return v != 0
+	if v is String or v is StringName:
+		var s := String(v).strip_edges().to_lower()
+		return s == "true" or s == "1" or s == "yes"
+	return false
+
+static func _host_panel(host: Node) -> Variant:
+	if host == null: return null
+	var p = host.get("panel")
+	return p if p != null else host.get("gp")
+
 static func _is_tutorial(host: Node) -> bool:
 	if host == null: return false
-	var p = host.get("panel")
+	var p = _host_panel(host)
 	if p != null and p.has_method("is_tutorial_mode"):
-		return bool(p.is_tutorial_mode())
+		return _as_bool(p.is_tutorial_mode())
+	var w = p.get("world") if p != null else host.get("world")
+	if w != null and w is Object:
+		if w.has_method("is_tutorial"):
+			return _as_bool(w.is_tutorial())
+		var tut = w.get("tutorial")
+		if tut != null:
+			if tut is bool or tut is int or tut is float or tut is String or tut is StringName:
+				return _as_bool(tut)
+			if tut is Object:
+				if tut.has_method("is_active"): return _as_bool(tut.is_active())
+				if tut.has_method("is_done"): return not _as_bool(tut.is_done())
+				if tut is RefCounted: return true
 	return false
 
 static func _is_wizardess(host: Node) -> bool:
 	if host == null: return false
-	var p = host.get("panel")
+	var p = _host_panel(host)
 	if p != null and p.has_method("is_wizardess"):
-		return bool(p.is_wizardess())
+		return _as_bool(p.is_wizardess())
 	return false
 
 static func _accent(host: Node) -> Color:
@@ -627,6 +653,12 @@ static func fill_toc(host: Node, list: VBoxContainer) -> void:
 	for ch in list.get_children():
 		list.remove_child(ch)
 		ch.queue_free()
+	if _is_tutorial(host) and list.get_parent() != null:
+		var old_tag := list.get_parent().get_node_or_null("TutorialTag")
+		if old_tag != null:
+			old_tag.queue_free()
+		var tag := label(list.get_parent(), "TUTORIAL", pixel, 26, RED, HORIZONTAL_ALIGNMENT_LEFT, false)
+		tag.name = "TutorialTag"
 	var ids: Array = host.toc_ids()
 	var acc := _accent(host)
 	if ids.is_empty():

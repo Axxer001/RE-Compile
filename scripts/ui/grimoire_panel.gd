@@ -91,24 +91,25 @@ void fragment() {
 }
 """
 
-# Book palette — base & Game-page weathered arcane colors
+# Unified Grimoire palette — tutorial and actual gameplay keep the exact same book aesthetic;
+# tutorial pages are distinguished by a "TUTORIAL" header in the upper-left corner of each page.
 const LEATHER := Color("422724")
 const LEATHER_EDGE := Color("5c3f26")
-const PARCH := Color("e2d1ac")         # Game pages: deeper weathered parchment
-const PARCH_TUTORIAL := Color("f2e6c9") # Tutorial pages: warmer, brighter sunlit parchment
+const PARCH := Color("e2d1ac")
+const PARCH_TUTORIAL := PARCH
 const PARCH_DEEP := Color("c9b78e")
 const PLAQUE := Color("e6dbbb")
-const INK := Color("231b2e")           # Game pages: deep charcoal-indigo ink
-const INK_TUTORIAL := Color("5c3a21")  # Tutorial pages: warm sepia/umber ink
+const INK := Color("231b2e")
+const INK_TUTORIAL := INK
 const INK_SOFT := Color("5d4d42")
-const INK_SOFT_TUTORIAL := Color("7d5a3b")
+const INK_SOFT_TUTORIAL := INK_SOFT
 const BRASS := Color("9c7a3c")
 const VIOLET_ACCENT := Color("5b3782")
 const RED_INK := Color("8a2a1e")
-const CODE_BG_GAME := Color("1a1526")  # Game pages: high-contrast dark arcane slate code box
+const CODE_BG_GAME := Color("1a1526")
 const CODE_INK_GAME := Color("f0e8d8")
-const CODE_BG_TUTORIAL := Color("efe6cc") # Tutorial pages: soft parchment-tinted code box
-const CODE_INK_TUTORIAL := Color("3b2718")
+const CODE_BG_TUTORIAL := CODE_BG_GAME
+const CODE_INK_TUTORIAL := CODE_INK_GAME
 const GLOW_WIZARD := Color(1.0, 0.88, 0.55, 1.0)
 const GLOW_WIZARDESS := Color(0.82, 0.62, 1.0, 1.0)
 
@@ -120,6 +121,8 @@ const CARD_WHITE := Color("f2f1ec")
 const CARD_INK := Color("1d1d1d")
 
 signal close_requested
+
+@export var force_tutorial_mode := false
 
 var world: Node3D
 var tab := "grimoire"          # "grimoire" | "player_id"
@@ -395,34 +398,117 @@ func is_wizardess() -> bool:
 	var role := str(raw).to_lower()
 	return role == "wizardess" or role == "female"
 
-# ---- Tutorial vs. Game Page Styling & Parchment Effects ------------------------
+# ---- Tutorial vs. Actual Grimoire Distinction ----------------------------------
 
+static func _as_bool(v: Variant) -> bool:
+	if v == null:
+		return false
+	if v is bool:
+		return v
+	if v is int or v is float:
+		return v != 0
+	if v is String or v is StringName:
+		var s := String(v).strip_edges().to_lower()
+		return s == "true" or s == "1" or s == "yes"
+	return false
+
+static func _get_prop(obj: Variant, key: String, fallback: Variant = null) -> Variant:
+	if obj == null:
+		return fallback
+	if obj is Dictionary:
+		return obj.get(key, fallback)
+	if obj is Object:
+		var val = obj.get(key)
+		return val if val != null else fallback
+	return fallback
+
+static func _check_tutorial_object(tut: Object) -> Variant:
+	if tut == null:
+		return null
+	if tut.has_method("is_active"):
+		return _as_bool(tut.is_active())
+	if tut.has_method("is_tutorial"):
+		return _as_bool(tut.is_tutorial())
+	if tut.has_method("is_running"):
+		return _as_bool(tut.is_running())
+	if tut.has_method("is_done"):
+		return not _as_bool(tut.is_done())
+	if tut.has_method("is_finished"):
+		return not _as_bool(tut.is_finished())
+	if tut.has_method("is_completed"):
+		return not _as_bool(tut.is_completed())
+	for info in tut.get_property_list():
+		var pname := String(info.get("name", ""))
+		var p_low := pname.to_lower()
+		var val = tut.get(pname)
+		if val == null:
+			continue
+		if p_low.contains("done") or p_low.contains("finish") or p_low.contains("complet"):
+			if val is bool:
+				return not val
+		if p_low.contains("active") or p_low.contains("tutorial"):
+			if val is bool:
+				return val
+		if p_low in ["step", "stage", "phase", "index", "step_index"]:
+			if val is int:
+				return val >= 0
+			if val is String or val is StringName:
+				var s := String(val).to_lower()
+				return s != "" and s != "done" and s != "finished" and s != "none"
+	if tut is CanvasItem:
+		return (tut as CanvasItem).visible
+	if tut is Node:
+		return (tut as Node).is_inside_tree() and (tut as Node).can_process()
+	if tut is RefCounted:
+		return true
+	return null
+	
 func is_tutorial_mode() -> bool:
-	if world == null: return false
-	if world.has_method("is_tutorial"): return bool(world.is_tutorial())
+	if force_tutorial_mode:
+		return true
+	if world == null:
+		return false
+	if world.has_method("is_tutorial"):
+		return _as_bool(world.is_tutorial())
+	var tut = _get_prop(world, "tutorial", null)
+	if tut != null:
+		if tut is bool or tut is int or tut is float or tut is String or tut is StringName:
+			return _as_bool(tut)
+		if tut is Object:
+			var state = _check_tutorial_object(tut)
+			if state != null:
+				return _as_bool(state)
+	if session() != null and session().meta != null:
+		var meta = session().meta
+		if _as_bool(_get_prop(meta, "tutorial", false)) or _as_bool(_get_prop(meta, "is_tutorial", false)):
+			return true
+		if str(_get_prop(meta, "mode", "")).to_lower() == "tutorial":
+			return true
 	if world.has_method("location_name"):
 		var loc := String(world.location_name()).to_lower()
 		return loc.contains("tutorial") or loc.contains("washed ashore")
+	var scene := get_tree().current_scene if is_inside_tree() else null
+	if scene != null and scene.name.to_lower().contains("tutorial"):
+		return true
 	return false
 
 func page_tint() -> Color:
-	return PARCH_TUTORIAL if is_tutorial_mode() else PARCH
+	return PARCH
 
 func page_ink() -> Color:
-	return INK_TUTORIAL if is_tutorial_mode() else INK
+	return INK
 
 func page_ink_soft() -> Color:
-	return INK_SOFT_TUTORIAL if is_tutorial_mode() else INK_SOFT
+	return INK_SOFT
 
 func page_accent() -> Color:
-	if is_tutorial_mode(): return BRASS
 	return VIOLET_ACCENT if is_wizardess() else BRASS
 
 func code_bg() -> Color:
-	return CODE_BG_TUTORIAL if is_tutorial_mode() else CODE_BG_GAME
+	return CODE_BG_GAME
 
 func code_ink() -> Color:
-	return CODE_INK_TUTORIAL if is_tutorial_mode() else CODE_INK_GAME
+	return CODE_INK_GAME
 
 func page_glow_color() -> Color:
 	return GLOW_WIZARDESS if is_wizardess() else GLOW_WIZARD
@@ -431,7 +517,7 @@ func make_parchment_material(is_left: bool) -> ShaderMaterial:
 	var mat := ShaderMaterial.new()
 	mat.shader = _parchment_shader
 	mat.set_shader_parameter("paper_tint", page_tint())
-	mat.set_shader_parameter("wear", 0.30 if is_tutorial_mode() else 0.54)
+	mat.set_shader_parameter("wear", 0.54)
 	mat.set_shader_parameter("glow", 0.0)
 	mat.set_shader_parameter("glow_color", page_glow_color())
 	mat.set_shader_parameter("is_left_page", 1.0 if is_left else 0.0)
@@ -1078,12 +1164,10 @@ func _panel(parent: Control, style: StyleBox, min_size := Vector2.ZERO) -> Panel
 	return p
 
 func _lesson(parent: Control, text: String) -> RichTextLabel:
-	var tut := is_tutorial_mode()
 	var cut := text.find(":")
-	var head := text.substr(0, cut) if cut > 0 else ("Guide" if tut else "Reference")
+	var head := text.substr(0, cut) if cut > 0 else "Reference"
 	var body_text := text.substr(cut + 1).strip_edges() if cut > 0 else text
-	var heading_label := ("Lesson: " + head) if tut else ("Reference — " + head)
-	_text(parent, heading_label, 22, page_ink(), pixel).name = "LessonHead"
+	_text(parent, "Reference — " + head, 22, page_ink(), pixel).name = "LessonHead"
 	var r := RichTextLabel.new()
 	r.name = "Lesson"
 	r.bbcode_enabled = true
@@ -1100,9 +1184,8 @@ func _lesson(parent: Control, text: String) -> RichTextLabel:
 	if body_text.length() > 0: body_text = body_text.left(1).to_upper() + body_text.substr(1)
 	var esc := body_text.replace("[", "[lb]")
 	var parts := esc.split("`")
-	var code_hex := "#7a3b18" if tut else "#4b237a"
 	var out := ""
-	for i in parts.size(): out += ("[color=%s][code]%s[/code][/color]" % [code_hex, parts[i]]) if i % 2 == 1 else parts[i]
+	for i in parts.size(): out += ("[color=#4b237a][code]%s[/code][/color]" % parts[i]) if i % 2 == 1 else parts[i]
 	r.text = out
 	parent.add_child(r)
 	return r
@@ -1288,27 +1371,25 @@ func _parchment_page(parent: Control, page_name: String, is_left: bool) -> VBoxC
 	bg.material = make_parchment_material(is_left)
 	page.add_child(bg)
 
-	# Decorative frame: subtle dashed quill border for tutorial pages, gilt double-border for game pages
+	# Decorative double-border frame & upper-left TUTORIAL header when in tutorial mode
 	var tut := is_tutorial_mode()
 	var accent := page_accent()
+	var hf := pixel
 	var frame := Control.new()
 	frame.name = "PageFrame"
 	frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	frame.draw.connect(func() -> void:
 		var r := Rect2(Vector2(10, 10), frame.size - Vector2(20, 20))
+		frame.draw_rect(r, accent, false, 1.5)
+		frame.draw_rect(Rect2(Vector2(15, 15), frame.size - Vector2(30, 30)), Color(accent, 0.45), false, 1.0)
 		if tut:
-			frame.draw_rect(r, Color(accent, 0.55), false, 1.0)
-			frame.draw_dashed_line(r.position + Vector2(6, 6), Vector2(r.end.x - 6, r.position.y + 6), Color(accent, 0.45), 1.0, 6.0)
-			frame.draw_dashed_line(Vector2(r.position.x + 6, r.end.y - 6), r.end - Vector2(6, 6), Color(accent, 0.45), 1.0, 6.0)
-		else:
-			frame.draw_rect(r, accent, false, 1.5)
-			frame.draw_rect(Rect2(Vector2(15, 15), frame.size - Vector2(30, 30)), Color(accent, 0.45), false, 1.0))
+			frame.draw_string(hf, Vector2(24, 34), "TUTORIAL", HORIZONTAL_ALIGNMENT_LEFT, 160.0, 20, RED_INK))
 	page.add_child(frame)
 
 	var pad := MarginContainer.new()
 	pad.add_theme_constant_override("margin_left", 24)
 	pad.add_theme_constant_override("margin_right", 24)
-	pad.add_theme_constant_override("margin_top", 22)
+	pad.add_theme_constant_override("margin_top", 38 if tut else 22)
 	pad.add_theme_constant_override("margin_bottom", 22)
 	page.add_child(pad)
 
@@ -1533,7 +1614,7 @@ func _right_page(col: VBoxContainer) -> void:
 	if pg.kind == AbilityPage.Kind.ATTACK:
 		_text(col, "Special: " + pg.special_description, 15, page_ink(), serif, HORIZONTAL_ALIGNMENT_LEFT, PAGE_W - 60)
 	_text(col, "Incantation", 22, page_ink(), pixel)
-	var code := _panel(col, _box(code_bg(), page_accent(), 2 if not is_tutorial_mode() else 1, 4, 12))
+	var code := _panel(col, _box(code_bg(), page_accent(), 2, 4, 12))
 	var code_lines := ""
 	var src: Array = pg.code_lines
 	for i in src.size(): code_lines += ("%02d  %s" % [i + 1, src[i]]) + ("\n" if i < src.size() - 1 else "")

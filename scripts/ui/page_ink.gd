@@ -138,10 +138,13 @@ const STATUS_X := Vector2(72, 366)
 const STATUS_TOP := 210.0
 const STATUS_PITCH := 72.0
 
+@export var force_tutorial_mode := false
+
 var rig: Node
 var index_page: bool
 var _pulse_t := 0.0
 var _last_slot := -1
+var _last_tutorial := false
 var _last_ready := [false, false, false, false]
 var _bg_rect: ColorRect
 var _bg_mat: ShaderMaterial
@@ -186,6 +189,8 @@ func _ready() -> void:
 	_ink_canvas.draw.connect(_draw_ink)
 	add_child(_ink_canvas)
 
+	_last_tutorial = _is_tutorial()
+
 	draw.connect(func() -> void:
 		if is_instance_valid(_ink_canvas):
 			_ink_canvas.queue_redraw())
@@ -193,6 +198,10 @@ func _ready() -> void:
 func _process(delta: float) -> void:
 	if not is_visible_in_tree() or rig == null:
 		return
+	var tut_now := _is_tutorial()
+	if tut_now != _last_tutorial:
+		_last_tutorial = tut_now
+		queue_redraw()
 	var slot: int = rig.shown
 	if slot != _last_slot:
 		_last_slot = slot
@@ -213,21 +222,126 @@ func _process(delta: float) -> void:
 			_bg_mat.set_shader_parameter("glow", _pulse_t * 0.35)
 		queue_redraw()
 
-# ---- Mode & Palette Helpers ----------------------------------------------------
+# ---- Tutorial vs. Actual Grimoire Distinction ----------------------------------
+
+static func _as_bool(v: Variant) -> bool:
+	if v == null:
+		return false
+	if v is bool:
+		return v
+	if v is int or v is float:
+		return v != 0
+	if v is String or v is StringName:
+		var s := String(v).strip_edges().to_lower()
+		return s == "true" or s == "1" or s == "yes"
+	return false
+
+static func _get_prop(obj: Variant, key: String, fallback: Variant = null) -> Variant:
+	if obj == null:
+		return fallback
+	if obj is Dictionary:
+		return obj.get(key, fallback)
+	if obj is Object:
+		var val = obj.get(key)
+		return val if val != null else fallback
+	return fallback
+
+static func _check_tutorial_object(tut: Object) -> Variant:
+	if tut == null:
+		return null
+	if tut.has_method("is_active"):
+		return _as_bool(tut.is_active())
+	if tut.has_method("is_tutorial"):
+		return _as_bool(tut.is_tutorial())
+	if tut.has_method("is_running"):
+		return _as_bool(tut.is_running())
+	if tut.has_method("is_done"):
+		return not _as_bool(tut.is_done())
+	if tut.has_method("is_finished"):
+		return not _as_bool(tut.is_finished())
+	if tut.has_method("is_completed"):
+		return not _as_bool(tut.is_completed())
+	for info in tut.get_property_list():
+		var pname := String(info.get("name", ""))
+		var p_low := pname.to_lower()
+		var val = tut.get(pname)
+		if val == null:
+			continue
+		if p_low.contains("done") or p_low.contains("finish") or p_low.contains("complet"):
+			if val is bool:
+				return not val
+		if p_low.contains("active") or p_low.contains("tutorial"):
+			if val is bool:
+				return val
+		if p_low in ["step", "stage", "phase", "index", "step_index"]:
+			if val is int:
+				return val >= 0
+			if val is String or val is StringName:
+				var s := String(val).to_lower()
+				return s != "" and s != "done" and s != "finished" and s != "none"
+	if tut is CanvasItem:
+		return (tut as CanvasItem).visible
+	if tut is Node:
+		return (tut as Node).is_inside_tree() and (tut as Node).can_process()
+	if tut is RefCounted:
+		return true
+	return null
+	
+func _node_is_tutorial(n: Node) -> Variant:
+	if n == null:
+		return null
+	if _as_bool(_get_prop(n, "force_tutorial_mode", false)):
+		return true
+	if n.has_method("is_tutorial") and n != self:
+		return _as_bool(n.is_tutorial())
+	if n.has_method("is_tutorial_mode"):
+		return _as_bool(n.is_tutorial_mode())
+	var tut = _get_prop(n, "tutorial", null)
+	if tut != null:
+		if tut is bool or tut is int or tut is float or tut is String or tut is StringName:
+			return _as_bool(tut)
+		if tut is Object:
+			var state = _check_tutorial_object(tut)
+			if state != null:
+				return _as_bool(state)
+	var gp = _get_prop(n, "grimoire_panel", null)
+	if gp == null:
+		gp = n.find_child("GrimoirePanel", true, false)
+	if gp != null and gp is Object and gp.has_method("is_tutorial_mode"):
+		return _as_bool(gp.is_tutorial_mode())
+	var sess = _get_prop(n, "session", null)
+	var meta = _get_prop(sess, "meta", null)
+	if meta != null:
+		if _as_bool(_get_prop(meta, "tutorial", false)) or _as_bool(_get_prop(meta, "is_tutorial", false)):
+			return true
+		if str(_get_prop(meta, "mode", "")).to_lower() == "tutorial":
+			return true
+	if n.has_method("location_name"):
+		var loc := str(n.location_name()).to_lower()
+		if loc.contains("tutorial") or loc.contains("washed ashore"):
+			return true
+	return null
 
 func _is_tutorial() -> bool:
-	if rig == null:
-		return false
-	if rig.get("tutorial") != null:
-		return bool(rig.get("tutorial"))
-	var p := rig.get_parent()
+	if force_tutorial_mode:
+		return true
+	if rig != null:
+		var r_res = _node_is_tutorial(rig)
+		if r_res != null:
+			return _as_bool(r_res)
+	var p: Node = rig.get_parent() if rig != null else get_parent()
 	while p != null:
-		if p.has_method("is_tutorial"):
-			return bool(p.is_tutorial())
-		if p.has_method("location_name"):
-			var loc := str(p.location_name()).to_lower()
-			return loc.contains("tutorial") or loc.contains("washed ashore")
+		var p_res = _node_is_tutorial(p)
+		if p_res != null:
+			return _as_bool(p_res)
 		p = p.get_parent()
+	var scene := get_tree().current_scene if is_inside_tree() else null
+	if scene != null:
+		if scene.name.to_lower().contains("tutorial"):
+			return true
+		var s_res = _node_is_tutorial(scene)
+		if s_res != null:
+			return _as_bool(s_res)
 	return false
 
 func _is_wizardess() -> bool:
@@ -397,7 +511,7 @@ func _paper_chrome() -> void:
 	_ink_canvas.draw_rect(Rect2(Vector2(20, 20), size - Vector2(40, 40)), Color(acc, 0.44), false, 1.4)
 	_ink_canvas.draw_rect(Rect2(Vector2(25, 25), size - Vector2(50, 50)), Color(acc, 0.20), false, 1.0)
 	if _is_tutorial():
-		text("TUTORIAL", 60, PIXEL, 18, RED, 38, 120, HORIZONTAL_ALIGNMENT_LEFT)
+		text("TUTORIAL", 60, PIXEL, 19, RED, 38, 120, HORIZONTAL_ALIGNMENT_LEFT)
 	text("FIELD GRIMOIRE", 60, PIXEL, 20, FAINT)
 	rule(82)
 
