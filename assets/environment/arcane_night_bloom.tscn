@@ -1,0 +1,8 @@
+[gd_scene format=3 uid="uid://dbdqy4tfolrdu"]
+
+[ext_resource type="Script" uid="uid://c76objkpwpwwt" path="res://assets/environment/arcane_night_bloom.gd" id="1_bprqf"]
+
+[node name="arcane_night_bloom" type="StaticBody3D" unique_id=1841275395]
+script = ExtResource("1_bprqf")
+glow_strength = 0.95
+brightness = 1.18

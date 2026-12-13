@@ -1,0 +1,8 @@
+[gd_scene format=3 uid="uid://fvkg40s2xfgm"]
+
+[ext_resource type="Script" uid="uid://byfvfuotc318f" path="res://assets/environment/arcane_willow.gd" id="1_qs3qs"]
+
+[node name="arcane_willow" type="StaticBody3D" unique_id=618871476]
+script = ExtResource("1_qs3qs")
+glow_strength = 1.35
+sway_amount = 0.1

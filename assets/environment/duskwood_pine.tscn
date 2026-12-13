@@ -1,0 +1,6 @@
+[gd_scene format=3 uid="uid://by8ckvrshjimu"]
+
+[ext_resource type="Script" uid="uid://cvic70t7ulnmb" path="res://assets/environment/duskwood_pine.gd" id="1_x630r"]
+
+[node name="duskwood_pine" type="StaticBody3D" unique_id=405237718]
+script = ExtResource("1_x630r")

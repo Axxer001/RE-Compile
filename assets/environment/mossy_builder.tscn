@@ -1,0 +1,6 @@
+[gd_scene format=3 uid="uid://bv23vxq08tbwx"]
+
+[ext_resource type="Script" uid="uid://da1juu5043ns" path="res://assets/environment/mossy_boulder.gd" id="1_8fl43"]
+
+[node name="mossy_builder" type="StaticBody3D" unique_id=1403606390]
+script = ExtResource("1_8fl43")

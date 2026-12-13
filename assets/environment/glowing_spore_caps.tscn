@@ -1,0 +1,6 @@
+[gd_scene format=3 uid="uid://7jdir7oo75ck"]
+
+[ext_resource type="Script" uid="uid://bo7iuekc01h3h" path="res://assets/environment/glowing_spore_caps.gd" id="1_15ayo"]
+
+[node name="glowing_spore_caps" type="StaticBody3D" unique_id=1050650328]
+script = ExtResource("1_15ayo")

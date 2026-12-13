@@ -1,0 +1,6 @@
+[gd_scene format=3 uid="uid://csam1hhv23kf4"]
+
+[ext_resource type="Script" uid="uid://bfv5wgy66pv71" path="res://assets/environment/stones_and_pebbles.gd" id="1_d04ht"]
+
+[node name="stones_and_pebbles" type="StaticBody3D" unique_id=1311301479]
+script = ExtResource("1_d04ht")

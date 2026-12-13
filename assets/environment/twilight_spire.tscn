@@ -1,0 +1,9 @@
+[gd_scene format=3 uid="uid://dowc52top3iky"]
+
+[ext_resource type="Script" uid="uid://dqkc1hypkqab2" path="res://assets/environment/twilight_spire.gd" id="1_pk6mw"]
+
+[node name="twilight_spire" type="StaticBody3D" unique_id=1309489795]
+script = ExtResource("1_pk6mw")
+bough_count = 18
+pixel_density = 16.0
+brightness = 1.32

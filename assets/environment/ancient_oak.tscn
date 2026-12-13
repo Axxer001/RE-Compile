@@ -1,0 +1,8 @@
+[gd_scene format=3 uid="uid://dlyih7nytc3ul"]
+
+[ext_resource type="Script" uid="uid://dq5mw6s5uen1g" path="res://assets/environment/ancient_oak.gd" id="1_m0jrv"]
+
+[node name="AncientOak" type="StaticBody3D" unique_id=1220896861]
+script = ExtResource("1_m0jrv")
+brush_scale = 1.8
+painterly_strength = 0.45

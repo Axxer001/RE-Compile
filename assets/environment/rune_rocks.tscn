@@ -1,0 +1,13 @@
+[gd_scene format=3 uid="uid://td1guebye7y7"]
+
+[ext_resource type="Script" uid="uid://cnpyaavwv6b4r" path="res://assets/environment/rune_rocks.gd" id="1_flr6l"]
+
+[node name="rune_rocks" type="StaticBody3D" unique_id=78663923]
+transform = Transform3D(1, 0, 0, 0, 0.9981386, -0.06098654, 0, 0.06098654, 0.9981386, 0, 0, 0)
+script = ExtResource("1_flr6l")
+spawn_mode = null
+scatter_count = null
+scatter_radius = null
+rune_glow_strength = 1.95
+pixel_density = 20.0
+texture_contrast = null

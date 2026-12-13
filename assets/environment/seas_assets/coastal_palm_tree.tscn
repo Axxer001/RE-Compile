@@ -1,0 +1,6 @@
+[gd_scene format=3 uid="uid://bpx5x0pd8vmrr"]
+
+[ext_resource type="Script" uid="uid://huqfi3fbfdw5" path="res://assets/environment/seas_assets/coastal_palm_tree.gd" id="1_tiatb"]
+
+[node name="coastal_palm_tree" type="StaticBody3D" unique_id=1506517571]
+script = ExtResource("1_tiatb")

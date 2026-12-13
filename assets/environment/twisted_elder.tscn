@@ -1,0 +1,11 @@
+[gd_scene format=3 uid="uid://nkhw2ytmkr13"]
+
+[ext_resource type="Script" uid="uid://c6uqtr8wrh72" path="res://assets/environment/twisted_elder.gd" id="1_qayhu"]
+
+[node name="twisted_elder" type="StaticBody3D" unique_id=764676019]
+transform = Transform3D(1, 0, 0, 0, 0.9863592, 0.16460723, 0, -0.16460723, 0.9863592, 0, -1.288208, 0.04736328)
+script = ExtResource("1_qayhu")
+leaf_bit_density = 1
+pixel_density = 16.0
+mushroom_glow = 1.2
+auto_rotate = true
