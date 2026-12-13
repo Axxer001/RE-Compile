@@ -1,5 +1,5 @@
 @tool
-class_name DarkForestBush
+class_name ArcadeaDarkForestBush
 extends StaticBody3D
 
 ## ENV_FLORA_03 - Dark Forest Bush (Arcadea: The Lost Grimoire, Godot 4)
