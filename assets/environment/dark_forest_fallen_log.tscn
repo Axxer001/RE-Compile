@@ -1,0 +1,6 @@
+[gd_scene format=3 uid="uid://c3giiw468frwu"]
+
+[ext_resource type="Script" uid="uid://fs7o37t1d06v" path="res://assets/environment/dark_forest_fallen_log.gd" id="1_moheq"]
+
+[node name="dark_forest_fallen_log" type="StaticBody3D" unique_id=411021600]
+script = ExtResource("1_moheq")

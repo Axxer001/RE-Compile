@@ -1,0 +1,6 @@
+[gd_scene format=3 uid="uid://cynt5cf7dwocs"]
+
+[ext_resource type="Script" uid="uid://chvt3utqm0pxj" path="res://dark_forest_bush.gd" id="1_4ntwx"]
+
+[node name="dark_forest_bush" type="StaticBody3D" unique_id=1045548726]
+script = ExtResource("1_4ntwx")
