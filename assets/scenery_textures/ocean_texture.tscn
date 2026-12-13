@@ -1,0 +1,10 @@
+[gd_scene format=3 uid="uid://dry3uv51xh2wf"]
+
+[ext_resource type="Script" uid="uid://c2l5bum2j20pt" path="res://assets/scenery_textures/ocean_texture.gd" id="1_ud6ts"]
+
+[node name="ocean_texture" type="StaticBody3D" unique_id=865227657]
+script = ExtResource("1_ud6ts")
+foam_color = Color(0.84705883, 0.96862745, 0.95686275, 1)
+foam_emission = 0.55
+texture_contrast = 0.36
+brightness = 1.2

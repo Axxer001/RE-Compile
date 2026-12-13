@@ -1,0 +1,6 @@
+[gd_scene format=3 uid="uid://blx5pkwipge7u"]
+
+[ext_resource type="Script" uid="uid://bflo7dgk2dgm4" path="res://assets/scenery_textures/seashore.gd" id="1_nh4ko"]
+
+[node name="seashore" type="StaticBody3D" unique_id=1827297366]
+script = ExtResource("1_nh4ko")

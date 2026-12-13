@@ -1,0 +1,8 @@
+[gd_scene format=3 uid="uid://bohj4qnl84dda"]
+
+[ext_resource type="Script" uid="uid://6dt1whl1vyhu" path="res://assets/scenery_textures/grainy_sand.gd" id="1_4w1rs"]
+
+[node name="grainy_sand" type="StaticBody3D" unique_id=1528988304]
+script = ExtResource("1_4w1rs")
+grain_contrast = 0.46
+brightness = 1.2

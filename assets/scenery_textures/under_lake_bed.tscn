@@ -1,0 +1,7 @@
+[gd_scene format=3 uid="uid://bjewtxvv5p4rd"]
+
+[ext_resource type="Script" uid="uid://bype7ct3cqd6c" path="res://assets/scenery_textures/under_lake_bed.gd" id="1_ot0nq"]
+
+[node name="under_lake_bed" type="StaticBody3D" unique_id=2033348580]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.5135498, 1.5289307, 0)
+script = ExtResource("1_ot0nq")
